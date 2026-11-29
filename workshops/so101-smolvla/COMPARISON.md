@@ -2,6 +2,8 @@
 
 This scene is a MuJoCo twin of the arm. The pictures the checkpoint was trained on come from a different simulator. This note records what was copied from that rig, what was measured, and what is still different. The renderer reads `assets/robotstudio_so101/scene_task.xml` and `so101.xml`. `configs/sim.toml` repeats the camera numbers so they can be read without opening the XML.
 
+The files under `scripted_testing/` that this note names are not in git (`.gitignore` leaves that folder out); they exist only on the machine that made them.
+
 The side-by-side frame is `scripted_testing/track/scene-match.png`. Left is episode 484, frame 13, of the training video. Right is this scene at the same recorded joint angles.
 
 ## Two separate digital twins
@@ -88,7 +90,7 @@ A search over 1344 overhead poses peaked at a correlation of 0.46 and was not wr
 - Lighting. Theirs is ambient (0.3, 0.3, 0.3), a directional light along (1, 1, −1) with `shadow=False`, and a second directional light straight down. This scene now uses those two directions, with the camera headlight off and neither light casting a shadow.
 - Bin placement. Both use the `bin_2` tray, 80 × 100 × 30 mm, vertex color (20, 20, 20). Their pose is the env's spawned bin. This one sits at the frame-200 gripper site, (0.249, 0.071) m, with the floor on the table.
 - Cube mass. Their density is 200 kg/m³, so a 40 mm cube is 12.8 g. This geom mass is 0.04 kg.
-- Shoulder lift. Their URDF limit is −110° to +100°. This hinge is ±110°.
+- Shoulder lift. Their URDF limit is −110° to +100°. This hinge is ±100° (`shoulder_lift` in `assets/robotstudio_so101/so101.xml`, since commit `1766023` of 2026-11-18; it was ±110° for a day before that, which is what this line said until 2026-11-29).
 - Wrist-roll range. Their URDF range is about −67° to +253°. This hinge stays at the Menagerie range, about ±160°. Episode 484 stays inside −33° to −2°, so that episode is not clipped.
 - Gripper-link frames are close and not identical. Their fixed fingertip is at (−0.002, 0, −0.092) m in `gripper_link`. This fixed-jaw tip marker is at (−0.0081, 0, −0.101) m in the gripper body.
 - `src/so101_smolvla/task.py` and `configs/sim.toml` append a period to the task sentence. The dataset and `track.py` do not. The checkpoint path uses the dataset sentence.

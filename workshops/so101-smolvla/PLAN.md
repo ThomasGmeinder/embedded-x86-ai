@@ -1,5 +1,29 @@
 # SO-101 SmolVLA digital twin
 
+> **This is the plan of 2026-11-17, kept as history. It no longer describes
+> the workshop.** It was written for a MuJoCo-only project that fine-tunes
+> SmolVLA on its own scripted recordings. What was built since is described
+> in `README.md` and `SPEC.md`: a published checkpoint, not fine-tuned here; a
+> second twin in SAPIEN; voice commands through Gemma 4; SAM 3 outlines.
+> Where this plan and the code differ, the code and those two documents hold.
+> Read against the code on 2026-11-29, these parts of it do not match:
+>
+> - `src/so101_smolvla/contract.py` and `run_demo.py` do not exist; the demo
+>   program is `runtime.py`, and `scripts/run_demo.sh` takes no `--dry-run`.
+> - The MuJoCo cameras are rendered through EGL (`MUJOCO_GL=egl` in `sim.py`
+>   and the scripts), not with OSMesa on a processor core.
+> - `configs/contract.yaml` is a record written by `scripts/write_contract.py`;
+>   no program loads it as a rename map.
+> - `configs/sim.toml` holds the cameras, the task sentence and cube places.
+>   The lift margin is `LIFT_MARGIN_M` in `sim.py`; there is no held-out seed
+>   list in it.
+> - The hold of the grasp test is 1.5 s (`HOLD_S` in `sim.py`), not 3.0 s.
+> - `scripts/fetch_robot.sh` prints `assets/PINS.txt`; it downloads nothing
+>   and checks no hashes. The assets are in git.
+> - The task sentence is "Pick up a cube and place in the bin." (`task.py`),
+>   not "Pick up the cube and place it in the box."
+> - The README does not list the licences this plan asks it to record.
+
 Standalone project. The demo is a simulated SO-101 arm whose motion comes from a fine-tuned SmolVLA policy. There is no physical arm in this project.
 
 Implementation starts at Stage 1 only after this plan is accepted. Complete one stage, run its acceptance checks, report results, and stop for review.

@@ -117,8 +117,9 @@ each, all between 0 and 10 %; SmolVLA 5 %), are in
 scene"](DEVELOPMENT_LEDGER.md#d-2026-11-20-several-objects-in-one-scene) (line 4283). They were read on 2026-11-20 and not read again for
 this file.
 
-What was measured in this workshop agrees with it (`README.md`, table
-"Models evaluated"): with a second cube in the scene the gripper is
+What was measured in this workshop agrees with it (section
+["Models evaluated in this workshop"](#r-models-evaluated-what-works-and-what-does-not)
+below; the table was in `README.md` until 2026-11-22): with a second cube in the scene the gripper is
 pulled 30 to 44 % of the way towards it whichever sentence is given, and
 on 5 of 10 layouts the red cube was never lifted in nine runs.
 
@@ -199,8 +200,9 @@ read later; its counts are under [Finding 5](#r-finding-5).
 | [NovaPlan](https://rai-inst.com/wp-content/uploads/2026/10/1147_NovaPlan_Zero_Shot_Long_H.pdf), its section on long tasks | Tower of four 2-inch blocks, ten trials. π0.5 as released, not fine-tuned, given the correct order of steps as text | π0.5 "stacks up to two layers but fails beyond that". NovaPlan, which plans from a generated video: 7 of 10 |
 
 This workshop's own number for one fine-tuned SmolVLA checkpoint, in
-simulation: 24 of 60 two-cube stacks (`README.md`, table "Models
-evaluated").
+simulation: 24 of 60 two-cube stacks (section
+["Models evaluated in this workshop"](#r-models-evaluated-what-works-and-what-does-not)
+below).
 
 <a id="r-added-later-on-2026-11-21"></a>
 ### Added later on 2026-11-21: cube stacking on a real SO-101, and in the ManiSkill simulator
@@ -429,9 +431,11 @@ objects. The systems read for this file do one of four things.
    the table.
 
 For this workshop: the checkpoint in use puts a single 40 mm cube into
-the bin in 10 of 10 layouts of the twin (`README.md`, table "Models
-evaluated"). It was trained on unchanged pictures; how it behaves on
-blanked-out pictures is not measured.
+the bin in 10 of 10 layouts of the twin (section
+["Models evaluated in this workshop"](#r-models-evaluated-what-works-and-what-does-not)
+below). It was trained on unchanged pictures; how it behaves on
+blanked-out pictures is not measured. (Measured since, on 2026-11-22: the
+amendment under [Finding 8](#r-finding-8).)
 
 <a id="r-finding-7"></a>
 ## Finding 7: in commercial use, such models run one narrow task, are trained on that site's own data, and keep people as fallback; the picking that runs at the largest scale is not such a model
@@ -515,8 +519,9 @@ Reading these:
   correct objects in clutter". The part that finds the target decides
   the result.
 - None of the three was run on an SO-101 or with SmolVLA. The workshop's
-  10 of 10 is one 40 mm cube into the bin (`README.md`, table "Models
-  evaluated"); with the other objects painted over it has not been
+  10 of 10 is one 40 mm cube into the bin (section
+  ["Models evaluated in this workshop"](#r-models-evaluated-what-works-and-what-does-not)
+  below); with the other objects painted over it has not been
   measured.
 
   Amendment, 2026-11-22: measured since, in simulation only, with the
@@ -556,6 +561,16 @@ Reading these:
   became a pick. Detail: [`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-11-22-gemma-commands);
   what it means: [`DEVELOPMENT_LEDGER.md`](DEVELOPMENT_LEDGER.md#d-2026-11-22-gemma-commands);
   the design: `SPEC.md`, section 4.7.
+
+  Amendment, 2026-11-29: the spoken counts were taken again on 2026-11-27,
+  after Gemma's answer became a line of plain words and its instructions
+  got rules for negations and questions. Still 34 of the 37 on both
+  backends (33 on the integrated graphics in the full suite's run), with
+  other sentences: on the NPU the negation is refused, the question still
+  becomes a pick, and two picks lose their colour and are refused; on the
+  integrated graphics the question becomes a pick and two picks are
+  answered "blue cube". Typed, 37 of 37 on the NPU as before. Detail:
+  [`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening).
 
 <a id="r-finding-9"></a>
 ## Finding 9: playing all 50 predicted actions before the next look is the shipped default, not the best published method; a prediction at every step is not smoother by itself
@@ -645,6 +660,17 @@ What follows for a demo:
   models, not a fault of the twin. The measurements and the published
   sources are in `DEVELOPMENT_LEDGER.md`, section ["Several objects in one
   scene"](DEVELOPMENT_LEDGER.md#d-2026-11-20-several-objects-in-one-scene).
+
+Amendment, 2026-11-29: the table and the two bullets above are the state of
+2026-11-20, as the first lines of this section say. Since 2026-11-22 the
+workshop's use case has three cubes on the table: the user names one, SAM 3
+outlines all three, and the two that were not named are painted over before
+SmolVLA sees the pictures. With that, all three cubes end in the bin in 9 of
+10 layouts, against 0 of 10 on unedited pictures (the table under
+[Finding 8](#r-finding-8)). "Put one pickup object on the table" still holds
+for the checkpoint on unedited pictures; it is no longer the demo. The row
+"Choosing one of several objects by the sentence" is unchanged: the policy
+still does not choose; the choice is made outside it.
 
 Compared from their model cards only and not run here:
 `Project-IRA/TPSoSe2026_SmolVLA_LeRobot_SO101_Finetuning_V6_Full`,
@@ -831,3 +857,13 @@ Reading these:
   model as agent reads and plans without error, and the small local
   model the user wants as the one language model does not. Whether a
   plain program does it is still not measured.
+
+Amendment, 2026-11-29: the plain program was written and run later on
+2026-11-21 (job `reader-1795271945`, `reader_program.py` in the test
+folder). Given the simulator's outlines of the cubes, without colour, size
+or order, it reads and plans all 12 pairs correctly, 42 of 42 pick points on
+the right cube, and 36 of 36 on the development pairs. Its pick points lie on
+the outlines it was handed, so this shows that it matched each remembered
+cube to the right outline, not that it found the cubes; the same reading
+from SAM 3's outlines is not measured. The numbers are in `SPEC.md`,
+section 4.1; they were not read again in the job's log for this amendment.

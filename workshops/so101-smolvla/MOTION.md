@@ -4,6 +4,8 @@ The checkpoint `Harrysunshine/so101-smolvla-sim-real-10task` has `chunk_size` 50
 
 The pickup in `scripted_testing/harry/poweron-wrist.mp4` set `n_action_steps` to 1, kept only the first target, held it for 4 ticks (0.133 s), and inferred again. The position actuator in `assets/robotstudio_so101/so101.xml` is `kp="998.22"` with `kv="2.731"`, joint `damping="0.60"`, and `forcerange="-2.94 2.94"`. The proportional term hits that force limit at about 0.17 degrees of error. Past that, speed is limited to about 50 degrees per second, so a large step is unfinished when the next picture is taken and the new first target yaws the hand past the cube.
 
+Amendment, 2026-11-29. The force limit above and "Actuator torque stays 2.94 Nm" below are of 2026-11-17. Since commit `1766023` (2026-11-18) each of the six actuators in `assets/robotstudio_so101/so101.xml` has its own `forcerange="-3.35 3.35"`, which replaces the class's 2.94 Nm; the gains `kp` and `kv` and the joint damping are unchanged. The proportional term now reaches the limit at about 0.19 degrees of error. The speed past that was not measured again.
+
 ## Loop
 
 1. Load that checkpoint. Leave `n_action_steps` at 50 and `empty_cameras` at 0. Do not copy either 1 from `configs/contract.yaml`, and do not call `load_policy`. That loader stays on `lerobot/smolvla_base` for the base-checkpoint demo.

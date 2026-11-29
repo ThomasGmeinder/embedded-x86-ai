@@ -72,7 +72,7 @@ between them. The numbers are the stages of the table below.
 
 | Stage | Input | What happens | Model or program |
 |---|---|---|---|
-| 1. Understand the command | The sentence, typed or spoken. From the microphone nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause (the batch runner's synthetic voice sends one 6 s clip per sentence) | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla/voice/intents.py`); the shape is held by a pattern in the request. A command is acted on once per spoken sentence, `stop` every time. | Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
+| 1. Understand the command | The sentence, typed or spoken. From the microphone nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause (the batch runner's synthetic voice sends one 6 s clip per sentence) | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla/voice/intents.py`); the shape is held by a pattern in the request. A command is delivered once per spoken sentence, `stop` every time. `stop` is recognised and shown; it does not interrupt a pick that is running (`SPEC.md`, section 10). | Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
 | 2. Choose the cube | Gemma's fields | The one colour in the object field selects the cube. "The cube", "red ball", two colours, a question or another command are refused and nothing moves. The place is recorded but not used, because a pick always ends in the bin. | `src/so101_smolvla/cube_commands.py` |
 | 3. Outline the cubes | Both camera pictures, each time SmolVLA plans (every 50 steps) | SAM 3 outlines everything that matches the phrase "cube"; the colour inside an outline tells which cube it is. | SAM 3, `sam3-tracker-rocm` compiled with MIGraphX, in `.venv-sam3` |
 | 4. Hide the other cubes | The chosen cube and SAM 3's outlines | The two cubes the command does not name are painted over with the empty table and bin, in the top and the wrist picture. | `src/so101_smolvla/picture_editor.py` |
@@ -110,11 +110,17 @@ Measured on ten random layouts (three commands each, `TESTING_LEDGER.md`,
 
 Typed, all 30 phrasings (ten per colour: pick up, put, grab, place, move,
 take; box, bin, container or no place; with fillers) gave their cube, and all
-7 sentences that should move nothing were refused. In a synthetic voice 29 of
-30 and 5 of 7: a question ("is the red cube in the box") and a negation ("do
-not pick up the red cube") became a pick of the red cube. That is a known
-weak point of the spoken form (`SPEC.md`, section 10), held by a test that
-stays red until it is fixed.
+7 sentences that should move nothing were refused. In a synthetic voice 34 of
+the 37 give what they should, on both backends (33 on the integrated graphics
+in the full suite's run; measured again on 2026-11-27 with the plain-word
+answer,
+[the ledger](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening)).
+On the NPU two picks lose their colour and are refused, and a question ("is
+the red cube in the box") becomes a pick of the red cube; the negation ("do
+not pick up the red cube"), which also picked red until then, is refused. On
+the integrated graphics two picks are answered "blue cube", and the same
+question picks red. That is a known weak point of the spoken form (`SPEC.md`,
+section 10), held by a test that stays red until it is fixed.
 
 To run it (the SAPIEN twin and the SAM 3 environment set up; with
 `--sentences`, also the voice path, `./scripts/setup_voice.sh` in the
@@ -196,14 +202,14 @@ worth of work. The column "Dedicated CPUs" is that measured placement.
 </thead>
 <tbody>
 <tr><td rowspan="3" valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Voice command</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Microphone and VAD (voice activity detection): 20 ms frames, Silero speech detection (ONNX Runtime on the CPU) gates each frame; nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause, with quiet background talk silenced (the demo and the voice notebook)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">hears the room, decides which sound is speech</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the microphone thread of the main process (<code>so101_smolvla.voice.microphone</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; a fraction of one processor</td></tr>
-<tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Gemma 4 E4B with its audio encoder</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">understands user intent and produces robot commands</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">FastFlowLM <code>flm serve gemma4e-flash:e4b</code> (Q4_1, XDNA 2 through the <code>amdxdna</code> driver and XRT), a child of the main process, on the runner's port of <code>configs/voice.toml</code>. The answer is read as it is written, and the call (command, object, place) comes first in it: the pick starts when the call is complete, the words Gemma heard follow. Seconds over 37 sentences, median (<a href="TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening">the ledger</a>): to the call 0.80 typed, 1.46 spoken; to the end of the answer 1.50 and 2.22. With a speaker who does not stop talking, a command's call came 1.30 to 2.60 s after its last word. The NPU decodes at 13 to 14 tokens per second; the answer is a line of plain words whose call is three to seven tokens</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; at most two threads busy</td></tr>
+<tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Gemma 4 E4B with its audio encoder</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">understands user intent and produces robot commands</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">FastFlowLM <code>flm serve gemma4e-flash:e4b</code> (Q4_1, XDNA 2 through the <code>amdxdna</code> driver and XRT), a child of the main process, on a port of <code>configs/voice.toml</code> (8082 for the demo and the voice notebook, 8083 for the batch runner and the tests). The answer is read as it is written, and the call (command, object, place) comes first in it: the pick starts when the call is complete, the words Gemma heard follow. Seconds over 37 sentences, median (<a href="TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening">the ledger</a>): to the call 0.80 typed, 1.45 spoken; to the end of the answer 1.50 and 2.17. With a speaker who does not stop talking, a command's call came 1.30 to 2.60 s after its last word. The NPU decodes at 13 to 14 tokens per second; the answer is a line of plain words whose call is three to seven tokens</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; at most two threads busy</td></tr>
 <tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">espeak-ng (the test's synthetic voice) and the Gemma client</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">speaks a test sentence, sends text or speech to Gemma</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process (<code>so101_smolvla.voice</code>, <code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Choosing the cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">a program, <code>cube_commands.py</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">picks the cube the command names; refuses a command that names no single cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Outlines</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SAM 3 (<code>sam3-tracker-rocm</code>, 504 px, compiled with MIGraphX; mask decoder and memory encoder in PyTorch)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">finds every cube in both camera pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">ONNX Runtime MIGraphX EP and torch (ROCm), the SAM 3 worker (<code>.venv-sam3</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9; a quarter of one processor</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Picture editing</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">a program, <code>picture_editor.py</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">hides the cubes that were not named, in both camera pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NumPy, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Motion</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SmolVLA, <code>Harrysunshine/so101-smolvla-sim-real-10task</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">moves the arm: 50 joint targets per plan from the edited pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">torch (ROCm) through LeRobot, the main process (<code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, torch capped to 4 threads: 0.6 of a processor instead of 12 spinning</td></tr>
 <tr><td rowspan="2" valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Digital twin</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SAPIEN with PhysX</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">simulates the arm, the cubes and the bin; renders both cameras; judges a placed cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (SAPIEN's GPU path needs CUDA)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">the SAPIEN worker (<code>.venv-sapien</code>), framed pipe protocol</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, capped to 4 threads: 0.3 of a processor instead of 3.6</td></tr>
-<tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo (the default one-cube twin)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">simulates the arm and the table scene</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (rendering with OSMesa)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9 when it is the twin of a run</td></tr>
+<tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo (the default one-cube twin)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">simulates the arm and the table scene</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (rendering through EGL: <code>MUJOCO_GL=egl</code> in <code>sim.py</code> and the scripts)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9 when it is the twin of a run</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Videos</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">x264, preset ultrafast</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">writes the video clips of a layout and of the whole run</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)"><code>ffmpeg</code>, a child of the main process, at the end of a layout</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9; about four processors for a few seconds, while the twin is idle</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Utilization table</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">the sampler and a Qt Quick scene</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">shows utilization and power of CPU, iGPU and NPU, twice a second</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (drawn by the iGPU, 0.02 % of it)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">PySide6, its own process (<code>utilization_window.py</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">10 to 31, outside the run, with the desktop</td></tr>
 </tbody>
@@ -263,10 +269,15 @@ integrated graphics: set `backend = "igpu"`, then run
 `./scripts/setup_voice.sh` once (it builds `llama-server` and downloads the two
 model files if they are not there). The two sections use the same names for
 the same things (`model`, `context`, `ready_timeout_s`). Measured side by side
-over the same 37 sentences
-([the ledger](TESTING_LEDGER.md#t-2026-11-23-gemma-npu)): the NPU answers a
-typed sentence in 3.13 s (median) and a spoken one in 3.76 s; the integrated
-graphics in 0.93 s and 1.07 s, while sharing it with SAM 3 and SmolVLA.
+over the same 37 sentences, with the plain-word answer
+([the ledger](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening)):
+the NPU answers a typed sentence in 1.50 s (median) and a spoken one in
+2.17 s, with the command known after 0.80 s and 1.45 s; the integrated
+graphics answers in 0.42 s and 0.56 s, with the command known after 0.21 s
+and 0.35 s. On the integrated graphics Gemma shares the processor with SAM 3
+and SmolVLA. (The first measurement, of 2026-11-23, with a longer answer:
+3.13 s and 3.76 s on the NPU, 0.93 s and 1.07 s on the integrated graphics,
+[the ledger](TESTING_LEDGER.md#t-2026-11-23-gemma-npu).)
 
 `device` of `[outlines]` and `[motion]` states where SAM 3 and SmolVLA run,
 the integrated graphics. It is not a switch: neither runs on the NPU today,
@@ -323,7 +334,7 @@ uv pip install --python .venv/bin/python "PySide6-Essentials==6.12.0"
 # The Gemma 4 voice path (src/so101_smolvla/voice; the model and where it runs in
 # configs/models.toml, the rest of its settings in configs/voice.toml): the
 # packages into .venv (requests, scipy, sounddevice, onnxruntime, silero-vad with its model,
-# huggingface_hub; ipykernel, jupyterlab and nbconvert for the notebooks), then the backend
+# huggingface_hub; ipykernel, jupyterlab, nbconvert and ipywidgets for the notebooks), then the backend
 # of the settings. npu (the default): FastFlowLM 1.0.10 or later must be installed first
 # (the Ubuntu 24.04 .deb of https://github.com/ROCm/FastFlowLM/releases) with the NPU driver
 # (workshops/ryzen-ai-always-on/README.md, the XRT section); the script pulls the Gemma 4
@@ -337,6 +348,51 @@ uv pip install --python .venv/bin/python "PySide6-Essentials==6.12.0"
 The voice notebook, `notebooks/voice_control_test.ipynb`, runs in this same
 environment; `notebooks/run_notebooks.sh` registers its kernel and starts
 JupyterLab there.
+
+`constraints.txt` is in git with the three Torch pins. The command above
+writes it again for your machine and adds the versions of numpy and triton.
+
+What the three-cube use case and the live demo need beside this:
+
+- **espeak-ng**, the speech synthesiser of the test's voice
+  (`libespeak-ng.so.1`): `sudo apt install espeak-ng`. `scripts/setup_voice.sh`
+  does not install or check it; the demo notebook's first cell names it when
+  it is missing.
+- **The SAPIEN twin**: `./scripts/setup_sapien_env.sh` (section
+  [SAPIEN policy backend](#sapien-policy-backend)). The simulator's source is
+  checked out under `/tmp`, which a restart of the machine empties;
+  `notebooks/run_notebooks.sh` runs that script again when the checkout or
+  `.venv-sapien` is missing.
+- **SAM 3**: the reference `sam3-tracker-rocm` v0.4.0-rc1, checked out where
+  the `[outlines]` section of `configs/models.toml` says
+  (`~/GitHub/sam3-tracker-rocm-v0.4.0-rc1`) and at the commit named there.
+  `./scripts/setup_sam3_env.sh` builds its Python environment, `.venv-sam3`,
+  without Docker. The model then has to be compiled once for this machine's
+  graphics, at 504 pixels; the build's commands, what failed first and the fix
+  are in `TESTING_LEDGER.md`,
+  ["The fast SAM 3 model built"](TESTING_LEDGER.md#t-2026-11-22-fast-sam3-built).
+  `scripts/run_sam3_reference.sh` is how every command of the reference is
+  run.
+
+## Tests
+
+```bash
+env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s
+```
+
+The whole suite takes about 14 minutes on this machine (860 s on 2026-11-27)
+and uses the real Gemma 4, SAM 3, SmolVLA and the SAPIEN twin where a test is
+about them; such a test is skipped, with the reason, when its setup is not on
+the machine. The last full run, on 2026-11-27 after the voice change
+([the ledger](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening)):
+309 passed, 3 failed, 1 expected failure. The three failures are known:
+
+- the spoken cube test on the NPU: the question "is the red cube in the box"
+  picks the red cube;
+- the same test on the integrated graphics: that question, and two picks
+  answered "blue cube";
+- the voice notebook's typed table: 29 of 30 on the NPU ("pick up the yellow
+  cylinder" comes back without its colour).
 
 ## Utilization and power table
 
@@ -458,7 +514,7 @@ and accumulated videos.
 
 ## Published environment
 
-The published LeRobot scene is four cubes. This project's demo remains the one-cube SO-101 digital twin, simulated in MuJoCo. Set `MUJOCO_GL=osmesa` so rendering stays off the integrated GPU.
+The published LeRobot scene is four cubes. It is not used by this workshop: the MuJoCo twin here is the one-cube scene, and the live demo runs three cubes in the SAPIEN twin ([Live demo](#live-demo)). To try the published scene, set `MUJOCO_GL=osmesa` so its rendering stays off the integrated GPU.
 
 ```python
 import os

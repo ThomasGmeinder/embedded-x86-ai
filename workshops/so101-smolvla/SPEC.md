@@ -6,6 +6,24 @@ notebook (sections 4.6 and 5.1). Nothing else in this file is built. It follows 
 decisions of 2026-11-21. Measurements of this workshop stay in
 `DEVELOPMENT_LEDGER.md` and `TESTING_LEDGER.md`.
 
+State on 2026-11-29, read against the code. "Nothing else in this file is
+built" above was true on 2026-11-21 and is not any more.
+
+- **Built:** the voice client and its notebook (4.6, 5.1); the three-cube
+  test with its commands as sentences through Gemma (4.7); the live demo
+  notebook on the shared pick-and-place loop (4.8); the SAM 3 worker (5.2,
+  its amendment); the choice of the cube from Gemma's fields (5.3, its
+  amendment); the picture editor (5.4). That is task 1 for three cubes of
+  three colours in the twin (section 6, its amendment).
+- **Not built:** tasks 2 and 3 (sections 7 and 8); scene facts beyond the
+  colour (size, place, kind); the checker as a fresh look at the scene; a
+  question back by voice.
+- **Where the later changes are.** The list of changes below ends on
+  2026-11-22. What changed after that is in section 2 (its entries from
+  2026-11-22, late evening, to 2026-11-23) and in section 5.1, departure 6
+  (2026-11-27: the answer as plain words, listening without an end-of-speech
+  event). Where an older passage and departure 6 disagree, departure 6 holds.
+
 Changed 2026-11-21, after 15:44, on the user's decision of 15:43: task 3
 is driven by two commands, "learn the stack" and "rebuild the stack",
 spoken or typed; the marker is parked (sections 1, 2, 5.1, 5.2, 8, 9 and
@@ -214,6 +232,11 @@ Terms used throughout:
   window every 2 s (section 10). Where sections 4 and 5 below give the
   shape as `{"command", "object", "place", "heard"}` or the session's
   windows, this entry is what holds now.
+
+  Amendment, 2026-11-29: of the three, only (1) still holds. (2) and (3)
+  were replaced on 2026-11-27: the answer is a line of plain words, and the
+  session listens without an end-of-speech event; `end_silence_ms` is gone
+  (section 5.1, departure 6).
 
 <a id="s-3-the-principle"></a>
 ## 3. The principle
@@ -438,6 +461,17 @@ and, where the table names one, the place. Three runs on 2026-11-21
   clip per sentence. No count has been taken with a person's voice or
   through the live session.
 
+Amendment, 2026-11-29. The counts above are of 2026-11-21, on
+`llama-server` with two slots and a context of 4,096. Since 2026-11-23 the
+notebook and its test run on the backend of `configs/models.toml`, which is
+the NPU: FastFlowLM, the model tag's own context of 1,024 tokens, one request
+at a time. With the plain-word answer of 2026-11-27 (5.1, departure 6) the
+notebook's table gives, on the NPU, typed 29 of 30 ("pick up the yellow
+cylinder" comes back as `cylinder`, without its colour) and spoken 27 of 30;
+on the integrated graphics typed 30 of 30 and spoken 28 of 30
+(TESTING_LEDGER.md, 2026-11-27). The test still requires the typed count to
+be complete, so it fails on the NPU.
+
 <a id="s-4-7-sentences-through-gemma-to-the-three-cube-test"></a>
 ### 4.7 Sentences through Gemma to the three-cube test
 
@@ -509,6 +543,32 @@ loop that blocks the kernel, its polled gripper value, its locked
 shared fields, its JSON round trip of commands, and its servo current
 computed from an effort this twin has not got.
 
+Amendment, 2026-11-29: what the demo does beyond the paragraphs above, each
+built after them (`src/so101_smolvla/demo.py`, `pick_place.py`).
+
+- **Warm-up at the start** (2026-11-23). `DemoStack.start` sends Gemma one
+  request whose answer is thrown away, and runs SAM 3 and SmolVLA once on the
+  layout's first pictures (`PickPlaceScene.warm_up`); the layout is then
+  started again with its own seeds, so the first command runs as it does
+  without a warm-up. Measured: SAM 3's first outline of both cameras 6.6 s
+  against 0.5 s, SmolVLA's first plan 1.3 s against 0.3 s
+  ([`DEVELOPMENT_LEDGER.md`](DEVELOPMENT_LEDGER.md#d-2026-11-23-warm-up-all-models)).
+- **Two events per command** (2026-11-23). `command received` when Gemma has
+  written the call, `transcript received` when its words are complete; each
+  is shown at once.
+- **A command can go on, and can give up** (2026-11-24, the demo only;
+  `PickPlaceScene(give_up_after=...)`, `demo.GIVE_UP_AFTER` = 1000). A
+  command is 400 steps. When they end with the cube in the gripper it goes on
+  until the simulator's rule first holds. A command that ends without its
+  cube placed, after its 400 steps with the gripper empty or at 1000 steps,
+  has given up: a program, not SmolVLA, opens the gripper to 50 % over 10
+  steps, moves the joints to the layout's start pose at no more than
+  2 degrees a step and holds that pose for 10 steps
+  (`PickPlaceScene._go_home`). The batch runner's commands stay 400 steps
+  ([`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-11-24-cube-in-the-gripper-when-the-steps-end)).
+- **"Run All" leaves the demo running** (2026-11-23). The notebook's last
+  cell shows a button; only pressing it stops the parts.
+
 <a id="s-5-parts-and-what-each-one"></a>
 ## 5. Parts and what each one owns
 
@@ -516,13 +576,18 @@ Each fact has one owner. No part keeps a copy of another part's fact.
 
 | Part | Owns | Runs where |
 |---|---|---|
-| Voice | The spoken command as fields: what to do, which object (kind, colour), size word, place word; and the transcript, the words Gemma understood. One Gemma request per speech window, held to one shape: the grammar file for `llama-server`, the same shape as a JSON schema for FastFlowLM | Gemma server (FastFlowLM `flm serve` on the NPU, or `llama-server` on the integrated graphics; `backend` in `configs/voice.toml`), Silero speech detection on the processor |
-| SAM 3 service | The outlines, per camera, with numbers that persist | `sam3-tracker-rocm` in its container |
+| Voice | The spoken command as fields: what to do, which object (kind, colour), size word, place word; and the transcript, the words Gemma understood. One Gemma request per speech window, held to one shape: a grammar for `llama-server`, the same shape as a pattern in a JSON schema for FastFlowLM, both built from the word lists of `voice/intents.py` | Gemma server (FastFlowLM `flm serve` on the NPU, or `llama-server` on the integrated graphics; `backend` in `configs/models.toml`), Silero speech detection on the processor |
+| SAM 3 service | The outlines, per camera, with numbers that persist | `sam3-tracker-rocm` as a worker process of this workshop in `.venv-sam3`, without a container (5.2, its amendment) |
 | Scene facts | For each outline: kind (the phrase SAM 3 found it by), colour (hue inside the outline), size class (outline area with the camera's calibration), place on the table | A program in this workshop |
 | Task state | The command being carried out, the chosen outline number, the remembered stack, the list of moves and which one is current | A program in this workshop, in memory |
 | Picture editor | The two pictures SmolVLA gets | A program in this workshop |
 | SmolVLA | The arm's motion | This workshop's `.venv`, as today |
 | Checker | Whether a move is done: a fresh set of scene facts after the arm has stopped | The scene-facts program |
+
+Amended 2026-11-29: the rows "Voice" and "SAM 3 service" say what is built.
+Until then they named a grammar file (gone since 2026-11-27), `backend` in
+`configs/voice.toml` (in `configs/models.toml` since 2026-11-23) and a
+container (never used).
 
 ```mermaid
 flowchart LR
@@ -648,6 +713,12 @@ flowchart LR
      `llama-server`. Measured side by side in TESTING_LEDGER.md
      (2026-11-23): the NPU answers in about three times the seconds of
      the integrated graphics, decoding at 13 tokens per second.
+     Amendment, 2026-11-29: since 2026-11-27 the function is
+     `intents.response_format`, and the schema is one string held to
+     `intents.PATTERN`, which is built from the word lists and no longer
+     from the commands of `Intent` (departure 6). With that answer the NPU
+     takes 1.50 s typed and 2.17 s spoken, the integrated graphics 0.42 s
+     and 0.56 s (TESTING_LEDGER.md, 2026-11-27).
   5. The `stop` entry of the instructions, 2026-11-23, on the user's
      word: reworded so that "stop" and "stop robot" in their forms are
      `stop`, the only line of the instructions that differs from the
@@ -664,7 +735,7 @@ flowchart LR
        words heard (`pick red cube box: put the red cube in the box`,
        `stop: stop robot`, `none: who built this stack`), not a JSON
        list: each word is one token, so the call is settled sooner (on
-       the NPU 0.80 s instead of 1.24 s typed, 1.46 s instead of 1.90 s
+       the NPU 0.80 s instead of 1.24 s typed, 1.45 s instead of 1.90 s
        spoken, median over the 37 sentences). The words an object and a
        place can be made of are a closed list (small, large; red, green,
        blue, yellow; cube, bottle, pen, ball, cylinder; box, bin). One
@@ -946,13 +1017,26 @@ cylinders ("cube" is the only phrase in use).
   wrist picture before either call. Making the two calls one is
   decision 5.
 
+  Amendment, 2026-11-29, as built for the three-cube scene
+  (`src/so101_smolvla/picture_editor.py`, called from `pick_place.py`):
+  the paint of the top picture is not a stored picture. At the start of
+  every command the scene hands out what the top camera sees without cubes
+  and arm (`env.scene_without_cubes()`), and that picture is the paint of
+  the top picture and, seen from the wrist camera, of the wrist picture. An
+  outline is widened by 3 pixels, over table and bin only. With SAM 3's
+  outlines the pictures are edited when SmolVLA plans, every 50 steps, not
+  at every step. The editor sits in front of `_action` of
+  `sapien_rollout.py` only; `select_action` of `policy.py` serves the MuJoCo
+  twin and has no editor.
+
 <a id="s-5-5-smolvla"></a>
 ### 5.5 SmolVLA
 
 - Unchanged checkpoint, not retrained at first.
 - It is given one of its trained sentences, chosen by the task state,
   not the user's words. The trained sentences that matter here
-  (`README.md`, table "Models evaluated"):
+  (`RESEARCH.md`, section "Models evaluated in this workshop"; the table
+  was in `README.md` until 2026-11-22):
   `Pick up a cube and place in the bin`,
   `Pick up a small cube and place in the bin`,
   `Stack the smaller cube on the larger one`.
@@ -1087,6 +1171,15 @@ section 5.2. Pass counts are still the user's (decision 4). Detail:
   same two sentences and no other give the red cube, 34 of 37 as on the
   integrated graphics (TESTING_LEDGER.md, 2026-11-23): the weak point is
   the model's hearing, not the server.
+  Amendment, 2026-11-29: the audio request is no longer the branch's. With
+  the instructions and the plain-word answer of 2026-11-27 (5.1, departure
+  6) the count is still 34 of 37 on both backends (33 on the integrated
+  graphics in the full suite's run), with other sentences
+  (TESTING_LEDGER.md, 2026-11-27). On the NPU the spoken negation is now
+  refused; the question still gives the red cube; two picks lose their
+  colour and are refused. On the integrated graphics the question gives the
+  red cube and two picks are answered "blue cube", a colour an example of
+  the instructions names. The spoken test is red on both backends.
 - On the NPU the typed "stop robot" is `unknown`, not `stop`, with and
   without the schema and on both FastFlowLM tags; spoken, the same
   sentence is `stop` there (3 of 3 in the synthetic voice); on
@@ -1156,6 +1249,21 @@ section 5.2. Pass counts are still the user's (decision 4). Detail:
   of it and one got no call. What stays: a sentence longer than
   `window_s` is cut, and a pause longer than `end_silence_ms` inside a
   sentence ends it; 400 ms is a first value, not tuned with a person.
+  Changed again on 2026-11-27 (5.1, departure 6), on the user's request:
+  `Utterances`, `pre_roll_ms` and `end_silence_ms` are gone. Whenever Gemma
+  is free it gets the newest `window_s` (3 s) of sound, cut at the
+  speaker's last short pause (`voice/continuous.py`, `voice/microphone.py`).
+  `CommandFilter` is back, in `voice/continuous.py`: a command is delivered
+  once per spoken sentence, `stop` every time. For the case this bullet
+  began with: a pick command without a place, from a window after which the
+  speaker went on, waits for one more answer, and the next window is asked
+  about with the sound from that window's start in front, so "pick up the
+  small red cube", a pause, "and put it in the box" is delivered once and
+  whole. Measured with a speaker who does not stop talking, three commands
+  among seven sentences: the call 1.30 to 2.60 s after a command's last
+  word on the NPU (TESTING_LEDGER.md, 2026-11-27). What stays: the same
+  command said twice within one window length is delivered once. Not
+  measured: a person's voice.
 - Everything here is for the twin. Nothing is measured on the real arm.
 
 <a id="s-11-decisions-that-are-the-users"></a>
@@ -1268,6 +1376,11 @@ section 5.2. Pass counts are still the user's (decision 4). Detail:
    is the stacking command, or a `stack` command of its own is added,
    stays this decision. Detail:
    [`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-11-22-persons-voice).
+
+   Amendment, 2026-11-29: since 2026-11-27 Gemma can write only the words
+   of the closed lists, and a place is `box` or `bin` (5.1, departure 6).
+   A cube as the place, the form above, cannot be written any more; the
+   stacking command needs the lists or the pattern extended first.
 10. **Two places on the branch where a program, not Gemma, makes a
     command.** "stop robot" is matched as a phrase in the text before
     Gemma is asked (`vla_pipeline/main.py:209-218`,
@@ -1293,6 +1406,10 @@ section 5.2. Pass counts are still the user's (decision 4). Detail:
     needs the user's word (rule of 16:01). Nothing was tried. The
     first step is the user's own try by voice in section 7 of the
     notebook.
+
+    Amendment, 2026-11-29: no longer open. Closed on 2026-11-23 and changed
+    again on 2026-11-27; both are in section 10, in the bullet on a command
+    that takes longer to say than one hop.
 
 <a id="s-12-rules-for-building-it"></a>
 ## 12. Rules for building it
