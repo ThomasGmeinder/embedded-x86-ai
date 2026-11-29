@@ -83,3 +83,92 @@ cancelled, and no line reports an abort or a path or goal tolerance.
 09:58: several limits were being tried that morning (the comment in
 `joint_limits.yaml` lists four), and which limit each session ran with is not
 in the logs.
+
+## 2026-11-29 — The live voice test after the warm-up clip: 0.45 / 0.46 / 0.56 s from the last word to the command. What the two commits of 2026-11-26 reported, entered late
+
+**What changed.** Commit `0b44ffe` (2026-11-26 09:41:25) warms the voice model
+up with a clip of half a second of silence when the voice session opens
+(`vla_pipeline/llm/voice.py`, `LlamaIntentParser.warm_up` in
+`vla_pipeline/llm/llama_intent.py`); before, the warm-up was the typed word
+"hello".
+
+**What was run.** The whole of `tests/sim/test_voice_live.py`, on 2026-11-29
+from 18:57:43 to 18:58:17, on commit `db7c6bf` with only `AGENT_MISTAKES.md`
+changed in the working tree.
+
+- Environment: `scripts/test_env.sh`, sourced in a child shell, as
+  `./run_sim_tests.sh` sources it.
+- Command: `"$PY" -m pytest --rootdir "$REPO_ROOT" tests/sim/test_voice_live.py -v -s --tb=short -rA`,
+  in a tmux session under `systemd-inhibit`.
+- Log `/tmp/vvla-voice-live-1.log`, exit file `/tmp/vvla-voice-live-1.exit`: 0.
+- Result: **2 passed, 1 expected failure, 33.05 s.** The expected failure is
+  `test_a_typed_home_alone_is_no_command`, as before.
+- Checked before the start: no pipeline, twin, Gemma server or test was
+  running. A notebook kernel of another project (`listening_and_seeing`) was
+  alive; whether it used the graphics processor was not checked.
+
+**The spoken sentences.** A stand-in microphone plays them in a synthetic voice
+(espeak-ng, a speech synthesiser) in real time into the real `open_voice`
+session; the server is the real Gemma 4 on the integrated graphics, started by
+the test on a free port. Seconds, from the test's own lines:
+
+| Sentence | Command | Last word to the command | Request up to the command | Last word to the complete answer |
+|---|---|---|---|---|
+| "pick up the ball" (the first after start) | `pick_place(ball)` | 0.56 | 0.24 | 0.72 |
+| "fetch the cube" (heard as "get me the cube") | `fetch_block` | 0.49 | 0.19 | 0.65 |
+| "go home" | `home` | 0.46 | 0.15 | 0.57 |
+| "stop robot" | `stop` | 0.46 | 0.14 | 0.57 |
+| "open your hand" | `release` | 0.45 | 0.15 | 0.59 |
+| "what is the weather like today" | none, as it must be | | | |
+
+- Least 0.45 s, middle 0.46 s, most 0.56 s.
+- The server was ready 5.7 s after its start; the warm-up clip took 0.72 s
+  (0.65 s to its command).
+- The typed part of the file: "stop robot", "Please STOP ROBOT now", "robot
+  stop" and "stop robot now" gave `stop`; "stop", "halt", "freeze", "stop it",
+  "abort" and "stop talking" gave no command; 0.16 to 0.19 s each.
+
+**Against the run before the clip.** The README of commit `8722efc`
+(2026-11-26) gives 0.48 / 0.49 / 0.86 s for the same five commands, the 0.86 s
+being the first after start. The log of that run was not read for this entry.
+So the first command went from 0.86 to 0.56 s. It is still the slowest: its
+request took 0.24 s up to the command, the later ones 0.14 to 0.19 s.
+
+**Limits.** One run. One synthetic voice, no person. An idle machine: no arm,
+no twin and no vision model ran beside it.
+
+**Not measured here: what the two commits reported.** These figures are copied
+from the commit messages and the code comments of `0b44ffe` and `4d820e4`. The
+logs behind them were not read for this entry, and nothing of it was run again.
+
+- Warm-up (`0b44ffe`, the docstring of `LlamaIntentParser.warm_up`): on two
+  fresh servers each, after the typed "hello" the first spoken command's
+  request took 0.34 s up to the command and every later one 0.16 s; after a
+  clip of silence the first took 0.17 s. Through `open_voice` with the stand-in
+  microphone the first command came 0.57 s after the last word, 0.86 s before.
+  Today's first request took 0.24 s, not 0.17 s.
+- Streamed joints (`4d820e4`, comments in `vla_pipeline/robot/moveit_arm.py`):
+  - Asked for full speed until one Servo period before the target, a joint ran
+    past it and came back: a 1 rad step took 1.7 to 5.5 s to settle. How long
+    it takes with the braking is not written down anywhere.
+  - Asked for the speed limit itself, the twin cruised near 2.0 rad/s with
+    peaks of 2.24 to 2.29 rad/s against a limit of 2.14 rad/s. Hence 0.9 of
+    the limit.
+  - With each joint limited on its own, mimic froze at a joint's end stop in 9
+    of 12 runs of its range test (the docstring of `jog_velocities`).
+    `AGENT_MISTAKES.md`, entry of 2026-11-26, gives 2 of 12 rounds passed for
+    the same trial, which is 10 failed; the two figures differ by one and were
+    not reconciled. With one factor over all joints: 6 of 6 rounds, 84 of 84
+    tests (the same journal entry).
+  - `./run_sim_tests.sh` on that commit: exit 0, its eight pytest runs with 10,
+    177 and 1 expected failure, 5, 1, 1, 1, 8 and 56 passed.
+
+**After the document edits of this date.** The only code file touched is
+`vla_pipeline/main.py`, and only its docstring. Run on 2026-11-29 from 19:04:41
+to 19:04:45, same environment and tmux shape, log
+`/tmp/vvla-docs-check-1.log`, exit file `/tmp/vvla-docs-check-1.exit`: 0.
+
+- Command: `"$PY" -m pytest --rootdir "$REPO_ROOT" tests/sim/test_run_pipeline_args.py tests/sim/test_copies.py tests/sim/test_warm_up.py tests/sim/test_jog_velocity.py -m "sim and not docs" -v -s --tb=short -rA`
+- Result: **37 passed in 2.96 s** (4, 19, 3 and 11). `test_run_pipeline_args`
+  is the one test file that imports `vla_pipeline.main`.
+- Not run: `./run_sim_tests.sh` as a whole, and the notebooks.
