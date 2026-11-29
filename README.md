@@ -21,6 +21,7 @@ Tutorials, demos, workshops, and enablement material for AI development with ROC
 | [vvla-pipeline](workshops/vvla-pipeline/) | Advancing AI 2026 | Voice-vision-language-action pipeline driving a physical SO-101 arm (NPU + iGPU + CPU) |
 | [vision-kernels-rocm](workshops/vision-kernels-rocm/) | Advancing AI 2026 | Write custom HIP/ROCm vision kernels feeding a simulated robot arm (iGPU) |
 | [ryzen-ai-always-on](workshops/ryzen-ai-always-on/) | Advancing AI 2026 | Always-on inference on the Ryzen AI NPU — YOLO26 pose and pinch-to-teleop of a simulated SO-101 arm (MuJoCo) |
+| [so101-smolvla](workshops/so101-smolvla/) | – | Say which cube goes into the bin: Gemma 4 understands the command, SAM 3 outlines the cubes, SmolVLA moves a simulated SO-101 arm (NPU + iGPU + CPU) |
 
 For the VVLA workshop, follow the [workshop README](workshops/vvla-pipeline/).
 
@@ -33,4 +34,6 @@ Open a [GitHub issue](../../issues) to report bugs or ask questions.
 **NOTICE:** The user acknowledges and agrees that use of certain materials in this repo requires installation of Ryzen AI software which is subject to the EULA available [here](https://ryzenai.docs.amd.com/en/latest/licenses.html) (the "Ryzen AI EULA"). The user understands that once the user compiles the open source files offered in this GitHub repo, any use of such compiled product must comply with the terms of the Ryzen AI EULA.
 
 Workshops and labs: [BSD 3-Clause](LICENSE) — Copyright (C) 2026 Advanced Micro Devices, Inc.
+
+Third-party material inside a workshop or lab keeps its own licence. Where a folder holds a `THIRD_PARTY_NOTICES.md` or a `LICENSE` of its own, that file, not the BSD 3-Clause above, applies to the files it names (for example [workshops/so101-smolvla/THIRD_PARTY_NOTICES.md](workshops/so101-smolvla/THIRD_PARTY_NOTICES.md)).
 

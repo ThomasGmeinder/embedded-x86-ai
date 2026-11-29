@@ -541,37 +541,39 @@ in its row. This is a record for readers, not legal advice.
 
 **In this repository**
 
-| What | Where | Licence | Read from |
-|---|---|---|---|
-| The SO-101 robot model and its meshes (MuJoCo Menagerie, `robotstudio_so101`) | `assets/robotstudio_so101/` | Apache-2.0 | `assets/robotstudio_so101/LICENSE` |
-| Print files and guides of the two camera holders (TheRobotStudio SO-ARM100, commit in `assets/PINS.txt`) | `assets/so_arm_mounts/` | Apache-2.0 | the `LICENSE` of the SO-ARM100 repository; that folder holds no copy of it |
-| The start states of 200 real stacking recordings; the cameras, joint zero points and arm drives measured from such recordings; the table picture, a per-pixel median of 104 camera pictures of one recording | `configs/sapien_stack_initial_states.json`, `configs/sapien_stack_recording_rig.json`, `assets/sapien_stack_recording_table.png` | made from the data set `zhuzhuangtian/so101-pick-place-tasks` on ModelScope, which is Apache-2.0 | the data set's licence field and card on modelscope.cn; the first file names the data set and its revision |
+Four groups of files in this folder are other people's work or are made from
+it, and keep their own licence: the SO-101 robot model (Apache-2.0), the
+printed camera holders (Apache-2.0), two mesh files from the simulator
+`Xbotics-SO101-Sim` (MIT), and three files made from real-robot recordings
+of a ModelScope data set (Apache-2.0). Which files, where each comes from,
+what was changed here and the notices their licences ask for are in one
+place: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 **Downloaded or installed during setup; none of it is in this repository**
 
 | What | Licence | Read from |
 |---|---|---|
-| The SmolVLA checkpoint `Harrysunshine/so101-smolvla-sim-real-10task` | Apache-2.0 | its model card, revision `7d9501d` |
-| Its base model `lerobot/smolvla_base`, and that model's language model `HuggingFaceTB/SmolVLM2-500M-Video-Instruct` | Apache-2.0 | their model cards |
-| The simulated training set `Harrysunshine/so101-sim-pickplace-v2` (`scripts/training_frame.py` reads one frame of it) | Apache-2.0 | its card |
+| The SmolVLA checkpoint [`Harrysunshine/so101-smolvla-sim-real-10task`](https://huggingface.co/Harrysunshine/so101-smolvla-sim-real-10task) | Apache-2.0 | its model card, revision `7d9501d` |
+| Its base model [`lerobot/smolvla_base`](https://huggingface.co/lerobot/smolvla_base), and that model's language model [`HuggingFaceTB/SmolVLM2-500M-Video-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct) | Apache-2.0 | their model cards |
+| The simulated training set [`Harrysunshine/so101-sim-pickplace-v2`](https://huggingface.co/datasets/Harrysunshine/so101-sim-pickplace-v2) (`scripts/training_frame.py` reads one frame of it) | Apache-2.0 | its card |
+| The real-robot recordings the checkpoint was also trained on, as this workshop reads them: [`zhuzhuangtian/so101-pick-place-tasks`](https://modelscope.cn/datasets/zhuzhuangtian/so101-pick-place-tasks) on ModelScope. Not downloaded by any script here; three files made from them are in this repository (`THIRD_PARTY_NOTICES.md`, section 4) | Apache-2.0 | its licence field and card |
 | LeRobot 0.7.0, MuJoCo, Hugging Face Hub, OpenCV | Apache-2.0 | each package's metadata in `.venv` |
 | PyTorch (the ROCm build) | Apache-2.0, BSD and MIT parts, as the package declares | package metadata |
-| The simulator `Xbotics-SO101-Sim`, at the commit `scripts/setup_sapien_env.sh` pins | MIT, with a NOTICE for the parts taken from `squint` (MIT) | its `LICENSE` and `NOTICE` |
+| The simulator [`Xbotics-SO101-Sim`](https://github.com/Xbotics-Embodied-AI-club/Xbotics-SO101-Sim), at the commit `scripts/setup_sapien_env.sh` pins. Two of its mesh files are in this repository: `THIRD_PARTY_NOTICES.md`, section 3 | MIT, with a NOTICE for the parts taken from `squint` (MIT) | its `LICENSE` and `NOTICE` |
 | SAPIEN 3.0.3 | MIT | package metadata in `.venv-sapien` |
 | ManiSkill 3.0.1 | not checked: the package's metadata declares none | – |
-| `sam3-tracker-rocm` v0.4.0-rc1, the code | Apache-2.0 | its `LICENSE` |
+| [`sam3-tracker-rocm`](https://github.com/harrysungit/sam3-tracker-rocm) v0.4.0-rc1, the code | Apache-2.0 | its `LICENSE` |
 | The SAM 3 model files | the SAM License, Meta's own terms (last updated 2025-11-19); its conditions were not analysed here | `model/sam3/LICENSE` in that checkout |
-| The Gemma 4 E4B files `ggml-org/gemma-4-E4B-it-GGUF` (the `igpu` backend) | Apache-2.0 | its model card |
+| The Gemma 4 E4B files [`ggml-org/gemma-4-E4B-it-GGUF`](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (the `igpu` backend) | Apache-2.0 | its model card |
 | FastFlowLM and its Gemma 4 build (the `npu` backend) | not checked | – |
 | llama.cpp, at the commit of `configs/models.toml` | MIT | `third_party/llama.cpp/LICENSE` |
 | Silero VAD 6.2.3, ONNX Runtime, sounddevice | MIT | package metadata |
 | PySide6-Essentials (the utilization table) | LGPL-3.0-only, or GPL-2.0-only, or GPL-3.0-only | package metadata |
 | espeak-ng (a system package, used by the test voice only) | not checked | – |
 
-Two things follow for this repository. The files of the first table stay
-under Apache-2.0: the BSD 3-Clause of the workshop does not replace it, and
-the three files made from the ModelScope recordings carry no licence notice
-of their own yet. And the checkpoint's model card names its 2,200 real
+Two things follow for this repository. The files named in
+`THIRD_PARTY_NOTICES.md` stay under their own licences: the BSD 3-Clause of
+the workshop does not replace them. And the checkpoint's model card names its 2,200 real
 recordings only as "SO-101 teleoperation data on ModelScope, nine tasks";
 that they are `zhuzhuangtian/so101-pick-place-tasks` is this workshop's
 reading of the tasks and counts (`DEVELOPMENT_LEDGER.md`, "The ten
