@@ -561,15 +561,15 @@ place: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 | PyTorch (the ROCm build) | Apache-2.0, BSD and MIT parts, as the package declares | package metadata |
 | The simulator [`Xbotics-SO101-Sim`](https://github.com/Xbotics-Embodied-AI-club/Xbotics-SO101-Sim), at the commit `scripts/setup_sapien_env.sh` pins. Two of its mesh files are in this repository: `THIRD_PARTY_NOTICES.md`, section 3 | MIT, with a NOTICE for the parts taken from `squint` (MIT) | its `LICENSE` and `NOTICE` |
 | SAPIEN 3.0.3 | MIT | package metadata in `.venv-sapien` |
-| ManiSkill 3.0.1 | not checked: the package's metadata declares none | – |
+| ManiSkill 3.0.1 | its code: Apache-2.0, with a third-party notice for PyTorch3D (BSD). Its assets: CC BY-NC 4.0, by the package's own description ("The assets are licensed under CC BY-NC 4.0"). The SAPIEN scenes use one of them at run time, the table model: see below the table | the files `LICENSE` and `LICENSE-3RD-PARTY` and the description in the installed package |
 | [`sam3-tracker-rocm`](https://github.com/harrysungit/sam3-tracker-rocm) v0.4.0-rc1, the code | Apache-2.0 | its `LICENSE` |
 | The SAM 3 model files | the SAM License, Meta's own terms (last updated 2025-11-19); its conditions were not analysed here | `model/sam3/LICENSE` in that checkout |
 | The Gemma 4 E4B files [`ggml-org/gemma-4-E4B-it-GGUF`](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (the `igpu` backend) | Apache-2.0 | its model card |
-| FastFlowLM and its Gemma 4 build (the `npu` backend) | not checked | – |
+| FastFlowLM and its Gemma 4 build (the `npu` backend) | an AMD project (`github.com/ROCm/FastFlowLM`); no third-party question, on the user's word of 2026-11-29. Its licence file was not read here | – |
 | llama.cpp, at the commit of `configs/models.toml` | MIT | `third_party/llama.cpp/LICENSE` |
 | Silero VAD 6.2.3, ONNX Runtime, sounddevice | MIT | package metadata |
 | PySide6-Essentials (the utilization table) | LGPL-3.0-only, or GPL-2.0-only, or GPL-3.0-only | package metadata |
-| espeak-ng (a system package, used by the test voice only) | not checked | – |
+| espeak-ng 1.51, the speech synthesiser of the test voice (the system package `libespeak-ng1`; no script here installs it) | GNU General Public License (GPL), version 3 or later; two of its source files under BSD-style terms. How the workshop uses it: see below the table | `/usr/share/doc/libespeak-ng1/copyright` |
 
 Two things follow for this repository. The files named in
 `THIRD_PARTY_NOTICES.md` stay under their own licences: the BSD 3-Clause of
@@ -579,3 +579,26 @@ that they are `zhuzhuangtian/so101-pick-place-tasks` is this workshop's
 reading of the tasks and counts (`DEVELOPMENT_LEDGER.md`, "The ten
 sentences"), and the merged set the checkpoint was trained on,
 `xbotics/so101-sim-real-10task`, is not public.
+
+Two of the rows above restrict use more than the others, and both are in
+use:
+
+- **ManiSkill's assets, CC BY-NC 4.0 (no commercial use).** The SAPIEN
+  scenes build their table with ManiSkill's `TableSceneBuilder`, which loads
+  the model `table.glb` from the installed package: directly in
+  `src/so101_smolvla/sapien_stack_env.py` for the stacking scenes, and through
+  the simulator's `so101_sim/tasks/place.py` for the bin scenes, the
+  three-cube scene of the use case among them. No file of ManiSkill is in
+  this repository. The two recordings in `media/three-cubes-sam3-fast/` are
+  recordings of such a scene. The model file carries no licence note of its
+  own; whether "the assets" of ManiSkill's statement includes it, and what
+  that means for this use, was not settled here.
+- **espeak-ng, GPL version 3 or later.** It is not in this repository. The
+  workshop's code calls it through its C library:
+  `src/so101_smolvla/voice/espeak_once.py` loads the library and makes one
+  sentence in a process of its own, which `voice/speech.py` starts and reads
+  the samples from; `voice/speech.py` and `voice/settings.py` also load the
+  library in the main process, only to see whether it is installed. It is
+  used by the tests, by the batch runner's `--spoken`, by the voice notebook,
+  and by the readiness check the demo notebook runs before it starts, so the
+  demo does not start without it. No sound made with it is stored in git.

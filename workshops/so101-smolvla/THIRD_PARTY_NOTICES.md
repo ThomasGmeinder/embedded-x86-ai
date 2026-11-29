@@ -124,3 +124,20 @@ and 4.
   are the ModelScope data set is this workshop's reading of the tasks and
   their counts (`DEVELOPMENT_LEDGER.md`, "The ten sentences"). The
   checkpoint's own model card does not name the data set.
+
+## 5. Recordings of the simulated scene: an open question
+
+- **Files:** `media/three-cubes-sam3-fast/seed-00000-feeds.gif` and
+  `seed-00000-feeds.mp4`, shown in `README.md`.
+- **What they are:** recordings made by this workshop's own runner of its
+  three-cube scene in the SAPIEN twin. They are this workshop's work.
+- **What the scene is built from**, none of it stored in this repository:
+  the robot model and the objects of `Xbotics-SO101-Sim` (MIT), and a table
+  built by ManiSkill's `TableSceneBuilder`, which loads the model
+  `table.glb` from the installed ManiSkill package.
+- **The question:** ManiSkill's own description says "The assets are
+  licensed under CC BY-NC 4.0", a licence that does not allow commercial
+  use; its code is Apache-2.0. The table model carries no licence note of
+  its own. Whether that statement covers this model, and whether a
+  recording of a scene that contains it is affected, was not settled here.
+  It is put to the legal review.
