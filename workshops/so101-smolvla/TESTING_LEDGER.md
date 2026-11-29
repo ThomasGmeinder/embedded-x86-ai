@@ -3654,3 +3654,38 @@ same figures). Each command delivered once, in order; `stop` twice.
 Not measured: a person's voice, the real microphone with people talking,
 a second voice in the background (`voice_intent` measured those with its own
 sentences), and any wording more than twice.
+
+<a id="t-2026-11-29-launcher-tests"></a>
+## 2026-11-29 — The notebook launcher's tests, run for the entry the launcher's restore of the SAPIEN twin never got
+
+Why: commit `e587c43` (2026-11-27 13:56) made `notebooks/run_notebooks.sh`
+run `scripts/setup_sapien_env.sh` when the simulator's checkout under `/tmp`
+or `.venv-sapien`'s Python is missing, and added
+`test_launcher_restores_the_sapien_twin_a_restart_removed` to
+`tests/test_notebooks_launcher.py`. Neither ledger had an entry for it. This
+ledger was read in full (3,656 lines) before this section was written: no
+earlier entry records a run of that test. The newest run of the launcher's
+file above is inside the full suite `so101-full-suite-e` of 2026-11-27,
+12:28:01 to 12:42:22, which ended before the commit; the newest count of the
+file by itself is 3 passed (2026-11-23, 13:08), without that test.
+
+Environment: the workshop directory, commit `e71d7a8` of branch
+`so101-smolvla`, in a tmux session of its own under `systemd-inhibit`, with a
+log and an exit file. Before the start no Jupyter, SAPIEN worker, pytest or
+launcher process was running (checked).
+
+| Job | Clock, exit | Command | Result |
+|---|---|---|---|
+| `so101-launcher-test-1` | 20:54:20 to 20:54:42, exit 0 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests/test_notebooks_launcher.py -v --tb=short -rA -s` (`/tmp/so101-launcher-test-1.log`, exit file `/tmp/so101-launcher-test-1.exit`) | **4 passed in 21.61 s**: the kernel starts in the workshop's environment with its package; the launcher restores the SAPIEN twin a restart removed; every notebook names the kernel; the launcher serves the notebooks directory. |
+
+The restore test, as it ran: the test moved the checkout
+`/tmp/Xbotics-SO101-Sim` aside; the launcher printed "The SAPIEN twin is
+missing … running scripts/setup_sapien_env.sh" and cloned the checkout again
+from the network; the test put the original back. Afterwards the checkout is
+at the pinned commit `239b38e`.
+
+Not run on this date: the rest of the suite. The same day's document changes
+(commits `e264829`, `e71d7a8`, and the README's licences section, not yet
+committed when this was written) touch no code. What the launcher's change is
+and why: `DEVELOPMENT_LEDGER.md`,
+[the entry of this date](DEVELOPMENT_LEDGER.md#d-2026-11-29-documents-launcher-licences).

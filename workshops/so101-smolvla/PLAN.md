@@ -22,7 +22,8 @@
 >   and checks no hashes. The assets are in git.
 > - The task sentence is "Pick up a cube and place in the bin." (`task.py`),
 >   not "Pick up the cube and place it in the box."
-> - The README does not list the licences this plan asks it to record.
+> - The licences this plan asks the README to record are in its section
+>   "Licences" since 2026-11-29.
 
 Standalone project. The demo is a simulated SO-101 arm whose motion comes from a fine-tuned SmolVLA policy. There is no physical arm in this project.
 

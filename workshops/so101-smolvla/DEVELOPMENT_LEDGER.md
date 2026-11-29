@@ -7598,3 +7598,55 @@ Open, each needs the user's word:
 - Tests in `TESTING_LEDGER.md`,
   [the section](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening).
   Not committed.
+
+<a id="d-2026-11-29-documents-launcher-licences"></a>
+## 2026-11-29 — The documents read against the code; the launcher's restore of the SAPIEN twin, entered late; the licences
+
+- The user asked to read the latest code and then the documents and to
+  determine what needs updating; then to finish it. Found and corrected, in
+  commit `e71d7a8`: the README's Gemma times and spoken counts were those of
+  2026-11-23, not of 2026-11-27 (and two figures were corrected to the
+  testing ledger's: 1.45 and 2.17 s where the README and SPEC said 1.46 and
+  2.22); "stop" is delivered every time but interrupts no running pick; the
+  MuJoCo twin renders through EGL, not OSMesa; the README named no setup for
+  SAM 3, espeak-ng or the tests; SPEC's header said nothing but the voice
+  client is built, and its entry of 2026-11-23 on the JSON list and the
+  utterances said "this entry is what holds now"; `PLAN.md` described the
+  MuJoCo-only project of 2026-11-17 (now marked as history); `MOTION.md` had
+  the actuators at 2.94 Nm (3.35 Nm since commit `1766023`); `COMPARISON.md`
+  had the shoulder lift at ±110° (±100°); `RESEARCH.md` pointed four times to
+  a README table that had moved into it. Commit `e264829` is the README's
+  use-case diagram, a change that lay uncommitted in a second worktree.
+- The launcher (commit `e587c43`, 2026-11-27), entered late: the simulator's
+  source is checked out under `/tmp`, which a restart of the machine empties;
+  `.venv-sapien` holds only a pointer to it; the launcher
+  (`notebooks/run_notebooks.sh`) reads the two paths from
+  `so101_smolvla.sapien_config` and runs `scripts/setup_sapien_env.sh` when
+  either is missing, in every mode; it needs the network for the clone.
+  Tested on this date: `TESTING_LEDGER.md`,
+  [the section](TESTING_LEDGER.md#t-2026-11-29-launcher-tests).
+- Licences, read on this date and written into the README's new section
+  "Licences": the SmolVLA checkpoint
+  `Harrysunshine/so101-smolvla-sim-real-10task` declares Apache-2.0 on its
+  model card (revision `7d9501d`, not gated); its base
+  `lerobot/smolvla_base` and `HuggingFaceTB/SmolVLM2-500M-Video-Instruct` are
+  Apache-2.0; the simulated set `Harrysunshine/so101-sim-pickplace-v2` is
+  Apache-2.0; the ModelScope set `zhuzhuangtian/so101-pick-place-tasks` is
+  Apache-2.0. The repository stores no model file; it stores three files made
+  from the ModelScope recordings (`configs/sapien_stack_initial_states.json`,
+  `configs/sapien_stack_recording_rig.json`,
+  `assets/sapien_stack_recording_table.png`), which stay under Apache-2.0 and
+  carry no licence notice of their own yet. Open: the checkpoint's card does
+  not name its real recordings, the merged training set
+  `xbotics/so101-sim-real-10task` is not public (the request for it was
+  refused, HTTP 401), FastFlowLM, ManiSkill and espeak-ng were not checked,
+  and the SAM License's conditions were not analysed. Not legal advice; the
+  user's legal review decides.
+- Amendments, 2026-11-29, to two notes at the ends of earlier entries; the
+  notes stay as written there. "Not committed" under the addition of
+  2026-11-24 09:20 (the utilization table) no longer holds: committed as
+  `bdf1a3e`. "Not committed" under the entry of 2026-11-27 (the voice path)
+  no longer holds: committed as `0bf7c1f` and `a08a293`.
+- Mine, not the user's words: where a document was a dated record (SPEC,
+  RESEARCH, MOTION), the correction is a dated amendment and the old text
+  stays; in the README and in tables the text was corrected in place.
