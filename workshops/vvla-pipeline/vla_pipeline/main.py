@@ -5,29 +5,37 @@
 # Portions of this file consist of AI-generated content. AI-assisted
 # content has been reviewed and validated by the authors.
 
-"""Pipeline orchestrator: microphone → Gemma 4 on the iGPU → behavior dispatch,
-with an always-hot listener for the safety stop.
+"""The control process: the arm, the behaviors, and the dispatch of commands to them.
 
 Architecture
 ------------
-- A **listener thread** sends a hop of microphone audio to Gemma as soon as
-  that hop contains speech (:mod:`vla_pipeline.llm.voice`). It does not wait
-  for silence. The microphone stays hot *while behaviors run*, which is what
+- One of the three processes ``python -m so101_sim.stack serve`` starts (what
+  ``./run_pipeline.sh`` execs). Cameras, YOLO, MediaPipe, the microphone and
+  the Gemma client are in the perception process
+  (:mod:`vla_pipeline.perception`); the twin's window is the console process
+  (:mod:`vla_pipeline.console_main`). This process owns the arm and is the
+  only one that computes joint targets.
+- A spoken sentence is sent to Gemma by perception when the speaker falls
+  silent (:mod:`vla_pipeline.llm.voice`). The command arrives here over
+  :class:`~vla_pipeline.wire.ControlLink` the moment Gemma has written it; its
+  words follow. The microphone stays hot *while behaviors run*, which is what
   makes a spoken "stop robot" able to interrupt a running behavior.
-- ``STOP`` is matched on the raw transcript before any LLM round trip
-  (:func:`~vla_pipeline.llm.intents.is_stop`: the phrase "stop robot", or a
-  Gemma command JSON that says stop), then sets the shared stop event that
-  every behavior's ``stop_check`` polls (including mid ``go_to``
-  interpolation). The 'q' key in any preview window and Ctrl-C do the same.
-- Every other transcript goes through the grammar-constrained intent parser
-  and is dispatched via the registry (:func:`~vla_pipeline.user_robot_control.build_registry`) -
-  adding a voice command never touches this file (see :mod:`vla_pipeline.llm.intents`).
-- Behaviors run on the **main thread** (OpenCV preview windows want that);
-  a new command interrupts the current behavior (graceful stop → switch).
+- ``STOP`` is :func:`~vla_pipeline.llm.intents.is_stop`: the phrase "stop
+  robot" in the text, or a Gemma command JSON that says stop. Perception
+  checks what Gemma wrote and :class:`~vla_pipeline.user_robot_control.UserRobotControl`
+  checks a typed line; either sets the shared stop event that every behavior's
+  ``stop_check`` polls (including mid ``go_to`` interpolation). Ctrl-C does
+  the same.
+- Every other command is dispatched via the registry
+  (:func:`~vla_pipeline.user_robot_control.build_registry`) - adding a voice
+  command never touches this file (see :mod:`vla_pipeline.llm.intents`).
+- Behaviors run on the **main thread**; a new command interrupts the current
+  behavior (graceful stop → switch).
 
 Run
 ---
-    python -m vla_pipeline.main                  # full pipeline
+    ./run_pipeline.sh                            # the whole pipeline
+    python -m vla_pipeline.main                  # this process alone
     python -m vla_pipeline.main --text-commands  # type instead of speaking
     python -m vla_pipeline.main --dry-run        # no robot hardware
 """

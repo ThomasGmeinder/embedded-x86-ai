@@ -198,7 +198,7 @@ A model set to `npu` falls back to CPU, with a warning, if the VitisAI runtime c
 
 ## ROS 2 nodes & topics
 
-`robot.use_ros2` is the switch that starts the bringup. `launch/so101_control.launch.py` starts the upstream ros2_so_arm controllers, `mujoco_ros2_control` or `feetech_ros2_driver`, and `move_group`. `MoveItArm` plans with MoveItPy and the Task Constructor, drives the gripper action, and streams on `~/joint_trajectory`. The twin's `CameraPlugin` or `v4l2_camera` publishes the images.
+`robot.use_ros2` is the switch that starts the bringup. `launch/so101_control.launch.py` starts the upstream ros2_so_arm controllers, `mujoco_ros2_control` or `feetech_ros2_driver`, `move_group`, and MoveIt Servo (`servo_node`). `MoveItArm` plans with MoveItPy and the Task Constructor, drives the gripper action, and streams setpoints to MoveIt Servo, which writes the trajectory controller's `~/joint_trajectory` topic. The twin's `CameraPlugin` or `v4l2_camera` publishes the images.
 
 ```mermaid
 flowchart LR
@@ -210,20 +210,25 @@ flowchart LR
     subgraph NODES["ROS 2 nodes"]
         CM["controller_manager<br/>joint trajectory, gripper, joint states"]:::node
         MG["move_group"]:::node
+        SERVO["servo_node<br/>MoveIt Servo"]:::node
         CAMN["camera plugin or v4l2_camera"]:::node
     end
 
-    subgraph ORCH["vla_pipeline.main"]
+    subgraph ORCH["The pipeline's processes"]
+        PERC["perception<br/>(YOLO · MediaPipe · Silero · Gemma)"]:::client
         ARMCL["MoveItArm"]:::client
-        BEH["behaviors<br/>(mimic · pick · grip · …)"]:::beh
+        BEH["control: behaviors<br/>(mimic · pick · grip · …)"]:::beh
     end
 
     TWIN --> CM
     CAMHW --> CAMN
-    CAMN -->|"/cameras/*/image_raw"| BEH
+    CAMN -->|"/cameras/*/image_raw"| PERC
+    PERC -->|"observations and commands"| BEH
     BEH --> ARMCL
     ARMCL -->|"plans"| MG
+    ARMCL -->|"joint jogs (mimic)"| SERVO
     MG -->|"FollowJointTrajectory"| CM
+    SERVO -->|"~/joint_trajectory"| CM
     CM -->|"/joint_states"| ARMCL
 
     classDef hw fill:#fff2cc,stroke:#d6b656,color:#000;
@@ -241,11 +246,14 @@ flowchart LR
 | `scene_cam` | the twin's camera plugin | Publishes the overview on `cameras.scene.topic` | the MuJoCo `scene_cam` |
 | `controller_manager` | `ros2_control_node` (`launch/so101_control.launch.py`) | Runs `joint_trajectory_controller`, `gripper_controller`, and `joint_state_broadcaster` on `mujoco_ros2_control`, the Feetech driver, or mock hardware | — |
 | `robot_state_publisher` | the upstream `so_arm101_description` bringup | Publishes the SO-101 URDF | — |
-| `camera_client_mount` | created inside `vla_pipeline.main` (`Ros2Camera`) | Subscribes to the mount image topic, hands the latest frame to behaviors | — |
-| `camera_client_arm` | created inside `vla_pipeline.main` (`Ros2Camera`) | Subscribes to the arm image topic for detection / jaw verification | — |
-| `so101_arm_client` | created inside `vla_pipeline.main` (`MoveItArm`) | The arm behaviors call. A planned move executes on `joint_trajectory_controller`; the jaws are the gripper action; streamed setpoints go to that controller's `~/joint_trajectory` topic; the state is `/joint_states` | — |
+| `move_group` | `launch/so101_control.launch.py` | MoveIt's planning node | — |
+| `servo_node` | MoveIt Servo, from `launch/so101_control.launch.py` | Takes joint jogs on `/servo_node/delta_joint_cmds`, keeps each step inside the joint speed and acceleration limits of `joint_limits.yaml`, slows a stream 3 mm before a self-collision, and writes the trajectory controller's `~/joint_trajectory` topic | — |
+| `perception` | the perception process, `python -m vla_pipeline.perception` | Subscribes to the mount and arm image topics and their `camera_info`, runs YOLO, MediaPipe Hands, Silero and the Gemma client, and publishes its measurements and Gemma's commands for control | — |
+| `vla_arm` | created inside the control process, `python -m vla_pipeline.main` (`MoveItArm`) | The arm behaviors call. A planned move executes on `joint_trajectory_controller`; the jaws are the gripper action; streamed setpoints go to MoveIt Servo as joint jogs; the state is `/joint_states` | — |
+| `twin_console` | the console process, `python -m vla_pipeline.console_main` (with `--digital-twin`) | Draws the twin console window. Space publishes a stop and the reset button a reset; control acts on them | — |
+| `camera_client_<role>` | `Ros2Camera`, in a tool that runs on its own, such as `python -m vla_pipeline.vision.camera --role mount` | Subscribes to one image topic and hands out the latest frame. The pipeline's processes do not create it | — |
 
-The three client nodes spin on their own background executors inside the single orchestrator process, so from the user's side `python -m vla_pipeline.main` is still one plain program.
+`./run_pipeline.sh` starts perception, control and, with `--digital-twin`, the console as three programs beside the launches (`so101_sim/src/so101_sim/stack.py`). Perception sends control what it measured and the commands Gemma made; joint targets are computed in control only. The contract between the three is `vla_pipeline/ipc.py`, carried on ROS topics by `vla_pipeline/wire.py`.
 
 `/joint_states` is radians under the URDF names (`shoulder_pan_joint`, …, `gripper_joint`). A pose written in calibrated degrees is converted by `radians_from_calibrated` before the arm is commanded.
 
@@ -253,12 +261,14 @@ The three client nodes spin on their own background executors inside the single 
 
 | Topic | Type | Publisher → Subscriber | Notes |
 |---|---|---|---|
-| `/cameras/mount/image_raw` | `sensor_msgs/Image` | `v4l2_camera` → `Ros2Camera` | pose / gesture-mimic / person finding. The real webcam that films the user. The topic is `cameras.mount.topic` |
-| `/cameras/arm/image_raw` | `sensor_msgs/Image` | `v4l2_camera` or the MuJoCo plugin → `Ros2Camera` | object detection. The topic is `cameras.arm.topic` |
+| `/cameras/mount/image_raw` | `sensor_msgs/Image` | `v4l2_camera` → the perception process | pose / gesture-mimic / person finding. The real webcam that films the user. The topic is `cameras.mount.topic` |
+| `/cameras/arm/image_raw` | `sensor_msgs/Image` | `v4l2_camera` or the MuJoCo plugin → the perception process | object detection. The topic is `cameras.arm.topic` |
 | `/cameras/scene/image_raw` | `sensor_msgs/Image` | the MuJoCo `scene_cam` plugin → the twin console's view | the overview. The topic is `cameras.scene.topic` |
 | `/cameras/arm/camera_info` | `sensor_msgs/CameraInfo` | the same publisher → the pickup | intrinsics for the table-plane locate |
 | `/joint_states` | `sensor_msgs/JointState` (rad) | `joint_state_broadcaster` → `MoveItArm` and anyone | the arm's state, URDF joint names |
 | `/joint_trajectory_controller/follow_joint_trajectory` | `control_msgs/action/FollowJointTrajectory` | `MoveItArm` → the trajectory controller | one goal per planned move or timed keyframe |
+| `/servo_node/delta_joint_cmds` | `control_msgs/JointJog` | `MoveItArm` → MoveIt Servo | a streamed setpoint (mimic): the velocity of each named joint toward its target |
+| `/joint_trajectory_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | MoveIt Servo → the trajectory controller | the step of a stream that Servo lets through |
 | `/gripper_controller/gripper_cmd` | `control_msgs/action/ParallelGripperCommand` | `MoveItArm` → the gripper controller | a close stalls when the jaws meet an object |
 | `/free_joint_states` | `mujoco_ros2_control_msgs/FreeJointStateArray` | the MuJoCo prop plugin → behaviors | each prop's pose on the twin |
 
@@ -275,7 +285,7 @@ ros2 topic echo /joint_states        # positions in radians, URDF joint names
 
 ### Digital twin
 
-`--digital-twin` starts `launch/so101_control.launch.py hardware_type:=mujoco`: ros2_so_arm's controllers, MoveIt's `move_group`, and the MuJoCo scene `scene_vvla.xml`. The scene's camera plugins publish the wrist and mount images. The orchestrator drives that bringup with `MoveItArm`. The twin publishes `/clock`. The console's `r` key calls `MoveItArm.reset`, which calls `reset_world` with the `home` keyframe and returns when MoveIt's planning-scene monitor holds a state stamped after that reset.
+`--digital-twin` starts `launch/so101_control.launch.py hardware_type:=mujoco`: ros2_so_arm's controllers, MoveIt's `move_group`, and the MuJoCo scene `scene_vvla.xml`. The scene's camera plugins publish the wrist and mount images. The control process drives that bringup with `MoveItArm`. The twin publishes `/clock`. The console's `r` key calls `MoveItArm.reset`, which calls `reset_world` with the `home` keyframe and returns when MoveIt's planning-scene monitor holds a state stamped after that reset.
 
 ## Repository layout
 
@@ -283,9 +293,13 @@ ros2 topic echo /joint_states        # positions in radians, URDF joint names
 vvla-pipeline/
 ├── bootstrap.sh                  # one-shot setup into a uv venv at ./.venv
 ├── digital_twin_auto_testing.sh # sim tests, then the notebooks; stops at the first failure
-├── run_pipeline.sh               # entry point: starts camera + arm nodes, then the orchestrator
+├── run_pipeline.sh               # entry point: execs so101_sim.stack serve (the launches, perception, console, control)
+├── run_sim_tests.sh              # the NPU tests, then the twin tests
 ├── activate_venv.sh              # source it: ROS 2 + .venv + the NPU runtime environment
-├── so101_sim/                    # MuJoCo scene and assets, and the bringup helper (control.py)
+├── DEVELOPMENT_LEDGER.md         # what was decided or found, and why
+├── TESTING_LEDGER.md             # what was run or measured, with its command or log
+├── so101_sim/                    # MuJoCo scene and assets, the bringup helper (control.py), and the stack
+│                                 # that run_pipeline.sh and the twin notebook start (stack.py)
 ├── ros_ws/                       # colcon workspace: ros2_so_arm, moveit_ros_planning, so_arm101_moveit_config
 ├── patches/                      # patches bootstrap.sh applies to ros2_so_arm and moveit_ros_planning
 ├── tests/                        # automated tests: the stacks on the twin, the notebooks (see below)
@@ -305,7 +319,12 @@ vvla-pipeline/
 │   ├── verify_npu_stack.py       # check that the VitisAI EP loads
 │   └── validate_setup.sh         # check scripts, SDK, caches and .venv
 └── vla_pipeline/
-    ├── main.py                   # orchestrator: Gemma listener, handler registry
+    ├── main.py                   # the control process: the arm, the behaviors, the dispatch loop
+    ├── perception.py             # the perception process: cameras, YOLO, MediaPipe, Silero, the Gemma client
+    ├── console_main.py           # the twin console process (--digital-twin)
+    ├── ipc.py                    # the contract between the three processes: epochs, commands, observations
+    ├── wire.py                   # that contract on ROS topics: one encoder, one decoder
+    ├── single_instance.py        # refuses a second pipeline while one runs
     ├── user_robot_control.py      # PipelineContext, the behavior registry, stop fast path, dispatch queue
     ├── console.py                # twin console window (--digital-twin)
     ├── audio/
@@ -415,14 +434,15 @@ A real arm needs `motor_port` and `robot_id` in `config/pipeline.yaml`. `lerobot
 ./run_pipeline.sh --headless          # no OpenCV preview windows
 ```
 
-The script sources ROS 2 Jazzy, the `ros_ws` overlay, the venv and the Ryzen AI NPU environment (`scripts/ryzen_ai_env.sh`), runs first-time calibration if needed (foreground, real arm only), and starts `launch/strix_vla.launch.py`. That launch is `hardware_type:=real` (the Feetech driver), `mock_components` with `--dry-run`, or `mujoco` with `--digital-twin`. Device camera nodes start only for the real arm. The orchestrator always drives that bringup with MoveIt, and Ctrl-C tears the launch down. Equivalent ROS launch:
+The script sources ROS 2 Jazzy, the `ros_ws` overlay, the venv and the Ryzen AI NPU environment (`scripts/ryzen_ai_env.sh`), and execs `python -m so101_sim.stack serve`. That process starts `launch/strix_vla.launch.py` twice, once for the cameras and once for the arm, because `ros2 launch` ends a whole launch when one part of it fails. The arm launch is `hardware_type:=real` (the Feetech driver), `mock_components` with `--dry-run`, or `mujoco` with `--digital-twin`. With the twin the mount webcam still gets its device node; the arm camera is the twin's. Then it starts perception, the console window (with `--digital-twin`) and control, each on its core. Control always drives the bringup with MoveIt. Closing the console window, control ending, or Ctrl-C stops all of them. It runs no calibration. The same by hand:
 
 ```bash
-ros2 launch launch/strix_vla.launch.py                 # Feetech bus, move_group, device cameras
+ros2 launch launch/strix_vla.launch.py                 # Feetech bus, move_group, MoveIt Servo, device cameras
 ros2 launch launch/strix_vla.launch.py dry_run:=true   # mock hardware
 ros2 launch launch/strix_vla.launch.py digital_twin:=true
-source scripts/ryzen_ai_env.sh                    # orchestrator terminal: NPU runtime for YOLO
-python -m vla_pipeline.main                       # orchestrator (own terminal)
+source scripts/ryzen_ai_env.sh                    # each pipeline terminal: NPU runtime for YOLO
+python -m vla_pipeline.perception                 # cameras, the models, the microphone (own terminal)
+python -m vla_pipeline.main                       # control: the arm and the behaviors (own terminal)
 ```
 
 A resource-usage CSV (CPU %, RAPL package power, iGPU busy %/VRAM via `rocm-smi`, DRAM bandwidth via AMD perf events) is written to `logs/` on every run. [Compute placement](#compute-placement) lists which model runs on which device.
@@ -461,13 +481,14 @@ Kept: **YOLOv26s-pose on the NPU for the body + MediaPipe Hands on CPU for the p
 
 ## Voice latency
 
-A spoken command reaches the arm about half a second after its last word. Measured on a Strix Halo laptop with the real Gemma 4 and a stand-in microphone that plays synthetic speech in real time (`tests/sim/test_voice_live.py`, 2026-11-26, five commands): 0.48 s at the least, 0.49 s in the middle, 0.86 s at the most, the last being the first request after start. Of that, 0.3 s is the silence that ends a sentence, and 0.18 s is Gemma's request up to the command.
+A spoken command reaches the arm about half a second after its last word. Measured on a Strix Halo laptop with the real Gemma 4 and a stand-in microphone that plays synthetic speech in real time (`tests/sim/test_voice_live.py`, 2026-11-29, five commands, one run): 0.45 s at the least, 0.46 s in the middle, 0.56 s at the most, the last being the first command after start. Of that, 0.3 s is the silence that ends a sentence, and 0.14 to 0.24 s is Gemma's request up to the command.
 
 How it gets there:
 
 - **One request per sentence.** Silero marks each 20 ms frame as speech or not. A sentence is cut on the frame that completes `end_silence_ms` (300 ms) of silence and is sent at once, with `pre_roll_ms` (300 ms) of sound from before its first word. One that grows to `window_s` (6 s) is sent as it is. Nothing waits for a clock.
 - **The command before the words.** Gemma's answer is the list `["<command>", "<object>", "<words heard>"]`, read as it is written. The command goes to the arm the moment the object is complete, while Gemma still writes the words. The words follow and are shown after the command.
 - **The level is evened out.** The microphone's constant offset is taken out, and a sentence is sent with its loud samples at `sent_peak` (0.5) of full scale: Gemma hears quiet sound worse.
+- **The model is warmed up with a clip.** When the voice session opens, the server gets one request whose answer is thrown away: half a second of silence, as a clip. The first request pays for the instructions being read into the model, and the first clip for the part of the model that hears, which a typed request does not run. With a typed warm-up only, the first spoken command came 0.86 s after its last word (2026-11-26); it is still the slowest of a session, at 0.56 s.
 
 Before this, the last 6 s were sent every 2 s of speech and the whole answer was awaited: a request took 0.66 to 0.83 s on the same machine, and a short command waited for the next 2 s mark first.
 
@@ -543,9 +564,9 @@ cd workshop && ./run_notebooks.sh --test    # notebooks and the Instructor's cor
 
 `./run_notebooks.sh --test` does the setup [workshop/README.md](workshop/README.md) describes: the `.venv`, the Ryzen AI runtime, ROS 2, and llama-server on the iGPU, started through `python -m vla_pipeline.llm.llama_intent --serve`. It checks that `bootstrap.sh` registered the `vvla-workshop` kernel with ROS 2 and the NPU runtime in its `kernel.json`, and the notebook kernels get them from there alone, as VS Code starts them. Then it runs the notebooks in `workshop/notebooks/`, in the README's order, and the README's Instructor's corner commands.
 
-`./run_sim_tests.sh` uses the same `.venv`, Ryzen AI runtime, and ROS 2. It runs `pytest tests/npu`, then `pytest tests/sim -m "sim and not docs"`, then `pytest tests/moveit`. Arguments after the command go to the twin tests only. `tests/moveit` is `test_arm`, `test_behaviors`, `test_bringup`, `test_detect`, `test_scene`. `tests/sim` is `test_arm_interface`, `test_copies`, `test_description`, `test_dispatch`, `test_ensure_voice`, `test_entry_points`, `test_jaw_geometry`, `test_launch_split`, `test_notebook_cell_errors`, `test_pick_scan`, `test_reset_paths`, `test_run_pipeline_args`, `test_scripted_pose`, `test_spin`, `test_twin_infra`, `test_twin_ros`, `test_ui_poll`, `test_voice_phrases`, `test_workshop_docs`, `test_workshop_notebooks`. It does not start llama-server or Jupyter, and it does not run the tests marked `docs` (the notebooks, the Instructor's corner, and the notebook console). Those belong to `./run_notebooks.sh --test`. Each notebook runs as stored. A live cell is left by the button that notebook draws.
+`./run_sim_tests.sh` uses the same `.venv`, Ryzen AI runtime, and ROS 2. It makes eight pytest runs one after the other, and the first that fails ends the script: `tests/npu`; `tests/sim -m "sim and not docs"` without its two twin modules; `tests/sim/test_twin_infra.py` in four runs (three of its tests each need a process of their own) and `tests/sim/test_twin_ros.py` in one, each on a free ROS domain, because a second MoveItPy in one process crashes; then `tests/moveit`. Arguments after the command go to the `tests/sim` runs only. `tests/npu` is `test_aie_engines`, `test_load_order`, `test_run_session`, `test_sizer`. `tests/moveit` is `test_arm`, `test_behaviors`, `test_bringup`, `test_detect`, `test_scene`. `tests/sim` is `test_arm_interface`, `test_camera_wait`, `test_copies`, `test_description`, `test_device_stop`, `test_dispatch`, `test_ensure_voice`, `test_entry_points`, `test_ipc`, `test_jaw_geometry`, `test_jog_velocity`, `test_kernel_registration`, `test_launch_split`, `test_llama_server_start`, `test_notebook_cell_errors`, `test_notebook_session`, `test_parent_death`, `test_pick_scan`, `test_reset_paths`, `test_ros_launch`, `test_run_pipeline_args`, `test_scene_camera`, `test_scripted_pose`, `test_spin`, `test_stack_session`, `test_twin_infra`, `test_twin_ros`, `test_ui_poll`, `test_voice_live`, `test_voice_phrases`, `test_warm_up`, `test_wire_transport`, `test_workshop_docs`, `test_workshop_notebooks`. It does not start Jupyter, and it does not run the tests marked `docs` (the notebooks, the Instructor's corner, and the notebook console). Those belong to `./run_notebooks.sh --test`. One test starts a `llama-server` of its own, on a free port, with the real Gemma 4 on the iGPU: `test_voice_live`. Each notebook runs as stored. A live cell is left by the button that notebook draws.
 
-Spoken commands are injected as text. The operator's pose and hands are scripted. The arm camera is read by YOLO on the NPU (`--sim-eyes seg` substitutes the twin's segmentation boxes). The twin stands in for the arm and its camera, and its rendering runs on the iGPU. No arm, camera, or microphone has to be attached. The ROS cases run headless on a private ROS domain, and the exit code is the result.
+Spoken commands are injected as text, except in `test_voice_live`, where a stand-in microphone plays sentences in a synthetic voice (espeak-ng, a speech synthesiser) into the real voice session. The operator's pose and hands are scripted. The arm camera is read by YOLO on the NPU (`--sim-eyes seg` substitutes the twin's segmentation boxes). The twin stands in for the arm and its camera, and its rendering runs on the iGPU. No arm, camera, or microphone has to be attached. The ROS cases run headless on a private ROS domain, and the exit code is the result.
 
 Spoken commands, and how each one is checked: in process (the real `UserRobotControl` and the mock LLM on the twin), and over ROS 2 (the notebook console's context on the notebook twin, through `handle_transcript` and the keyword parser). A cell is blank when that path does not run the case. "Parks at rest" means the body joints finish within 4° of the rest pose.
 
@@ -583,6 +604,9 @@ The same command also runs these checks. None of them speak a command.
 | Locate | A wrist-camera box at a scan pose is the box centre's ray at the class centre height, compared with the prop on ``/free_joint_states``. A sphere lands within 10 mm, a bottle within 5 mm, and a flat object within 25 mm. |
 | One implementation | Each workshop TODO stub has the parameters of the pipeline function it mirrors. No top-level function, class or constant is defined twice (same name, at least 75 % alike once docstrings are set aside), and no file is a byte-for-byte copy. The twin's default rest pose and jaw closed point are the pipeline's. `make_arm` builds a MoveIt arm. |
 | Motion | An untimed move's cruise, the median of the samples within 10% of it, equals that joint's `max_velocity` in `joint_limits.yaml`. A timed keyframe takes its `duration_s` on the arm's clock. A stop cancels the goal and the arm holds. The jaws open and close on the gripper action. |
+| Streamed setpoints | A streamed setpoint is reached within 0.01 rad. A streamed step takes at least its distance divided by the joint's `max_velocity`, and its peak speed stays within 5 % of that limit. A reset discards a streamed target. A planned move right after a stream waits for the arm to rest, also when Servo held the stream short of its setpoint. The jog velocity itself, without a twin: far from the target it is a share of the speed limit, near it the speed the joint can stop from, on it zero, and the joints of one stream keep their proportions with none over its share. |
+| Voice warm-up | With a stand-in server: a server that hears is warmed up with the clip; without a clip, or on a server that does not hear, the warm-up is a typed request. |
+| Speech front end, real Gemma 4 | A stand-in microphone plays six sentences into the real voice session. Each gives one request and its command; the command is delivered when Gemma has written it, before the words it heard; a question delivers nothing. The seconds from the last word to the command are printed, not asserted. Typed, "stop robot" in four wordings is `stop`, and "stop", "halt", "freeze", "stop it", "abort" and "stop talking" are not. A typed "home" alone is an expected failure: Gemma answers `home`, where the instructions say it is no command. |
 | Handover | The pan aims at the person with one joint-interpolation move. A held ball stays held through a mimic tick that has not seen a pinch. |
 | Stop during the parse | Through `UserRobotControl` and through `handle_transcript`, a "stop robot" said while the LLM parses a command cancels that command; a "stop robot" said before it does not. |
 | Robot description | The bringup is upstream `so_arm101_description`, not the topic bridge. Every joint turns about the twin's axis, and the controllers drive those joints. |
@@ -610,9 +634,10 @@ All tunables live in `config/pipeline.yaml`:
 
 ## Architecture notes
 
-- **One arm.** `launch/so101_control.launch.py` starts the ros2_control bringup (`mujoco`, the Feetech bus, or mock hardware) and `move_group`. Behaviors talk to `MoveItArm`: MoveItPy for a planned joint goal, a timed keyframe on the joint trajectory controller, and a MoveIt Task Constructor pick and place. A move ends when that controller reports the goal. Mimic streams setpoints on the controller's `~/joint_trajectory` topic.
+- **One arm.** `launch/so101_control.launch.py` starts the ros2_control bringup (`mujoco`, the Feetech bus, or mock hardware) and `move_group`. Behaviors talk to `MoveItArm`: MoveItPy for a planned joint goal, a timed keyframe on the joint trajectory controller, and a MoveIt Task Constructor pick and place. A move ends when that controller reports the goal. Mimic streams setpoints to MoveIt Servo as joint jogs; Servo keeps each step inside the joint limits, checks it for self-collision, and writes the controller's `~/joint_trajectory` topic.
+- **Joint speed.** Every joint's speed limit is its `max_velocity` in `so_arm101_moveit_config/config/joint_limits.yaml`; planned moves and streams both use that file. Each limit is the speed the joint's STS3215 servo can still hold in its worst pose with the heaviest prop in the jaws, except the shoulder lift: since 2026-11-26 it runs at the pan joint's 2.14152 rad/s (0.30543 rad/s before), because a planned move runs all joints in step and the lift paced most of the moving time. A streamed joint is asked for the speed it can still stop from, so it brakes before its target, and the fastest joint of a stream is asked for 0.9 of its limit; all joints of one stream are scaled by one factor, so they keep their proportions (`jog_velocities` in `vla_pipeline/robot/moveit_arm.py`). The faster lift is measured on the twin only (`DEVELOPMENT_LEDGER.md`, entry of 2026-11-27); the physical arm at that speed under load is not measured.
 - **Grammar-constrained intent.** llama.cpp's GBNF support means the LLM physically cannot emit anything but one of the command JSONs (`gesture_mimic`, `fetch_block`, `pick_place`, `dance`, `grip`, `release`, `place`, `wave`, `home`, `stop`, `unknown`) with an `object` slot.
-- **Registry dispatch.** The orchestrator never hardcodes behaviors; `user_robot_control.build_registry` registers the handlers on a `CommandRegistry`, so adding a command never touches the dispatch loop.
+- **Registry dispatch.** The control process never hardcodes behaviors; `user_robot_control.build_registry` registers the handlers on a `CommandRegistry`, so adding a command never touches the dispatch loop.
 - **Grip-lock.** `grip` and `pick_place` record the held position in shared state, so a second "hold this" is refused while the arm holds something. `release` ("release", "open", "drop it") clears the lock and opens the jaws where they are. `place` ("place it", "set it down") clears it once a picked object rests on its place spot. `gesture_mimic` clears it too and hands the gripper to your pinch, so a later "place it" refuses.
 - **Safety.** `clamp_joints` and `JOINT_LIMITS` are the workshop desk margin: the mechanical range pulled in so mimic stops short of the desk. The URDF limits are wider. `enforce_command_limits` is left at its Jazzy default of false. Degree poses still pass through `clamp_joints` before `radians_from_calibrated`. The trajectory controller's speed is `joint_limits.yaml`. `stop robot` is a keyword on the text Gemma returns and sets a shared stop event every move checks (a trajectory goal is cancelled, and the arm holds where it is). "stop" alone is not a command. `q` in any preview window and Ctrl-C are equivalent. A behavior that finishes calls `go_to_rest`, the SRDF `home` pose with the jaws closed. Shutdown closes the arm.
 
