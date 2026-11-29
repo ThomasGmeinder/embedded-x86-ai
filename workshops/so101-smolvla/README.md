@@ -37,34 +37,30 @@ on 2026-11-22; the design is `SPEC.md`, sections 3, 4.7 and 6.
 
 ```mermaid
 flowchart TD
-  UV(["🎤 User voice: 'put the green cube in the bin'"]):::input
-  UT(["⌨️ User text: 'put the green cube in the bin'"]):::input
-  subgraph S1 ["1. Command to fields"]
-    G["Gemma 4 E4B, FastFlowLM on the NPU"]:::model --> F["fields: pick_place, object green cube, place bin"]
-  end
-  UV --> G
-  UT --> G
-  subgraph S2 ["2. Which cube"]
-    F --> C["cube_commands.py: the green cube"]:::program
-  end
+  UV(["🎤 User voice:<br/>'put the green<br/>cube in the bin'"]):::input
+  UT(["⌨️ User text:<br/>'put the green<br/>cube in the bin'"]):::input
+  G["<b>1. Command<br/>to fields</b><br/>Gemma 4 E4B,<br/>FastFlowLM<br/>on the NPU"]:::model
+  F["fields:<br/>pick_place,<br/>object<br/>green cube,<br/>place bin"]
+  C["<b>2. Which cube</b><br/>cube_<br/>commands.py:<br/>the green cube"]:::program
   T(["📷 top camera"]):::input
   W(["📷 wrist camera"]):::input
-  subgraph S3 ["3. Outlines"]
-    M["SAM 3, sam3-tracker-rocm"]:::model --> O["outlines of red, green and blue"]
-  end
+  M["<b>3. Outlines</b><br/>SAM 3,<br/>sam3-tracker-<br/>rocm"]:::model
+  O["outlines of red,<br/>green and blue"]
+  E["<b>4. Editing</b><br/>picture_editor.py"]:::program
+  P["pictures with<br/>the green cube<br/>only"]
+  X["sentence:<br/>'Pick up a cube<br/>and place<br/>in the bin'"]
+  VLA["<b>5. Motion</b><br/>SmolVLA,<br/>so101-smolvla-<br/>sim-real-10task"]:::model
+  J["50 joint targets<br/>per plan"]
+  A(["🦾 arm:<br/>green cube<br/>into the bin"]):::input
+  UV --> G
+  UT --> G
+  G --> F --> C --> E
   T --> M
   W --> M
-  subgraph S4 ["4. Editing"]
-    C --> E["picture_editor.py"]:::program
-    O --> E
-    E --> P["pictures with the green cube only"]
-  end
-  subgraph S5 ["5. Motion"]
-    P --> VLA["SmolVLA, so101-smolvla-sim-real-10task"]:::model
-    X["sentence: Pick up a cube and place in the bin"] --> VLA
-    VLA --> J["50 joint targets per plan"]
-  end
-  J --> A(["🦾 arm: green cube into the bin"]):::input
+  M --> O --> E
+  E --> P --> VLA
+  X --> VLA
+  VLA --> J --> A
   classDef model fill:#efdcff,stroke:#7b3fa0,stroke-width:2px,color:#000
   classDef program fill:#dff0df,stroke:#3b7a3b,stroke-width:2px,color:#000
   classDef input fill:#fffbe6,stroke:#8a7a2a,color:#000
@@ -72,7 +68,7 @@ flowchart TD
 
 Purple boxes are the three AI models, green boxes the two programs, yellow
 rounded boxes the inputs and the output; the plain boxes are what passes
-between them.
+between them. The numbers are the stages of the table below.
 
 | Stage | Input | What happens | Model or program |
 |---|---|---|---|
