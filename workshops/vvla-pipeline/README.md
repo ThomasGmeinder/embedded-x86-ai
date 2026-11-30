@@ -169,7 +169,7 @@ The pipeline is powered by AI models that utilize every subsystem of the APU. Ea
 </tbody>
 </table>
 
-The same three cores, by program. On the real arm the controller node shares core 3 with `move_group` and MoveIt Servo, and core 2 stays idle.
+The same three cores, by program. On the real arm the controller node shares core 3 with `move_group` and MoveIt Servo, and core 2 stays idle unless `--with-twin` puts the twin beside the arm there.
 
 <table style="border-collapse: collapse">
 <thead>
@@ -241,7 +241,7 @@ flowchart LR
 
 | Node | Process / how it starts | Role | Owns |
 |---|---|---|---|
-| `camera_mount` | `v4l2_camera` from `launch/strix_vla.launch.py` | Publishes the human-facing image on `cameras.mount.topic` | the mount V4L2 device, the real webcam that films the user |
+| `camera_mount` | `v4l2_camera` from `launch/strix_vla.launch.py`, behind the guard `so101_sim.device_stop`, which prepares the device before each start and passes on one stop signal | Publishes the human-facing image on `cameras.mount.topic` | the mount V4L2 device, the real webcam that films the user |
 | `camera_arm` | `v4l2_camera`, or the twin's camera plugin | Publishes the wrist image on `cameras.arm.topic` | the arm V4L2 device, or the MuJoCo `wrist_cam` |
 | `scene_cam` | the twin's camera plugin | Publishes the overview on `cameras.scene.topic` | the MuJoCo `scene_cam` |
 | `controller_manager` | `ros2_control_node` (`launch/so101_control.launch.py`) | Runs `joint_trajectory_controller`, `gripper_controller`, and `joint_state_broadcaster` on `mujoco_ros2_control`, the Feetech driver, or mock hardware | — |
@@ -251,6 +251,7 @@ flowchart LR
 | `perception` | the perception process, `python -m vla_pipeline.perception` | Subscribes to the mount and arm image topics and their `camera_info`, runs YOLO, MediaPipe Hands, Silero and the Gemma client, and publishes its measurements and Gemma's commands for control | — |
 | `vla_arm` | created inside the control process, `python -m vla_pipeline.main` (`MoveItArm`) | The arm behaviors call. A planned move executes on `joint_trajectory_controller`; the jaws are the gripper action; streamed setpoints go to MoveIt Servo as joint jogs; the state is `/joint_states` | — |
 | `twin_console` | the console process, `python -m vla_pipeline.console_main` (with `--digital-twin`) | Draws the twin console window. Space publishes a stop and the reset button a reset; control acts on them | — |
+| `twin_shadow` | the twin beside the arm, `python -m so101_sim.shadow_node` (with `--with-twin`) | Steps a MuJoCo model of the arm with the positions the trajectory controller writes to the motors, publishes the twin's joints, and records command, arm and twin per cycle. It commands nothing | — |
 | `camera_client_<role>` | `Ros2Camera`, in a tool that runs on its own, such as `python -m vla_pipeline.vision.camera --role mount` | Subscribes to one image topic and hands out the latest frame. The pipeline's processes do not create it | — |
 
 `./run_pipeline.sh` starts perception, control and, with `--digital-twin`, the console as three programs beside the launches (`so101_sim/src/so101_sim/stack.py`). Perception sends control what it measured and the commands Gemma made; joint targets are computed in control only. The contract between the three is `vla_pipeline/ipc.py`, carried on ROS topics by `vla_pipeline/wire.py`.
@@ -271,6 +272,8 @@ flowchart LR
 | `/joint_trajectory_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | MoveIt Servo → the trajectory controller | the step of a stream that Servo lets through |
 | `/gripper_controller/gripper_cmd` | `control_msgs/action/ParallelGripperCommand` | `MoveItArm` → the gripper controller | a close stalls when the jaws meet an object |
 | `/free_joint_states` | `mujoco_ros2_control_msgs/FreeJointStateArray` | the MuJoCo prop plugin → behaviors | each prop's pose on the twin |
+| `/joint_trajectory_controller/controller_state` | `control_msgs/JointTrajectoryControllerState` | the trajectory controller → `MoveItArm`, and the twin beside the arm | every cycle: `reference` (the trajectory now), `output` (what was written to the motors, one cycle ahead of the reference) and `feedback` (what was measured) |
+| `/twin/joint_states` | `sensor_msgs/JointState` (rad) | the twin beside the arm (`--with-twin`) → anyone | the twin's joints, stamped like the controller message they answer |
 
 The camera and hardware topics use best-effort, keep-last depth-1 QoS — the latest frame/state always wins and vision never backs up behind a slow consumer; the controllers' topics and actions use the ROS defaults. Camera frames (0.9 MB each) travel on Fast DDS's `LARGE_DATA` transports: on the default ones, frames were lost for up to 1.7 s at a time while the pipeline ran. `scripts/ryzen_ai_env.sh` sets `FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA`, so source it (or `activate_venv.sh`) in any shell that watches the camera topics. Device, width, height, and topic come from `cameras:` in `config/pipeline.yaml`. Point `cameras.arm.device` at the wrist camera (a `/dev/v4l/by-id/...` path is more stable than an index). If that topic goes quiet, pick-and-place says the arm camera is offline and does not pick.
 
@@ -299,7 +302,10 @@ vvla-pipeline/
 ├── DEVELOPMENT_LEDGER.md         # what was decided or found, and why
 ├── TESTING_LEDGER.md             # what was run or measured, with its command or log
 ├── so101_sim/                    # MuJoCo scene and assets, the bringup helper (control.py), and the stack
-│                                 # that run_pipeline.sh and the twin notebook start (stack.py)
+│                                 # that run_pipeline.sh and the twin notebook start (stack.py); the twin beside
+│                                 # the real arm (shadow.py, shadow_node.py) and the fit of its motors (fit.py);
+│                                 # the guard in front of the webcam node (device_stop.py) and what the
+│                                 # webcam's driver needs before a start (webcam.py)
 ├── ros_ws/                       # colcon workspace: ros2_so_arm, moveit_ros_planning, so_arm101_moveit_config
 ├── patches/                      # patches bootstrap.sh applies to ros2_so_arm and moveit_ros_planning
 ├── tests/                        # automated tests: the stacks on the twin, the notebooks (see below)
@@ -431,10 +437,11 @@ A real arm needs `motor_port` and `robot_id` in `config/pipeline.yaml`. `lerobot
 ./run_pipeline.sh --text-commands     # type commands instead of speaking
 ./run_pipeline.sh --dry-run           # no robot hardware (prints joint targets)
 ./run_pipeline.sh --digital-twin      # no robot hardware: the MuJoCo twin, shown in the twin console window
+./run_pipeline.sh --with-twin         # the arm, and beside it a MuJoCo twin that gets the same commands
 ./run_pipeline.sh --headless          # no OpenCV preview windows
 ```
 
-The script sources ROS 2 Jazzy, the `ros_ws` overlay, the venv and the Ryzen AI NPU environment (`scripts/ryzen_ai_env.sh`), and execs `python -m so101_sim.stack serve`. That process starts `launch/strix_vla.launch.py` twice, once for the cameras and once for the arm, because `ros2 launch` ends a whole launch when one part of it fails. The arm launch is `hardware_type:=real` (the Feetech driver), `mock_components` with `--dry-run`, or `mujoco` with `--digital-twin`. With the twin the mount webcam still gets its device node; the arm camera is the twin's. Then it starts perception, the console window (with `--digital-twin`) and control, each on its core. Control always drives the bringup with MoveIt. Closing the console window, control ending, or Ctrl-C stops all of them. It runs no calibration. The same by hand:
+The script sources ROS 2 Jazzy, the `ros_ws` overlay, the venv and the Ryzen AI NPU environment (`scripts/ryzen_ai_env.sh`), and execs `python -m so101_sim.stack serve`. That process starts `launch/strix_vla.launch.py` twice, once for the cameras and once for the arm, because `ros2 launch` ends a whole launch when one part of it fails. The arm launch is `hardware_type:=real` (the Feetech driver), `mock_components` with `--dry-run`, or `mujoco` with `--digital-twin`. With the twin the mount webcam still gets its device node; the arm camera is the twin's. Then it starts perception, the console window (with `--digital-twin`), the twin beside the arm (with `--with-twin`, see [the next section](#the-twin-beside-the-real-arm-measuring-the-sim-to-real-gap)) and control, each on its core. Control always drives the bringup with MoveIt. Closing the console window, control ending, or Ctrl-C stops all of them. It runs no calibration. The same by hand:
 
 ```bash
 ros2 launch launch/strix_vla.launch.py                 # Feetech bus, move_group, MoveIt Servo, device cameras
@@ -446,6 +453,52 @@ python -m vla_pipeline.main                       # control: the arm and the beh
 ```
 
 A resource-usage CSV (CPU %, RAPL package power, iGPU busy %/VRAM via `rocm-smi`, DRAM bandwidth via AMD perf events) is written to `logs/` on every run. [Compute placement](#compute-placement) lists which model runs on which device.
+
+## The twin beside the real arm: measuring the sim-to-real gap
+
+The digital twin is useful only as far as it moves like the arm. `--with-twin` measures how far that is, joint by joint, and a second tool proposes motor parameters for the twin that bring it closer.
+
+```bash
+./run_pipeline.sh --with-twin                       # the real arm, and its MuJoCo twin beside it
+python -m so101_sim.fit logs/shadow/<session>.npz   # afterwards: motor parameters that leave a smaller gap
+```
+
+**What runs.** The arm runs as it always does. Beside it, one more process (`so101_sim.shadow_node`, ROS node `twin_shadow`) steps the MuJoCo model of the arm that `--digital-twin` uses, without the loose objects on its table. Every cycle (50 times a second) the trajectory controller publishes the positions it wrote to the motors and the positions it measured, under one time stamp. The twin gets those commanded positions and nothing else: it starts at the arm's pose from the first message, and from then on its motion is its own motor model's answer to the same commands. It advances by exactly the time between two stamps, so it stays on the controller's clock. It never commands the arm. The difference between the measured joint and the twin's joint is the gap.
+
+The commanded position is the message's `output` field, not its `reference`: the controller sends the trajectory's position one cycle ahead of the reference it publishes. A twin fed the reference ran 20 ms behind an arm with identical motors (measured 2026-11-30).
+
+**What you get.**
+
+- A MuJoCo window with the twin, moving beside the arm (not with `--headless`).
+- `/twin/joint_states`: the twin's joints, each message stamped like the controller message it answers.
+- Every 10 s a log line with the gap per joint over those 10 s.
+- When the pipeline stops: a recording in `logs/shadow/` (per cycle and joint: the command, the arm, the twin) and this table. The figures below are from the stand-in arm of `tests/sim/test_shadow.py` (weaker, more damped pan and elbow motors behind a 20 ms delay), not from a physical SO-101:
+
+```
+joint                 travel   gap rms   gap max   real lag   twin lag
+                       (deg)     (deg)     (deg)       (ms)       (ms)
+shoulder_pan_joint      78.4     15.39     47.86        189         34
+shoulder_lift_joint      0.0      0.01      0.08          -          -
+elbow_flex_joint        51.2      4.32     15.37         66         20
+wrist_flex_joint         0.0      0.00      0.01          -          -
+wrist_roll_joint         0.0      0.00      0.00          -          -
+```
+
+`travel` is how far the command moved, `gap rms` the root-mean-square difference between arm and twin, `gap max` the largest, and the two lags how long the arm and the twin each run behind the command. A joint whose command moved less than 5.7° gets no lag.
+
+**Closing the gap.** `python -m so101_sim.fit` replays the recorded commands through the twin with other motor parameters until the twin follows the recorded arm most closely. Per joint that moved it fits five parameters: the position gain, the torque limit, the damping, the friction and the rotor inertia, each between a tenth and ten times the model's value. It also finds one command delay (0 to 60 ms) shared by all joints. It then judges the result on motion it was not fitted to: a second session passed with `--validate`, or the last 30% of the one session. The output is a proposal file next to the recording (`<session>.fit.json`). Set `sim.shadow.params` in `config/pipeline.yaml` to that file and the next `--with-twin` session runs the twin with it, so the report shows the gap that is left.
+
+Three things to know about a proposal:
+
+- It is judged by the gap it leaves on held-out motion, not by its values. Different parameter sets give nearly the same motion: the model's motor is at its torque limit (1.91 N·m) from 0.11° of position error on, so during a move the limit matters more than the position gain. When the gap on held-out motion does not shrink, the tool says so and exits with status 1.
+- It is not written into the model. `so101_sim/models/so101.xml`, and with it the twin of `--digital-twin`, stays as it is until someone puts values there by hand. The command delay has no place in that model.
+- It needs motion. A joint that did not move in the session is not fitted. Say "dance" and "wave at me" during the session, or drive the arm with "copy my movements".
+
+**The gripper** is left out of the gap. Its controller publishes no commanded position, so the twin's jaw is sent the real jaw's measured position and follows it.
+
+**What is tested, and what is not.** No physical SO-101 was attached to the machine this was built on (2026-11-30), so the gap of a real arm has not been measured. Tested instead: with the ROS twin of `--digital-twin` as the arm, the twin beside it stays within 0.02° on average and 0.19° at worst over a planned move, which shows the process follows the controller correctly. With a stand-in arm (the same model with weaker, more damped motors behind a 20 ms delay) the report shows the gap, and the fit finds the 20 ms and cuts the gap on a session it was not fitted to from 1.99° to 0.01° on the pan and from 10.60° to 0.65° on the elbow. That stand-in differs from the twin only in parameters the fit can change; a real arm also has backlash, which the model does not have. `TESTING_LEDGER.md` has the runs.
+
+**Where the method comes from.** Sending both the same commands and comparing per joint is what NVIDIA's SO-101 course does under the name SAGE, Sim-to-Real Actuation Gap Estimation ([Measure the Actuation Gap](https://docs.nvidia.com/learning/physical-ai/sim-to-real-so-101/latest/15-strategy4-sage.html)); it names servo backlash as the SO-101's main cause. Fitting a MuJoCo model's actuators to recorded motion is how ALOHA 2 published its model, "a MuJoCo model of ALOHA 2 with system identification" ([arXiv 2405.02292](https://arxiv.org/abs/2405.02292)), and what MuJoCo's own `mujoco.sysid` toolbox does. Friction is where servo models are weakest ([Extended Friction Models for the Physics Simulation of Servo Actuators, arXiv 2410.08650](https://arxiv.org/abs/2410.08650)). The course closes the gap with a network trained on 8 hours of real trajectories; this tool fits the existing motor parameters instead, which needs minutes of motion.
 
 ## Gesture mimicry: direct camera-frame mapping
 
@@ -564,7 +617,7 @@ cd workshop && ./run_notebooks.sh --test    # notebooks and the Instructor's cor
 
 `./run_notebooks.sh --test` does the setup [workshop/README.md](workshop/README.md) describes: the `.venv`, the Ryzen AI runtime, ROS 2, and llama-server on the iGPU, started through `python -m vla_pipeline.llm.llama_intent --serve`. It checks that `bootstrap.sh` registered the `vvla-workshop` kernel with ROS 2 and the NPU runtime in its `kernel.json`, and the notebook kernels get them from there alone, as VS Code starts them. Then it runs the notebooks in `workshop/notebooks/`, in the README's order, and the README's Instructor's corner commands.
 
-`./run_sim_tests.sh` uses the same `.venv`, Ryzen AI runtime, and ROS 2. It makes eight pytest runs one after the other, and the first that fails ends the script: `tests/npu`; `tests/sim -m "sim and not docs"` without its two twin modules; `tests/sim/test_twin_infra.py` in four runs (three of its tests each need a process of their own) and `tests/sim/test_twin_ros.py` in one, each on a free ROS domain, because a second MoveItPy in one process crashes; then `tests/moveit`. Arguments after the command go to the `tests/sim` runs only. `tests/npu` is `test_aie_engines`, `test_load_order`, `test_run_session`, `test_sizer`. `tests/moveit` is `test_arm`, `test_behaviors`, `test_bringup`, `test_detect`, `test_scene`. `tests/sim` is `test_arm_interface`, `test_camera_wait`, `test_copies`, `test_description`, `test_device_stop`, `test_dispatch`, `test_ensure_voice`, `test_entry_points`, `test_ipc`, `test_jaw_geometry`, `test_jog_velocity`, `test_kernel_registration`, `test_launch_split`, `test_llama_server_start`, `test_notebook_cell_errors`, `test_notebook_session`, `test_parent_death`, `test_pick_scan`, `test_reset_paths`, `test_ros_launch`, `test_run_pipeline_args`, `test_scene_camera`, `test_scripted_pose`, `test_spin`, `test_stack_session`, `test_twin_infra`, `test_twin_ros`, `test_ui_poll`, `test_voice_live`, `test_voice_phrases`, `test_warm_up`, `test_wire_transport`, `test_workshop_docs`, `test_workshop_notebooks`. It does not start Jupyter, and it does not run the tests marked `docs` (the notebooks, the Instructor's corner, and the notebook console). Those belong to `./run_notebooks.sh --test`. One test starts a `llama-server` of its own, on a free port, with the real Gemma 4 on the iGPU: `test_voice_live`. Each notebook runs as stored. A live cell is left by the button that notebook draws.
+`./run_sim_tests.sh` uses the same `.venv`, Ryzen AI runtime, and ROS 2. It makes eight pytest runs one after the other, and the first that fails ends the script: `tests/npu`; `tests/sim -m "sim and not docs"` without its two twin modules; `tests/sim/test_twin_infra.py` in four runs (three of its tests each need a process of their own) and `tests/sim/test_twin_ros.py` in one, each on a free ROS domain, because a second MoveItPy in one process crashes; then `tests/moveit`. Arguments after the command go to the `tests/sim` runs only. `tests/npu` is `test_aie_engines`, `test_load_order`, `test_run_session`, `test_sizer`. `tests/moveit` is `test_arm`, `test_behaviors`, `test_bringup`, `test_detect`, `test_scene`, `test_shadow_node`. `tests/sim` is `test_arm_interface`, `test_camera_wait`, `test_copies`, `test_description`, `test_device_stop`, `test_dispatch`, `test_ensure_voice`, `test_entry_points`, `test_ipc`, `test_jaw_geometry`, `test_jog_velocity`, `test_kernel_registration`, `test_launch_split`, `test_llama_server_start`, `test_notebook_cell_errors`, `test_notebook_session`, `test_parent_death`, `test_pick_scan`, `test_reset_paths`, `test_ros_launch`, `test_run_pipeline_args`, `test_scene_camera`, `test_scripted_pose`, `test_shadow`, `test_spin`, `test_stack_session`, `test_twin_infra`, `test_twin_ros`, `test_ui_poll`, `test_voice_live`, `test_voice_phrases`, `test_warm_up`, `test_webcam`, `test_webcam_live`, `test_wire_transport`, `test_workshop_docs`, `test_workshop_notebooks`. It does not start Jupyter, and it does not run the tests marked `docs` (the notebooks, the Instructor's corner, and the notebook console). Those belong to `./run_notebooks.sh --test`. One test starts a `llama-server` of its own, on a free port, with the real Gemma 4 on the iGPU: `test_voice_live`. Each notebook runs as stored. A live cell is left by the button that notebook draws.
 
 Spoken commands are injected as text, except in `test_voice_live`, where a stand-in microphone plays sentences in a synthetic voice (espeak-ng, a speech synthesiser) into the real voice session. The operator's pose and hands are scripted. The arm camera is read by YOLO on the NPU (`--sim-eyes seg` substitutes the twin's segmentation boxes). The twin stands in for the arm and its camera, and its rendering runs on the iGPU. No arm, camera, or microphone has to be attached. The ROS cases run headless on a private ROS domain, and the exit code is the result.
 
@@ -612,6 +665,8 @@ The same command also runs these checks. None of them speak a command.
 | Robot description | The bringup is upstream `so_arm101_description`, not the topic bridge. Every joint turns about the twin's axis, and the controllers drive those joints. |
 | Pipeline over ros2_control | MoveIt on the MuJoCo bringup plans to named states and plays timed keyframes. A pickup leaves a stopped ball, bottle, or toothbrush more than 30 mm up, and place puts it back within 15 mm in z. |
 | Entry points | `run_pipeline.sh --digital-twin` (with the docs tests: it needs llama-server) starts the MuJoCo MoveIt bringup and runs typed commands through pick, release, wave, an empty grip, home, and a dance stopped after a keyframe. `launch/strix_vla.launch.py dry_run:=true` is mock hardware, and `robot_node --client-test` plans to `ready` and `home`. |
+| Twin beside the arm (`--with-twin`) | No physical arm is attached, so the arm is a stand-in. With the same model behind other motors and a 20 ms command delay as the arm: an arm with the twin's motors shows no gap; other motors show as a gap and a longer lag on those joints only; the twin takes the arm's pose once and then only commands; a delayed command reaches the twin's motor that much later; a recording replays to the recorded twin; `python -m so101_sim.fit` finds the delay and leaves less than a fifth of the gap on a session it was not fitted to. With the ROS twin as the arm (`tests/moveit`): the process, headless and with its window, follows a planned move within 0.1° rms and 0.5° at worst, writes its recording and exits with status 0. `--with-twin` starts that process before control, with a window unless `--headless`, and leaves the arm's launch on the real hardware. With the docs tests: `run_pipeline.sh --digital-twin --with-twin` runs a typed wave and leaves the recording. |
+| Webcam driver | On a stand-in `/proc` and a stand-in device: a task held inside the driver is a deadlock, with the tasks stuck behind it named; a program closing a camera is none by itself; a deadlocked driver is not opened, by the guard or by the direct OpenCV camera; the camera is left in the driver's other pixel format so the node sets its own; a camera of another driver is left alone; a streaming camera is reported busy with the programs holding it. The guard does not start the node when the device cannot be prepared, and the launch gives the guard the config's device, size and format. On the real webcam (with the docs tests, `test_webcam_live`): the camera launch started three times in a row delivers a frame each time and leaves no deadlock. |
 | Reset | `MoveItArm.reset` calls `reset_world` with the `home` keyframe. The arm parks on the SRDF home pose and every prop returns to its pose in `scene_vvla.xml`. |
 | Twin building blocks | A rendered frame carries the time its scene was captured. A scene snapshot round-trips. The console's camera fan-out judges a stamped frame by its capture time, and an unstamped frame by its arrival time. |
 | ROS twin plumbing | The MuJoCo bringup publishes the wrist camera, the scene camera, and prop poses on `/free_joint_states`. A publisher on another ROS domain is invisible, and a second twin on the test domain is refused. Killing the notebook kernel reaps the bringup. Reset puts every prop back on its scene-file pose and parks the arm. |
@@ -628,6 +683,7 @@ All tunables live in `config/pipeline.yaml`:
 - **yolo_pose / yolo_detect / mediapipe** — confidence thresholds, cache keys, hand-roll cue threshold
 - **cameras** — per-role (`mount` / `arm`) device, resolution, fps, rotation, `use_ros2`, topic
 - **robot** — `use_ros2`, `motor_port`, `robot_id`, topics, control FPS
+- **sim** — the twin's scene and rendering; `sim.shadow` for `--with-twin`: `params` (a proposal file of `python -m so101_sim.fit`, or `null` for the model's motors) and `record_dir` (`logs/shadow`)
 - **mimic / fetch_block / pick_place / dance / wave** — the behaviors: mimic's camera-to-joint gains, mirror, depth and grip calibration and One Euro smoothing; fetch keyframes; table height, set-down clearance and the wrist-align elongation; dance BPM; wave cycles
 - **intent_node** — the transcript and intent topics of `vla_pipeline.llm.intent_node`
 - **resource_monitor** — sample rate, CSV output
@@ -649,6 +705,7 @@ All tunables live in `config/pipeline.yaml`:
 - **`HW context creation unsuccessful` / `sub buffer size and offset` when loading a model on the NPU** — YOLO-pose was opened while YOLO-detect was already open in the same process. Open YOLO-pose first and keep that session (`size_npu`). See **Compute placement → NPU load order**.
 - **NPU model falls back to CPU unexpectedly** — check the startup logs; a model set to `npu` that can't get a session logs a warning and runs on CPU rather than crashing.
 - **Camera preview shows "no frames — camera offline"** — with `use_ros2: true` the preview subscribes to a topic, so `v4l2_camera` or the twin's camera plugin has to be publishing. Start the bringup (`./run_pipeline.sh`), or test the raw device directly by setting that role's `use_ros2: false`. Confirm the device captures at all with `v4l2-ctl -d <by-id path> --list-formats-ext`.
+- **The laptop webcam gives no frames at all, or a program that opens it hangs and cannot be killed** — run `python -m so101_sim.webcam`. It lists who has `/dev/video0` open and says whether the driver (`amd_isp4_capture`) is deadlocked. If it is, only a restart of the machine frees the webcam; until then the pipeline refuses to open it and says so, because every program that opens it gets stuck too. The cause: this driver forgets its format when a stream stops, and `v4l2_camera_node` does not set a format when the camera already reports the one it wants, so the second start in a row failed, and in this driver a failed start never returns. The guard in front of the camera node (`so101_sim/device_stop.py`, `so101_sim/webcam.py`) now leaves the camera in its other pixel format before each start, so the node always sets its own. A program outside this repository that starts a stream without setting the format can still trigger the deadlock.
 - **Two identical USB cameras swap on reboot** — use the stable `/dev/v4l/by-id/...-video-index0` symlink (the `-index0` node is the capture node) for `cameras.*.device` instead of a numeric index.
 - **llama-server fails to start** — check `third_party/llama.cpp/build/bin/llama-server` exists; rebuild with `./bootstrap.sh --skip-apt --skip-models`. On failure the last 20 lines of `logs/llama-server.log` are printed.
 - **llama-server segfaults with `cudaMalloc failed: out of memory`** — the KV cache overflowed the iGPU VRAM carve-out. Keep `gemma4-e4b-it.ctx_size` capped (2048) and `gemma4-e4b-it.parallel: 1`; never run the server with an uncapped context on Strix Halo. If still tight, lower `n_gpu_layers`, or raise the UMA/VRAM split in BIOS.
