@@ -148,11 +148,12 @@ def test_the_call_is_handed_over_while_gemma_still_writes_the_words(voice):
     again = client.parse("grab the red one and drop it in the box")
     assert again.intent.value == "pick_place" and again.params["object"].startswith("red") and again.transcript
     print(f"{voice.backend} the request after it: call after {client.last_call_s:.2f} s, in all {client.last_total_s:.2f} s")
-    # The warm-up is an ordinary request that stops at its call; the server answers after it.
+    # The warm-up's requests are ordinary ones, each read to its end; the server answers after them.
+    # (That the first command after it is as fast as a later one: test_gemma_warm_up_integration.py.)
     warm = client.warm_up()
-    assert warm == client.last_total_s >= client.last_call_s > 0  # it ended at its call, a clock reading later
+    assert warm >= client.last_total_s > 0
     assert client.parse("stop robot").intent.value == "stop"
-    print(f"{voice.backend} a warm-up request: {warm:.2f} s")
+    print(f"{voice.backend} a warm-up, {client.request_slots} request slot(s): {warm:.2f} s")
 
 
 def test_every_typed_sentence_gives_its_cube_and_every_other_one_is_refused(voice):

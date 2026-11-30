@@ -60,7 +60,7 @@ def gemma(request, tmp_path_factory):
     ).start()
     client = GemmaClient(server.base, settings, backend=backend)
     try:
-        print(f"{backend}: warmed up with one request, {client.warm_up():.2f} s; server log {server.log_path}")
+        print(f"{backend}: warmed up, {client.warm_up():.2f} s; server log {server.log_path}")
         yield client
     finally:
         client.close()

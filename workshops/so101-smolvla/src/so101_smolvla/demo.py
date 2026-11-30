@@ -370,9 +370,9 @@ class DemoStack:
         self.server = GemmaServer(self.log_dir, settings=settings).start()
         self.client = GemmaClient(self.server.base, settings)
         say(f"Gemma 4 server at {self.server.base} after {time.perf_counter() - began:.1f} s; log {self.server.log_path}")
-        # The first request pays for the instructions being read into the model: here, not at
-        # the user's first command.
-        say(f"Gemma 4 warmed up with one request, {self.client.warm_up():.1f} s")
+        # The first request of every request slot pays for the instructions being read into the
+        # model: here, not at the user's first command (GemmaClient.warm_up).
+        say(f"Gemma 4 warmed up, one clip of silence per request slot, {self.client.warm_up():.1f} s")
         began = time.perf_counter()
         self.sam3 = Sam3Outlines()
         say(f"SAM 3 worker ready after {time.perf_counter() - began:.1f} s")

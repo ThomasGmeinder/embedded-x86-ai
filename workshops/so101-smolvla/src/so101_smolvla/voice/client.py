@@ -35,8 +35,10 @@ from so101_smolvla.voice.intents import (
     response_format,
 )
 from so101_smolvla.voice.settings import Settings, load_settings
+from so101_smolvla.voice.speech import wav_bytes
 
 AUDIO_INSTRUCTION = "Classify the spoken robot instruction in this audio."
+WARM_UP_CLIP_S = 1  # the warm-up's clip, silence: that sound goes through the model matters, not what it holds
 # The call, and the seconds from the request to it. Returning False says the words are not wanted.
 OnCall = Callable[[ParsedCommand, float], bool | None]
 
@@ -87,8 +89,17 @@ class GemmaClient:
         # 2026-11-23), so the field is always sent.
         return {"model": self.settings.npu["model"], "think": False, "response_format": response_format()}
 
-    def _complete(self, user_content, transcript: str, on_call: OnCall | None, words: bool) -> ParsedCommand:
-        """One request, its answer read as it is written.
+    @property
+    def request_slots(self) -> int:
+        """How many requests the server works on at a time. ``llama-server`` has ``parallel`` slots, and
+        each keeps its own memory of what it has read; FastFlowLM has one and queues."""
+        return int(self.settings.igpu["parallel"]) if self.backend == "igpu" else 1
+
+    def _complete(
+        self, user_content, transcript: str, on_call: OnCall | None, words: bool, slot: int | None = None
+    ) -> ParsedCommand:
+        """One request, its answer read as it is written. ``slot`` names the request slot of
+        ``llama-server`` that takes it (its ``id_slot``); without it the server chooses.
 
         ``on_call`` gets the call the moment it is complete. With ``words`` false, or when
         ``on_call`` returns False, the reading ends there and the connection is closed: for a
@@ -108,6 +119,8 @@ class GemmaClient:
             "stream": True,
             **self._constraint(),
         }
+        if slot is not None:
+            payload["id_slot"] = slot
         self.last_usage = self.last_call_s = self.last_total_s = None
         text, call = "", None
         began = time.perf_counter()
@@ -143,17 +156,39 @@ class GemmaClient:
         return self._complete(text.strip(), text, on_call, words)
 
     def warm_up(self) -> float:
-        """One request whose answer is thrown away, so the first real one does not pay for the
-        server reading the instructions into the model (measured on FastFlowLM, 2026-11-23: the
-        first request's call after 4.65 s, every later one's after about 1.95 s). The seconds it took."""
-        self.parse("hello", words=False)
-        return float(self.last_total_s)
+        """Brings the server to the state it is in between commands, so that the first command,
+        spoken or typed, takes what a later one takes. The seconds it took.
 
-    def parse_audio(self, wav: bytes, on_call: OnCall | None = None) -> ParsedCommand:
-        """One clip, the bytes of a WAV file, as the user message."""
+        One clip of silence per request slot, each answer read to its end and thrown away
+        (measured on both servers, 2026-11-30; TESTING_LEDGER.md of that date):
+
+        - The first request reads the instructions into the model. FastFlowLM: the first call
+          after 3.8 s typed and 4.5 s spoken, a later one after 0.8 and 1.5 s.
+        - ``llama-server`` keeps what it has read per request slot. A request that finds a slot
+          busy is given the other one and reads the instructions there: 0.8 against 0.25 s typed,
+          1.1 against 0.35 s spoken. So every slot gets a request of its own, by its number.
+        - Read to its end, a request leaves the server nothing to cancel. A request that follows
+          a cancelled one at once waits for the cancelling (FastFlowLM: "NPU busy, request
+          queued", 0.4 s): a warm-up that ends at its call makes the first command wait if it
+          comes at once.
+        - A clip, not a typed sentence, so that sound has been through the model as well.
+        """
+        rate = int(self.settings.listening["sample_rate"])
+        silence = self._audio(wav_bytes(bytes(2 * rate * WARM_UP_CLIP_S), rate))  # 16-bit samples
+        began = time.perf_counter()
+        for slot in range(self.request_slots):
+            self._complete(silence, "", None, True, slot if self.backend == "igpu" else None)
+        return time.perf_counter() - began
+
+    @staticmethod
+    def _audio(wav: bytes) -> list[dict]:
+        """One clip, the bytes of a WAV file, as the content of the user message."""
         encoded = base64.b64encode(wav).decode("ascii")
-        content = [
+        return [
             {"type": "text", "text": AUDIO_INSTRUCTION},
             {"type": "input_audio", "input_audio": {"data": encoded, "format": "wav"}},
         ]
-        return self._complete(content, "", on_call, True)
+
+    def parse_audio(self, wav: bytes, on_call: OnCall | None = None) -> ParsedCommand:
+        """One clip, the bytes of a WAV file, as the user message."""
+        return self._complete(self._audio(wav), "", on_call, True)

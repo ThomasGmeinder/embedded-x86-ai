@@ -4,6 +4,7 @@ and a window's way to Gemma are in test_voice_continuous.py.)"""
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import io
 import json
@@ -19,7 +20,7 @@ import pytest
 
 from so101_smolvla.voice import intents
 from so101_smolvla.voice import settings as voice_settings
-from so101_smolvla.voice.client import GemmaClient, answer_pieces
+from so101_smolvla.voice.client import WARM_UP_CLIP_S, GemmaClient, answer_pieces
 from so101_smolvla.voice.commands import SPOKEN, TYPED, CommandFields, voice_ready
 from so101_smolvla.voice.intents import (
     INTENT_SYSTEM_PROMPT,
@@ -389,6 +390,36 @@ def test_the_client_hands_over_the_call_while_the_words_are_still_unwritten():
         short = client.parse("put the green cube in the bin", words=False)
         assert short.intent is Intent.PICK_PLACE and short.params == {"object": "green cube", "place": "bin"}
         assert short.transcript == "put the green cube in the bin"  # the sentence stands in
+    finally:
+        client.close()
+        stand_in.close()
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_the_warm_up_sends_a_clip_of_silence_to_every_request_slot_and_reads_each_answer_to_its_end(backend):
+    """What the warm-up asks of a server; that the real servers are warm after it is the Gemma warm-up module's."""
+    settings = load_settings()
+    slots = settings.igpu["parallel"] if backend == "igpu" else 1
+    stand_in = StreamingStandIn()
+    stand_in.go.set()  # the warm-up has no callback that would release the words: nothing holds them back
+    client = GemmaClient(stand_in.base, settings, backend=backend)
+    try:
+        seconds = client.warm_up()
+        assert client.request_slots == slots and len(stand_in.requests) == slots
+        # Each answer was read to its end: the stand-in wrote its words and was never cut off.
+        assert stand_in.released == [True] * slots
+        assert seconds >= client.last_total_s > 0
+        rate = int(settings.listening["sample_rate"])
+        for number, request in enumerate(stand_in.requests):
+            _, sound = request["messages"][1]["content"]
+            with wave.open(io.BytesIO(base64.b64decode(sound["input_audio"]["data"]))) as handle:
+                assert handle.getframerate() == rate and handle.getnframes() == WARM_UP_CLIP_S * rate
+                assert not any(handle.readframes(handle.getnframes()))  # silence
+            # llama-server is told the slot by its number; FastFlowLM has one queue and no such field.
+            assert request.get("id_slot") == (number if backend == "igpu" else None)
+        # A command after it names no slot: the server chooses.
+        client.parse("put the green cube in the bin", words=False)
+        assert "id_slot" not in stand_in.requests[-1]
     finally:
         client.close()
         stand_in.close()
