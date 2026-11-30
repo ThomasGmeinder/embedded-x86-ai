@@ -7,7 +7,7 @@ Run from the workshop folder, in this order:
                                    (.venv) the model's answers, each with the real wrist picture
     grasp_aim_check.py report <answers .npz> <result .json>
                                    (.venv-sapien) where those answers put the gripper
-PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
+PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
 : <workshop>/vla_testing/diagnostics.
 
 Moment: 25 frames before the human closes the gripper on the red cube, the

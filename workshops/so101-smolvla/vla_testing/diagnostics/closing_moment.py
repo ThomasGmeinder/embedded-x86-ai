@@ -1,6 +1,6 @@
 """Where is the gripper when it starts to close: the model in a test run against the humans?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training, from the workshop folder:
     closing_moment.py <task> <run folder> <label>
 

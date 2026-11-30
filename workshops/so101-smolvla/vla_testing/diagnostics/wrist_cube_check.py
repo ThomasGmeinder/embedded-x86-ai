@@ -1,6 +1,6 @@
 """Which explanation of the recording robot puts the red cube right in the wrist picture?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training, from the workshop folder:
     wrist_cube_check.py
 

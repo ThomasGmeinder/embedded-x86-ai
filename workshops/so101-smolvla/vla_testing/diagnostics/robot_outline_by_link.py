@@ -1,6 +1,6 @@
 """Where does the outline of the scene's robot differ from the recording robot's in the top picture?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder:
     robot_outline_by_link.py

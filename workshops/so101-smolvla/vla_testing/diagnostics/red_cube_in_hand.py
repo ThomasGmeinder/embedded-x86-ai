@@ -1,6 +1,6 @@
 """Does the red cube sit in the simulated hand where it sat in the recording robot's hand?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder, after release_aim_check.py render and predict (their file
 holds the real wrist pictures 25 frames before the human lets go):

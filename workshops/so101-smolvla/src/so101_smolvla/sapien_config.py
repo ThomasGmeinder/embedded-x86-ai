@@ -12,8 +12,12 @@ from so101_smolvla.reachable_workspace import (
 
 PROTOCOL_VERSION = 2
 SAPIEN_COMMIT = "239b38e076387b11d5c0b0da29487edcbde5f905"
-SAPIEN_SOURCE = Path("/tmp/Xbotics-SO101-Sim")
-SAPIEN_PYTHON = Path(__file__).resolve().parents[2] / ".venv-sapien" / "bin" / "python"
+_WORKSHOP = Path(__file__).resolve().parents[2]
+# The simulator's checkout lies in the workshop, under third_party/ (not in git, beside
+# llama.cpp), so a restart of the machine leaves it where it is. This is the one place that
+# names it: scripts/setup_sapien_env.sh and notebooks/run_notebooks.sh read it from here.
+SAPIEN_SOURCE = _WORKSHOP / "third_party" / "Xbotics-SO101-Sim"
+SAPIEN_PYTHON = _WORKSHOP / ".venv-sapien" / "bin" / "python"
 
 @dataclass(frozen=True)
 class TaskSpec:

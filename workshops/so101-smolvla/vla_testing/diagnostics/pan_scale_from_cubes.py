@@ -1,6 +1,6 @@
 """Is the recorded pan number the pan angle, or 1.2 times smaller?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training, from the workshop folder:
     pan_scale_from_cubes.py
 

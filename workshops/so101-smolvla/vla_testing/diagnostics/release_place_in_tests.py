@@ -1,7 +1,7 @@
 """Where is the gripper tip above the large cube when a random stacking test lets go, or holds on?
 
 Run with .venv-sapien from the workshop folder, PYTHONPATH = <workshop>/src :
-/tmp/Xbotics-SO101-Sim : ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics:
+<workshop>/third_party/Xbotics-SO101-Sim : ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics:
     release_place_in_tests.py <result .json in analysis/> <run folder in vla_testing/> ...
 
 Reads the stored random stacking tests; nothing is simulated forward. Every

@@ -4,7 +4,7 @@ Run from the workshop folder, in this order:
     release_aim_check.py render    (.venv-sapien) pictures of the recording-rig scene
     release_aim_check.py predict   (.venv) the model's answers
     release_aim_check.py report    (.venv-sapien) where those answers let the cube go
-PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
+PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
 : <workshop>/vla_testing/diagnostics.
 
 Moment looked at: 25 frames before the human lets the red cube go above the

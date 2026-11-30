@@ -1,6 +1,6 @@
 """Joint zero points of the recording robot, its table and its top camera, together.
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training, from the workshop folder:
     calibrate_recording_robot.py
 
@@ -8,7 +8,7 @@ No model, nothing simulated forward. The recorded arm readings are whole
 encoder counts in degrees (one step is 360/4096 degrees on every arm joint),
 so one recorded pan degree is one degree of turning; what an individual robot
 does not share with the simulated one is where each joint's zero lies
-(/tmp/Xbotics-SO101-Sim/so101_sim/robots/so101_base/so101.py:77-81). This
+(third_party/Xbotics-SO101-Sim/so101_sim/robots/so101_base/so101.py:77-81). This
 script looks for those zero points with the pan factor held at 1.
 
 Facts used, all from the real stacking recordings:

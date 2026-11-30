@@ -1,6 +1,6 @@
 """Which parts of its own robot does the scene's wrist camera see, and did the real camera see them?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder:
     wrist_view_of_own_robot.py

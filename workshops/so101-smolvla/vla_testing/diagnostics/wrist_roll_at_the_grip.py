@@ -15,7 +15,7 @@ exactly as it did and never rolled the wrist. If the model rolls towards a
 cube face, "as it is" is smaller than "starting roll".
 
 Usage (simulator environment):
-    PYTHONPATH=src:/tmp/Xbotics-SO101-Sim:vla_testing/diagnostics \
+    PYTHONPATH=src:third_party/Xbotics-SO101-Sim:vla_testing/diagnostics \
         .venv-sapien/bin/python -u vla_testing/diagnostics/wrist_roll_at_the_grip.py \
         <run folder> <result .json>
 """

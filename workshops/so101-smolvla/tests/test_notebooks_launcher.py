@@ -56,11 +56,19 @@ def test_kernel_starts_in_the_workshops_environment_with_its_package(tmp_path):
     assert Path(got["cwd"]).resolve() == tmp_path.resolve()  # the start command does not change directory
 
 
-def test_launcher_restores_the_sapien_twin_a_restart_removed(tmp_path):
-    """The simulator's checkout lies under /tmp, which a restart empties; the launcher clones and installs it again.
+def test_the_simulators_checkout_lies_in_the_workshop_where_a_restart_of_the_machine_leaves_it():
+    """Until 2026-11-30 the checkout lay under /tmp, which a restart empties: the notebooks then stopped with
+    "SETUP FAILURE: the SAPIEN twin" after every restart. third_party/ is in the workshop and not in git."""
+    assert SAPIEN_SOURCE == WORKSHOP / "third_party" / "Xbotics-SO101-Sim"
+    assert "third_party/" in (WORKSHOP / ".gitignore").read_text(encoding="utf-8").splitlines()
 
-    The checkout is renamed for the test, which is what a restart leaves behind (no directory, .venv-sapien pointing
-    at it), and put back afterwards. The launcher's clone needs the network, as the setup script does.
+
+def test_launcher_sets_up_the_sapien_twin_when_its_checkout_is_missing(tmp_path):
+    """Without the simulator's checkout the launcher clones and installs it, where sapien_config says it lies.
+
+    The launcher hands the setup script no path: the script reads the same SAPIEN_SOURCE. The checkout is renamed
+    for the test (no directory, .venv-sapien pointing at it) and put back afterwards. The launcher's clone needs
+    the network, as the setup script does.
     """
     assert (SAPIEN_SOURCE / ".git").is_dir(), "the SAPIEN twin is not set up (scripts/setup_sapien_env.sh)"
     aside = SAPIEN_SOURCE.with_name(SAPIEN_SOURCE.name + ".test-aside")

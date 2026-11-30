@@ -1,6 +1,6 @@
 """What touches the red cube around its landing on the large cube?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder:
     replay_landings_with_contacts.py <result .json in analysis/> <after_the_landing.py's result .json in analysis/> [<run folder name>/<test folder name> ...]

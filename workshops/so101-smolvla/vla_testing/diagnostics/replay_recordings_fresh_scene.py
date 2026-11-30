@@ -1,7 +1,7 @@
 """Do the humans' recorded commands stack the cubes in the scene of the recording rig?
 
 Run from the workshop folder with .venv-sapien and
-PYTHONPATH = src : /tmp/Xbotics-SO101-Sim : vla_testing/diagnostics :
+PYTHONPATH = src : third_party/Xbotics-SO101-Sim : vla_testing/diagnostics :
     replay_recordings_fresh_scene.py <label> [<first recording> <last recording>]
         [--servo-state "<state>"] [--places-from-pictures]
 

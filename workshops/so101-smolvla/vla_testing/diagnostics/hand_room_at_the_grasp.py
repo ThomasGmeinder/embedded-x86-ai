@@ -1,6 +1,6 @@
 """How much room do the open fingers need around the red cube, and did the recordings give it?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder:
     hand_room_at_the_grasp.py [<run folder of stack2-recording-rig>]

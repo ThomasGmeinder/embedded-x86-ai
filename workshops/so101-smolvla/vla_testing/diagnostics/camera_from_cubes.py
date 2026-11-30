@@ -1,6 +1,6 @@
 """Where was the top camera of the stacking recordings, judged by the cubes alone?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training, from the workshop folder:
     camera_from_cubes.py
 

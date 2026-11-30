@@ -1,11 +1,11 @@
 """Where did the wrist camera of the recording robot sit on the hand, and with which lens?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training, from the workshop folder:
     calibrate_wrist_camera.py
 
 The simulator's wrist camera was measured on the simulator authors' robot
-(/tmp/Xbotics-SO101-Sim/so101_sim/envs.py:58-60, 74). The real stacking
+(third_party/Xbotics-SO101-Sim/so101_sim/envs.py:58-60, 74). The real stacking
 recordings come from another robot. wrist_cube_check.py shows that at the
 recorded readings the simulated hand and the red cube both appear displaced
 in the wrist picture, by the same amount whatever is assumed about the arm.

@@ -1,6 +1,6 @@
 """Where does the model's way to the red cube leave the human's, in episodes started as recordings started?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder, after stacking_at_recorded_places.py (paired) and
 random_run_grasp_and_release.py on its run:

@@ -7,7 +7,7 @@ Nothing is simulated and no model is loaded. Three steps, from the workshop fold
            export_states.load like the other states-*.npz files) and
            analysis/sim-episode-video-index.npz (where every simulated episode
            starts in its video files, and the folder of the data set).
-  report   run with .venv-sapien, PYTHONPATH = /tmp/Xbotics-SO101-Sim
+  report   run with .venv-sapien, PYTHONPATH = <workshop>/third_party/Xbotics-SO101-Sim
            Needs the output of export, analysis/states-sim-cube40.npz,
            states-sim-cube20.npz, states-real-stacking.npz, cube-placement.npz
            and wrist-frames-before-grasp.npz.

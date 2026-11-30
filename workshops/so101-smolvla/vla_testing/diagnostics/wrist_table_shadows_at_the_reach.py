@@ -6,7 +6,7 @@ wrist_picture_parts.py have stored that moment's pictures:
     wrist_table_shadows_at_the_reach.py <before>                     (.venv-sapien)
     release_aim_check.py predict early-reach-<before>-table-shadows-pictures.npz early-reach-<before>-table-shadows-predictions.npz   (.venv)
     early_reach_check.py report <before> early-reach-<before>-table-shadows        (.venv-sapien)
-PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
+PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
 : <workshop>/vla_testing/diagnostics.
 
 Found before (wrist_picture_parts.py): with only the table of the real wrist

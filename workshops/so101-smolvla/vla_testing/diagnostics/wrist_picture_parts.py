@@ -7,7 +7,7 @@ the moment):
     wrist_picture_parts.py <before>                                  (.venv-sapien)
     release_aim_check.py predict early-reach-<before>-wrist-parts-pictures.npz early-reach-<before>-wrist-parts-predictions.npz   (.venv)
     early_reach_check.py report <before> early-reach-<before>-wrist-parts          (.venv-sapien)
-PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
+PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
 : <workshop>/vla_testing/diagnostics.
 
 The wrist picture is taken apart into three parts: the table, the two cubes,

@@ -1,6 +1,6 @@
 """Does the model aim at the red cube when shown the stacking scene instead of the real pictures?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training, from the workshop folder, in this order:
     grasp_aim_check.py render      pictures of the recording-rig scene
     grasp_aim_predict.py           (with .venv) the model's answers

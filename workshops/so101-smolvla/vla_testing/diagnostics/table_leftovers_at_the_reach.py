@@ -6,7 +6,7 @@ wrist_picture_parts.py have stored that moment's pictures:
     table_leftovers_at_the_reach.py <before>                         (.venv-sapien)
     release_aim_check.py predict early-reach-<before>-table-leftovers-pictures.npz early-reach-<before>-table-leftovers-predictions.npz   (.venv)
     early_reach_check.py report <before> early-reach-<before>-table-leftovers      (.venv-sapien)
-PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
+PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
 : <workshop>/vla_testing/diagnostics.
 
 The scene shows one recorded picture of the table to both cameras. Near the

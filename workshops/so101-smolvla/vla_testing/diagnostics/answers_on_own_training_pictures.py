@@ -9,7 +9,7 @@ to do and for stacking, measured the same way.
 Three steps for one moment (a number of frames before the demonstrator
 closes the gripper), from the workshop folder, PYTHONPATH = <workshop>/src :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, and on
-the simulator's side also /tmp/Xbotics-SO101-Sim:
+the simulator's side also <workshop>/third_party/Xbotics-SO101-Sim:
     answers_on_own_training_pictures.py pick <before>      (.venv-sapien)
     answers_on_own_training_pictures.py ask <before>       (.venv)
     answers_on_own_training_pictures.py report <before>    (.venv-sapien)

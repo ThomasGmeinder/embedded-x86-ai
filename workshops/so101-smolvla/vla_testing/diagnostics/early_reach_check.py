@@ -5,7 +5,7 @@ frames before the human closes the gripper on the red cube):
     early_reach_check.py render <before>                      (.venv-sapien)
     release_aim_check.py predict early-reach-<before>-pictures.npz early-reach-<before>-predictions.npz   (.venv)
     early_reach_check.py report <before>                      (.venv-sapien)
-PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
+PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim : ~/.cache/so101-stack-training
 : <workshop>/vla_testing/diagnostics.
 
 Why: in the stacking test the model is asked at steps 0, 50, 100, 150 and

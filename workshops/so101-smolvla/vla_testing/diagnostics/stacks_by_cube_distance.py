@@ -1,6 +1,6 @@
 """Where do tests with the cubes close together gain: at the grasp or after the lift?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder:
     stacks_by_cube_distance.py <result .json in analysis/> <run folder of stack2-recording-rig> ...

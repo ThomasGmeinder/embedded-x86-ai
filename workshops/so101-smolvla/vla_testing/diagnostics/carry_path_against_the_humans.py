@@ -1,6 +1,6 @@
 """How high is the red cube carried on its way to the large cube: the tests against the humans.
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder:
     carry_path_against_the_humans.py <result .json in analysis/> <run folder of stack2-recording-rig> ...

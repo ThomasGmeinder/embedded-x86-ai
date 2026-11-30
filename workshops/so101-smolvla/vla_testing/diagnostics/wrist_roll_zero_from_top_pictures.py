@@ -1,6 +1,6 @@
 """Where is the zero of the recording robot's wrist roll, read from its top pictures?
 
-Run with .venv-sapien, PYTHONPATH = <workshop>/src : /tmp/Xbotics-SO101-Sim :
+Run with .venv-sapien, PYTHONPATH = <workshop>/src : <workshop>/third_party/Xbotics-SO101-Sim :
 ~/.cache/so101-stack-training : <workshop>/vla_testing/diagnostics, from the
 workshop folder:
     wrist_roll_zero_from_top_pictures.py <result .json in analysis/>

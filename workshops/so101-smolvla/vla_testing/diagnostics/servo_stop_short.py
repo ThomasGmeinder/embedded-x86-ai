@@ -1,7 +1,7 @@
 """Does the scene's arm end where the recording robot's arm ended, for the same commands?
 
 Run from the workshop folder with .venv-sapien and
-PYTHONPATH = src : /tmp/Xbotics-SO101-Sim : vla_testing/diagnostics :
+PYTHONPATH = src : third_party/Xbotics-SO101-Sim : vla_testing/diagnostics :
     servo_stop_short.py <label>
 
 The recordings hold, for every frame, the command sent to each joint and the
