@@ -34,6 +34,10 @@ from launch.substitutions import LaunchConfiguration
 
 from vla_pipeline.utils.config import DEFAULT_CONFIG
 
+# The pixel format the webcam nodes ask for. It is v4l2_camera's default; it is
+# named here because the guard in front of each node needs the same value.
+PIXEL_FORMAT = "YUYV"
+
 
 def _arm(context):
     """ros2_so_arm's bringup and move_group: MuJoCo, mock hardware, or the Feetech bus."""
@@ -77,27 +81,33 @@ def _cameras(context):
     from so101_sim.device_stop import command_prefix
 
     core = str(LaunchConfiguration("perception_core").perform(context) or "").strip()
-    # The guard takes the launch's signals. The webcam is its child, in another
-    # session, and receives one SIGINT. A follow-up SIGTERM or a signal to this
-    # launch's process group does not reach the driver while it is stopping.
-    prefix = command_prefix(core)
     nodes = []
     roles = ("mount",) if twin else ("mount", "arm")
     for role in roles:
         cam = ((cfg.get("cameras") or {}).get(role) or {})
         if not cam.get("use_ros2", False) or cam.get("source", "device") != "device":
             continue
+        device = str(cam.get("device", "/dev/video0"))
+        width, height = int(cam.get("width", 640)), int(cam.get("height", 480))
         node = dict(
             package="v4l2_camera",
             executable="v4l2_camera_node",
             name=f"camera_{role}",
         )
-        node["prefix"] = prefix
+        # The guard prepares the device before the node starts: the laptop
+        # webcam's driver needs its format set before every stream, and the
+        # node skips that when the camera already reports PIXEL_FORMAT at this
+        # size (so101_sim/webcam.py). The guard also takes the launch's
+        # signals. The webcam is its child, in another session, and receives
+        # one SIGINT. A follow-up SIGTERM or a signal to this launch's process
+        # group does not reach the driver while it is stopping.
+        node["prefix"] = command_prefix(core, webcam=(device, width, height, PIXEL_FORMAT))
         nodes.append(Node(
             **node,
             parameters=[{
-                "video_device": str(cam.get("device", "/dev/video0")),
-                "image_size": [int(cam.get("width", 640)), int(cam.get("height", 480))],
+                "video_device": device,
+                "image_size": [width, height],
+                "pixel_format": PIXEL_FORMAT,
             }],
             remappings=[("image_raw", cam.get("topic", f"/cameras/{role}/image_raw"))],
             output="screen",

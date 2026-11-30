@@ -81,10 +81,26 @@ class DirectCamera(CameraClient):
         self._reopen_interval = float(reopen_interval_s)
         self._cap = None
         self._next_retry = 0.0
+        self._deadlock_reported = False
         self._open()
 
     def _open(self) -> None:
-        """Open (or reopen) the V4L2 device."""
+        """Open (or reopen) the V4L2 device.
+
+        Not while the webcam's driver is deadlocked: every program that opens
+        the device then gets stuck in the kernel as well (so101_sim/webcam.py).
+        """
+        from so101_sim.webcam import WebcamDeadlocked, require_usable
+
+        try:
+            require_usable()
+        except WebcamDeadlocked as error:
+            self._cap = None
+            self._next_retry = time.time() + self._reopen_interval
+            if not self._deadlock_reported:
+                self._deadlock_reported = True
+                logger.error("[camera:%s] %s", self.role, error)
+            return
         cap = self._cv2.VideoCapture(self._device)
         if cap.isOpened():
             cap.set(self._cv2.CAP_PROP_FRAME_WIDTH, self._size[0])

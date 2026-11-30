@@ -90,6 +90,8 @@ def test_the_twin_camera_launch_starts_only_the_mount_webcam(tmp_path):
     assert nodes[0].node_package == "v4l2_camera"
     assert _node_name(nodes[0]) == "camera_mount"
     assert "so101_sim.device_stop" in _prefix(nodes[0])
+    # The guard prepares the device the config names, at the node's own size and format.
+    assert "--webcam /dev/video0 640x480 YUYV --" in _prefix(nodes[0])
 
 
 def test_the_twin_arm_launch_with_cameras_starts_the_mount_webcam_not_the_arm(tmp_path):

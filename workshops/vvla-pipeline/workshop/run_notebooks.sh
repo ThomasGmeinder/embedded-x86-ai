@@ -130,6 +130,14 @@ say "Installing vla_pipeline from this clone"
 # The digital-twin notebook's microphone needs the voice models and a llama-server with Gemma 4 audio.
 VENV_DIR="$VENV_DIR" "${REPO_ROOT}/scripts/ensure_voice.sh"
 
+# The notebooks and the pipeline test open the webcam. While its driver is
+# deadlocked, every program that opens it gets stuck in the kernel as well, and
+# only a restart frees them (so101_sim/webcam.py prints who is stuck).
+if ! "$PY" -m so101_sim.webcam; then
+  [[ "$TEST_MODE" -eq 1 ]] && die "the webcam driver is deadlocked - restart the machine before running the tests that use the webcam."
+  warn "the webcam driver is deadlocked - cells that use the webcam get no frames until the machine is restarted."
+fi
+
 # --- 2. llama-server on the iGPU (component 1's brain, torn down on exit) ----
 # notebook_session.sh owns Ctrl-C. It SIGTERMs the notebook server. The
 # kernel's exit stops the digital-twin launches the notebook started.
