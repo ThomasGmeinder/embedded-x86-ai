@@ -35,6 +35,7 @@ Architecture
 Run
 ---
     ./run_pipeline.sh                            # the whole pipeline
+    ./run_pipeline.sh --with-twin                # and a MuJoCo twin beside the arm
     python -m vla_pipeline.main                  # this process alone
     python -m vla_pipeline.main --text-commands  # type instead of speaking
     python -m vla_pipeline.main --dry-run        # no robot hardware
@@ -145,6 +146,12 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "--no-console",
         action="store_true",
         help="with --digital-twin: skip the twin console window",
+    )
+    parser.add_argument(
+        "--with-twin",
+        action="store_true",
+        help="run a MuJoCo twin beside the arm: it gets the same commanded positions, "
+        "and the gap between arm and twin is recorded per joint (so101_sim.shadow_node)",
     )
     return parser
 

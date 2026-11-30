@@ -14,6 +14,8 @@
 #   ./run_pipeline.sh --dry-run           # no robot hardware
 #   ./run_pipeline.sh --digital-twin      # no robot hardware: MuJoCo twin of the arm,
 #                                         #   shown in the twin console window
+#   ./run_pipeline.sh --with-twin         # the arm, and beside it a MuJoCo twin that gets the
+#                                         #   same commands; the gap per joint is recorded
 #   ./run_pipeline.sh --headless          # no preview windows
 #
 # Execs ``python -m so101_sim.stack serve``. That process starts the webcam

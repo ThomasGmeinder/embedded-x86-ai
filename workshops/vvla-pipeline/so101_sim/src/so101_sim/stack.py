@@ -10,8 +10,9 @@
 ``python -m so101_sim.stack`` replaces itself with one ``ros2 launch`` of
 ``launch/strix_vla.launch.py``. ``python -m so101_sim.stack serve`` starts the
 whole stack and is what ``run_pipeline.sh`` execs: the camera launch, the arm
-launch, perception, the OpenCV console, and control, each on the core named in
-``cores`` of the pipeline config. The digital-twin notebook calls
+launch, perception, the OpenCV console, the twin beside the arm
+(``--with-twin``), and control, each on the core named in ``cores`` of the
+pipeline config. The digital-twin notebook calls
 :func:`start_digital_twin`, which starts the same two launches.
 
 This process stops them, in the same order, when any of these happens:
@@ -49,6 +50,14 @@ def command(*, arm: bool, cameras: bool, digital_twin: bool, dry_run: bool) -> l
         "--digital-twin", str(digital_twin).lower(),
         "--dry-run", str(dry_run).lower(),
     ]
+
+
+def shadow_command(*, headless: bool) -> list[str]:
+    """The twin beside the arm (``--with-twin``): :mod:`so101_sim.shadow_node`, in a window unless headless."""
+    argv = [sys.executable, "-m", "so101_sim.shadow_node"]
+    if not headless:
+        argv.append("--viewer")
+    return argv
 
 
 def launch_argv(
@@ -280,6 +289,13 @@ class Session:
                 [sys.executable, "-m", "vla_pipeline.console_main", *argv],
                 core=str(cores.get("twin") or ""),
             )
+        if "--with-twin" in argv:
+            # The twin beside the arm follows the trajectory controller's own
+            # state, so it starts before control sends the first command.
+            if not robot:
+                raise RuntimeError("--with-twin follows the arm's trajectory controller: set robot.use_ros2")
+            print("Starting the twin beside the arm...", flush=True)
+            self.add_side(shadow_command(headless="--headless" in argv), core=str(cores.get("twin") or ""))
         self.add_control(
             [sys.executable, "-m", "vla_pipeline.main", "--no-console", *argv],
             core=str(cores.get("control") or ""),

@@ -34,6 +34,11 @@ DEFAULTS: dict = {
     "egl_device": 0,
     "require_hw_gl": False,  # True: refuse llvmpipe (software) rendering
     "viewer": False,  # MuJoCo passive viewer window (needs a display)
+    # The twin beside the real arm (./run_pipeline.sh --with-twin, so101_sim.shadow_node).
+    "shadow": {
+        "params": None,  # a proposal of python -m so101_sim.fit; None: the model's motors
+        "record_dir": "logs/shadow",  # one recording per session
+    },
     "servo": {
         # Power-on profile. LeRobot's SO101Follower.configure() leaves
         # Goal_Velocity at 0 (= max speed) with Acceleration 254; direct-goal

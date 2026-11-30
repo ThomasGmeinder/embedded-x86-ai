@@ -237,6 +237,9 @@ sim:
   gl: auto                    # auto (EGL on the iGPU) | egl | osmesa
   require_hw_gl: false        # true: refuse llvmpipe software rendering
   viewer: false               # MuJoCo window (needs a display)
+  shadow:                     # the twin beside the real arm: ./run_pipeline.sh --with-twin
+    params: null              # a proposal written by `python -m so101_sim.fit`; null = the model's motors
+    record_dir: logs/shadow   # one recording per session: command, real arm and twin, per joint
   joint_map:                  # calibrated deg -> MJCF rad (LeRobot homing pose = MJCF zero, the wrist within 2.7 deg)
     shoulder_pan:  {sign: 1, offset_deg: 0.0}
     shoulder_lift: {sign: 1, offset_deg: 0.0}

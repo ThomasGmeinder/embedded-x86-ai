@@ -23,6 +23,7 @@ import os
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -129,6 +130,54 @@ def test_run_pipeline_drives_the_twin(twin_domain, tmp_path):
         if "process has died" in line and not ("move_group" in line and "exit code -11" in line)
     ]
     assert not died, "a node of the launch died on shutdown:\n" + "\n".join(died)
+
+
+# The twin beside the arm has the arm's motors here (see the test below), so
+# this is how closely the process follows the controller, not an arm's gap.
+# tests/moveit/test_shadow_node.py holds the same bounds for a planned move.
+TWIN_GAP_RMS_DEG = 0.1
+TWIN_GAP_MAX_DEG = 0.5
+
+
+@pytest.mark.docs
+def test_run_pipeline_with_twin_records_the_arm_beside_its_twin(twin_domain, tmp_path):
+    """``--with-twin`` as it is typed: the twin beside the arm starts with the
+    pipeline, follows a behavior, and leaves its recording when the pipeline stops.
+
+    No real SO-101 is attached to this machine, so the arm is the ros2_control
+    twin of ``--digital-twin``. It has the motors of the model the twin beside
+    it loads: the two must move alike.
+    """
+    import math
+
+    from so101_sim.shadow import ARM_JOINTS, MOVED_RAD, Recording, format_report, gap_report
+
+    log = tmp_path / "run_pipeline.log"
+    child = _spawn("./run_pipeline.sh --digital-twin --with-twin --text-commands --headless", PIPE_ROOT, log)
+    record = None
+    try:
+        child.expect(r"\[say\] Ready\.", timeout=START_S)
+        child.sendline("wave at me")
+        child.expect(PIPELINE_ENDED, timeout=BEHAVIOR_S)
+        assert child.match.group(2) == "ok", f"the wave ended {child.match.group(2)}"
+        child.sendeof()
+        # The twin's own last lines, written when the stack stops it.
+        child.expect(r"recorded in (\S+\.npz)", timeout=BEHAVIOR_S)
+        record = Path(child.match.group(1))
+        child.expect(pexpect.EOF, timeout=BEHAVIOR_S)
+    finally:
+        status = _close(child)
+        child.logfile_read.close()
+    assert status == 0, f"run_pipeline.sh exited {status}"
+    try:
+        report = gap_report(Recording.load(record))
+    finally:
+        record.unlink()
+    print(format_report(report))
+    assert any(report[joint]["travel"] >= MOVED_RAD for joint in ARM_JOINTS), report
+    for joint in ARM_JOINTS:
+        assert math.degrees(report[joint]["gap_rms"]) < TWIN_GAP_RMS_DEG, (joint, report[joint])
+        assert math.degrees(report[joint]["gap_max"]) < TWIN_GAP_MAX_DEG, (joint, report[joint])
 
 
 def test_the_robot_notebooks_rig_commands_round_trip(twin_domain, tmp_path):
