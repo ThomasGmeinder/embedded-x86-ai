@@ -546,8 +546,19 @@ computed from an effort this twin has not got.
 Amendment, 2026-11-29: what the demo does beyond the paragraphs above, each
 built after them (`src/so101_smolvla/demo.py`, `pick_place.py`).
 
-- **Warm-up at the start** (2026-11-23). `DemoStack.start` sends Gemma one
-  request whose answer is thrown away, and runs SAM 3 and SmolVLA once on the
+- **Warm-up at the start** (2026-11-23; Gemma's part changed 2026-11-30).
+  `DemoStack.start` warms Gemma up (`GemmaClient.warm_up`): one clip of
+  silence per request slot of the server, each answer read to its end and
+  thrown away. FastFlowLM has one slot; `llama-server` has `parallel` of
+  them, each with its own memory of what it has read, and each gets its
+  request by its number. After it the first command, spoken or typed, takes
+  what a later one takes. Until 2026-11-30 the warm-up was one typed request
+  that ended at its call: on `llama-server` the first command could be given
+  the slot that had read nothing (0.82 against 0.22 s typed, 1.07 against
+  0.35 s spoken), and on FastFlowLM a command that came at once waited for
+  the cancelling of the warm-up (1.91 against 1.47 s spoken)
+  ([`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-11-30-gemma-warm-up)).
+  The start also runs SAM 3 and SmolVLA once on the
   layout's first pictures (`PickPlaceScene.warm_up`); the layout is then
   started again with its own seeds, so the first command runs as it does
   without a warm-up. Measured: SAM 3's first outline of both cameras 6.6 s

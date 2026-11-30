@@ -72,7 +72,7 @@ between them. The numbers are the stages of the table below.
 
 | Stage | Input | What happens | Model or program |
 |---|---|---|---|
-| 1. Understand the command | The sentence, typed or spoken. From the microphone nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause (the batch runner's synthetic voice sends one 6 s clip per sentence) | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla/voice/intents.py`); the shape is held by a pattern in the request. A command is delivered once per spoken sentence, `stop` every time. `stop` is recognised and shown; it does not interrupt a pick that is running (`SPEC.md`, section 10). | Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
+| 1. Understand the command | The sentence, typed or spoken. From the microphone, Silero VAD (voice activity detection, a small neural network) gives every 20 ms frame a probability of speech, and sound goes to Gemma only when new speech has arrived. Nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause (the batch runner's synthetic voice sends one 6 s clip per sentence) | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla/voice/intents.py`); the shape is held by a pattern in the request. A command is delivered once per spoken sentence, `stop` every time. `stop` is recognised and shown; it does not interrupt a pick that is running (`SPEC.md`, section 10). | For the microphone: Silero VAD 6.2.3, an AI model for speech detection, run by ONNX Runtime on the CPU (`src/so101_smolvla/voice/microphone.py`). For the sentence: Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
 | 2. Choose the cube | Gemma's fields | The one colour in the object field selects the cube. "The cube", "red ball", two colours, a question or another command are refused and nothing moves. The place is recorded but not used, because a pick always ends in the bin. | `src/so101_smolvla/cube_commands.py` |
 | 3. Outline the cubes | Both camera pictures, each time SmolVLA plans (every 50 steps) | SAM 3 outlines everything that matches the phrase "cube"; the colour inside an outline tells which cube it is. | SAM 3, `sam3-tracker-rocm` compiled with MIGraphX, in `.venv-sam3` |
 | 4. Hide the other cubes | The chosen cube and SAM 3's outlines | The two cubes the command does not name are painted over with the empty table and bin, in the top and the wrist picture. | `src/so101_smolvla/picture_editor.py` |
@@ -299,7 +299,7 @@ The other settings of the workshop:
 | `configs/sim.toml` | the MuJoCo twin: the two cameras, the task sentence, cube places | `vla_test.py`, `record.py`, `export_episodes.py` |
 | `configs/contract.yaml` | a record, not a setting: what `scripts/write_contract.py` measured of the SmolVLA base checkpoint | written by that script |
 | `configs/sapien_stack_recording_rig.json`, `configs/sapien_stack_initial_states.json` | measured data of the stacking scene: the recording rig's cameras and joint zero points, the start states of the recordings. The rig file names the picture of the real table the stacking twin shows behind the arm, `assets/sapien_stack_recording_table.png` | `stack_recording_rig.py`, `stack_initial_states.py` |
-| `src/so101_smolvla/sapien_config.py` | the SAPIEN twin: the pinned commit, the tasks, picture sizes | the SAPIEN worker and client |
+| `src/so101_smolvla/sapien_config.py` | the SAPIEN twin: the pinned commit, where its checkout lies, the tasks, picture sizes | the SAPIEN worker and client, `scripts/setup_sapien_env.sh`, `notebooks/run_notebooks.sh` |
 
 ## Environment
 
@@ -359,8 +359,8 @@ uv pip install --python .venv/bin/python -r pyproject.toml --extra test
 # The notebooks' kernel, "SO-101 SmolVLA notebooks": registered once per user account, as a
 # file under ~/.local/share/jupyter/kernels that names this .venv and src/. It stays through
 # restarts of the machine and a rebuilt .venv. The same command sets up the SAPIEN twin
-# (scripts/setup_sapien_env.sh) when it is missing. A restart of the machine removes the
-# twin's checkout from /tmp: run this command again after every restart.
+# (scripts/setup_sapien_env.sh) when it is missing. Nothing has to be run again after a
+# restart of the machine.
 ./notebooks/run_notebooks.sh --kernel-only
 ```
 
@@ -379,9 +379,9 @@ What the three-cube use case and the live demo need beside this:
   it is missing.
 - **The SAPIEN twin**: `./scripts/setup_sapien_env.sh` (section
   [SAPIEN policy backend](#sapien-policy-backend)). The simulator's source is
-  checked out under `/tmp`, which a restart of the machine empties;
-  `notebooks/run_notebooks.sh` runs that script again when the checkout or
-  `.venv-sapien` is missing.
+  checked out in the workshop, under `third_party/` (not in git), where a
+  restart of the machine leaves it; `notebooks/run_notebooks.sh` runs that
+  script when the checkout or `.venv-sapien` is missing.
 - **SAM 3**: the reference `sam3-tracker-rocm` v0.4.0-rc1, checked out where
   the `[outlines]` section of `configs/models.toml` says
   (`~/GitHub/sam3-tracker-rocm-v0.4.0-rc1`) and at the commit named there.
@@ -399,12 +399,17 @@ What the three-cube use case and the live demo need beside this:
 env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s
 ```
 
-The whole suite takes about 14 minutes on this machine (860 s on 2026-11-27)
+The whole suite takes about 15 minutes on this machine (898 s on 2026-11-30)
 and uses the real Gemma 4, SAM 3, SmolVLA and the SAPIEN twin where a test is
 about them; such a test is skipped, with the reason, when its setup is not on
-the machine. The last full run, on 2026-11-27 after the voice change
-([the ledger](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening)):
-309 passed, 3 failed, 1 expected failure. The three failures are known:
+the machine. It opens the microphone and, for a few of its tests, the small
+utilization window on the screen: leave that window alone while the suite
+runs, a click on its "×" fails the test that opened it. The last full run, on
+2026-11-30 in a `.venv` rebuilt by the block above, after the simulator's
+checkout moved into the workshop and Gemma's warm-up was changed
+([the ledger](TESTING_LEDGER.md#t-2026-11-30-gemma-warm-up)):
+317 passed, 3 failed, 1 expected failure. The three failures are known, the
+same as on 2026-11-27:
 
 - the spoken cube test on the NPU: the question "is the red cube in the box"
   picks the red cube;
@@ -509,9 +514,13 @@ On this AMD machine the two engines run in separate processes:
 - SAPIEN/PhysX physics, control, and rendering run on the CPU. SAPIEN GPU
   acceleration requires NVIDIA CUDA and is not used here.
 
-The setup script pins `Xbotics-SO101-Sim` commit
-`239b38e076387b11d5c0b0da29487edcbde5f905` in `/tmp/Xbotics-SO101-Sim` and
-creates `.venv-sapien`. The SAPIEN worker owns the complete simulation and
+The setup script checks out `Xbotics-SO101-Sim` at commit
+`239b38e076387b11d5c0b0da29487edcbde5f905` in `third_party/Xbotics-SO101-Sim`
+(in this folder, not in git) and creates `.venv-sapien`; the place and the
+commit are named once, in `src/so101_smolvla/sapien_config.py`. A setup made
+before 2026-11-30 has the checkout under `/tmp`, which a restart of the
+machine empties: run the script once more, and it is set up in the new place.
+The SAPIEN worker owns the complete simulation and
 returns the state and both 640×480 camera observations to the ROCm policy
 process through a versioned binary protocol.
 
@@ -578,7 +587,7 @@ place: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 | The real-robot recordings the checkpoint was also trained on, as this workshop reads them: [`zhuzhuangtian/so101-pick-place-tasks`](https://modelscope.cn/datasets/zhuzhuangtian/so101-pick-place-tasks) on ModelScope. Not downloaded by any script here; three files made from them are in this repository (`THIRD_PARTY_NOTICES.md`, section 4) | Apache-2.0 | its licence field and card |
 | LeRobot 0.7.0, MuJoCo, Hugging Face Hub, OpenCV | Apache-2.0 | each package's metadata in `.venv` |
 | PyTorch (the ROCm build) | Apache-2.0, BSD and MIT parts, as the package declares | package metadata |
-| The simulator [`Xbotics-SO101-Sim`](https://github.com/Xbotics-Embodied-AI-club/Xbotics-SO101-Sim), at the commit `scripts/setup_sapien_env.sh` pins. Two of its mesh files are in this repository: `THIRD_PARTY_NOTICES.md`, section 3 | MIT, with a NOTICE for the parts taken from `squint` (MIT) | its `LICENSE` and `NOTICE` |
+| The simulator [`Xbotics-SO101-Sim`](https://github.com/Xbotics-Embodied-AI-club/Xbotics-SO101-Sim), at the commit `scripts/setup_sapien_env.sh` checks out (named in `src/so101_smolvla/sapien_config.py`). Two of its mesh files are in this repository: `THIRD_PARTY_NOTICES.md`, section 3 | MIT, with a NOTICE for the parts taken from `squint` (MIT) | its `LICENSE` and `NOTICE` |
 | SAPIEN 3.0.3 | MIT | package metadata in `.venv-sapien` |
 | ManiSkill 3.0.1 | its code: Apache-2.0, with a third-party notice for PyTorch3D (BSD). Its assets: CC BY-NC 4.0, by the package's own description ("The assets are licensed under CC BY-NC 4.0"). The SAPIEN scenes use one of them at run time, the table model: see below the table | the files `LICENSE` and `LICENSE-3RD-PARTY` and the description in the installed package |
 | [`sam3-tracker-rocm`](https://github.com/harrysungit/sam3-tracker-rocm) v0.4.0-rc1, the code | Apache-2.0 | its `LICENSE` |

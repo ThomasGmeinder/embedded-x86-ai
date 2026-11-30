@@ -3689,3 +3689,187 @@ Not run on this date: the rest of the suite. The same day's document changes
 committed when this was written) touch no code. What the launcher's change is
 and why: `DEVELOPMENT_LEDGER.md`,
 [the entry of this date](DEVELOPMENT_LEDGER.md#d-2026-11-29-documents-launcher-licences).
+
+<a id="t-2026-11-30-rebuilt-venv-and-checkout-in-the-workshop"></a>
+## 2026-11-30 — A `.venv` rebuilt by the README; the simulator's checkout moved from `/tmp` into the workshop: the demo notebook's test, the full suite before and after the move
+
+This ledger was read in full (3,691 lines) in the same turn before this
+section was written. Clock times are the `started-` and `ended-` lines of
+each log or the `date` printed with the command; counts are from each log,
+read in this turn. `DEVELOPMENT_LEDGER.md` has no entry for this day: it was
+not read in full in this session, so it was not edited; what was changed and
+why is given here.
+
+**What happened.** The user rebuilt `.venv` by the README's Environment
+block after a restart of the machine, and the demo notebook's first cell
+failed. Three causes, each read on the machine: the notebook ran in another
+workshop's kernel; the rebuilt `.venv` had no MuJoCo and no pytest, which
+`pyproject.toml` lists and no command of the README installed (`import
+mujoco` failed at `src/so101_smolvla/sim.py:10`); and the simulator's checkout
+`/tmp/Xbotics-SO101-Sim` was gone, as after every restart.
+
+**What was changed.** (1) The README's Environment block installs
+`pyproject.toml`'s packages (`uv pip install --python .venv/bin/python -r
+pyproject.toml --extra test`) and ends with `notebooks/run_notebooks.sh
+--kernel-only` (commit `600e6b0`). On this machine the install added nine
+packages, among them mujoco 4.0.1 and pytest 9.2.0, and left the Torch pins
+as they were (it ran between the resolver's dry run and the first test
+below; its clock was not printed). (2) On the user's word ("the root of the
+problem is that a reboot breaks the notebook"): the checkout lies in the
+workshop, `third_party/Xbotics-SO101-Sim` (not in git).
+`sapien_config.SAPIEN_SOURCE` names it; `scripts/setup_sapien_env.sh` reads
+the place and the commit from there and has no copy of its own;
+`notebooks/run_notebooks.sh` hands it no path; the README and the opening
+texts of 50 scripts in `vla_testing/diagnostics/` (52 lines, the path only)
+name the new place. New test:
+`test_the_simulators_checkout_lies_in_the_workshop_where_a_restart_of_the_machine_leaves_it`;
+the launcher's restore test is now
+`test_launcher_sets_up_the_sapien_twin_when_its_checkout_is_missing`.
+(3) After the last suite: the row "1. Understand the command" of the stage
+table names Silero VAD, in `README.md` and in the first cell of
+`notebooks/pick_place_demo.ipynb` (text only).
+
+Environment of every job: the workshop directory, the README's test command;
+the tmux jobs each in a session of their own under `systemd-inhibit`, with a
+log, an exit file and a completion event. Before each start nothing listened
+on ports 8082 and 8083 and no test or model process ran (checked).
+
+| Job | Clock, exit | Command | Result |
+|---|---|---|---|
+| `so101-nb-setup-1` | 18:52:17 to 18:53:54, exit 0 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests/test_demo_notebook.py -v --tb=short -rA -s` (`/tmp/so101-nb-setup-1.log`, exit file `/tmp/so101-nb-setup-1.exit`) | **1 passed in 95.90 s**, in the rebuilt `.venv` after the install, the checkout restored under `/tmp` by the script as it was then. The microphone opened, 0 overflows, 10 of 10 draws, "listening". The first command (red) ran to its end in 8 plans; first outline 0.414 s against 7.83 s at the warm-up, first plan 0.199 s against 1.340 s. |
+| `so101-full-suite-f`, before the move | 19:09:51 to 19:24:14, exit 1, 860.73 s | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s` (`/tmp/so101-full-suite-f.log`, exit file `/tmp/so101-full-suite-f.exit`) | **309 passed, 4 failed, 1 expected failure** (314 tests). Three failures are the known ones of 2026-11-27. The fourth, `tests/test_demo_notebook.py`, below. |
+| the launcher's tests, foreground, after the move | 19:27:29 to 19:27:51, exit 0 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests/test_notebooks_launcher.py -v --tb=short -rA -s` (`/tmp/so101-launcher-test-2.log`) | **5 passed in 21.87 s**, with `/tmp/Xbotics-SO101-Sim` renamed out of the way before the start. The set-up test: the launcher printed "The SAPIEN twin is missing", the script cloned into `third_party/Xbotics-SO101-Sim` and installed it from there. |
+| `so101-full-suite-g`, after the move | 19:28:30 to 19:42:41, exit 1, 849.09 s | the full-suite command (`/tmp/so101-full-suite-g.log`, exit file `/tmp/so101-full-suite-g.exit`); the job refuses to start when `/tmp/Xbotics-SO101-Sim` exists | **311 passed, 3 failed, 1 expected failure** (315 tests: the one new test). The demo notebook test passed. The three failures are the known ones: the spoken cube test on `igpu` (the question, and two picks answered "blue cube") and on `npu` (the question); the voice notebook's typed table, 29 of 30. |
+
+**The fourth failure of `so101-full-suite-f`.** The demo notebook test failed
+at its line 177: the stop button answered "no table was running" where the
+test expects "table closed". The utilization table's own log
+(`so101-utilization-meters.log` in the user's runtime directory): started
+19:10:59 (pid 147224), "ended with status 0" at 19:11:07, without the line
+"ending on a signal" that an end by `close_meters()` writes
+(`utilization_window.py:216-219`). That is how a click on the window's "×"
+ends the program (`utilization_table.qml:101`; the click test of the same
+suite leaves the same two lines). So the window was closed on the screen
+eight seconds after it appeared, while the user was at the machine. Who
+clicked was not observed. Everything of the test before the button had
+passed (microphone, warm-up, first command). In `so101-full-suite-g` the
+table of that test ended on a signal and the test passed.
+
+From `so101-full-suite-g`: typed, 37 of 37 as they should be on both
+backends (seconds per request min / median / max: igpu 0.25 / 0.43 / 0.54,
+npu 0.95 / 1.50 / 1.81). The live listening test, seconds from a command's
+last word to its call: igpu 0.29, 0.35, 0.38; npu 1.67, 2.58, 2.95. The
+call handed over while Gemma still writes the words
+(`test_the_call_is_handed_over_while_gemma_still_writes_the_words`, the
+first request after each server's start): igpu the call after 0.84 s, the
+whole answer after 1.05 s; npu 3.89 s and 4.59 s; a request read to the call
+only: 0.18 s and 0.80 s. Voice notebook on `npu`: typed 29 of 30, spoken 27
+of 30 (1.53 / 1.82 / 2.31 s).
+
+Not a result: the first launch line of `so101-full-suite-g` refused to
+start, because its own check for running test processes matched the shell
+that ran the check; nothing was started by it. The helper agent that edited
+the 50 diagnostic scripts ran no program; its 52 changed lines were compared
+with the old ones afterwards (each differs in the path only, no old path
+left).
+
+Not run: anything after the two table rows were reworded (text of
+`README.md` and of one markdown cell; the notebook file differs from the
+committed one in that one line, and
+`test_every_notebook_names_the_kernel` passed on it). No restart of the
+machine was made to try the fix; what stands for it is the suite with the
+`/tmp` checkout absent. The diagnostic scripts were not run from their new
+instructions.
+
+<a id="t-2026-11-30-gemma-warm-up"></a>
+### Addition, 22:02 to 22:33: Gemma's warm-up checked (the user: "if prewarm works the first command should be as fast as the rest. double check prewarm"); found incomplete, changed, the full suite
+
+The figures of the section above "the first request after each server's
+start" (0.84 and 3.89 s to the call) are of a test that asks a fresh server
+without a warm-up. The demo's start does warm Gemma up; until this addition
+with one typed request ("hello") that ended at its call
+(`GemmaClient.warm_up`, of 2026-11-23). Nothing asserted that the first
+command after it is as fast as a later one. Every job below: the workshop
+directory, `PYTHONPATH=src .venv/bin/python`, a server of the job's own on
+the runner's port 8083; before each start nothing listened on 8082 and 8083
+and no Gemma server ran (checked); the two probes and the suite in tmux
+sessions under `systemd-inhibit` with a log, an exit file and a completion
+event. All speech is the synthetic voice.
+
+**Probe 1** (`so101-warmup-probe-1`, 22:03:26 to 22:05:06, exit 0;
+`/tmp/so101-warmup-probe/probe.py`, log `/tmp/so101-warmup-probe-1.log`).
+Per case a fresh server and four commands, the first and the fourth the
+same sentence; seconds from the request to the call, first / fourth:
+
+| Case | NPU (FastFlowLM) | iGPU (llama-server) |
+|---|---|---|
+| A: no warm-up, spoken | 4.49 / 1.48 | 1.09 / 0.35 |
+| B: the warm-up as it was, spoken | 1.90 / 1.47 | 1.08 / 0.35 |
+| C: the warm-up as it was, typed (each ending at its call, as the demo sends one) | 1.21 / 1.21 | 0.82 / 0.26 |
+| D: the warm-up as it was and one spoken clip, spoken | 1.48 / 1.47 | 0.38 / 0.36 |
+| E: no warm-up, typed | 3.84 / 1.22 | 0.83 / 0.25 (the second request 0.79) |
+
+Read in the servers' own logs of these cases (under
+`/tmp/so101-warmup-probe/`):
+
+- llama-server, case E (`igpu-4/llama-server.log`): request 1 is given slot 1
+  "by LRU, t_last = -1" (never used); request 2 arrives while task 0 is being
+  cancelled and is given slot 0, also "by LRU, t_last = -1"; from request 3
+  on the slots are "selected by LCP similarity" (0.98). The server has two
+  request slots (`parallel = 2`), each with its own memory of what it has
+  read: a warm-up of one request warms one.
+- FastFlowLM, case B (`npu-1/flm-server.log`): after the warm-up "Client
+  disconnected; cancelling active request"; the first command gets "NPU
+  busy, request queued (1/10)" until "Generation Cancelled!". The server's
+  work for that first command is that of the later ones: prompt 1,009 tokens
+  with 842 cached, prefill 1.060 s against 1.032 to 1.038 s, decode 1.079 s
+  each. So on the NPU the instructions are read in after the old warm-up and
+  sound needs no first run; the 0.43 s was the queue behind the cancelled
+  warm-up, for a command that comes at once. (I had first told the user it
+  was sound's first way through the model; that was wrong.)
+
+**Probe 2**, the candidate (`so101-warmup-probe-2`, 22:07:47 to 22:08:37,
+exit 0; `probe2.py`, log `/tmp/so101-warmup-probe-2.log`): one clip of one
+second of silence per request slot, each read to its end, on llama-server
+sent to its slot by `id_slot` (the field is in the pinned source,
+`third_party/llama.cpp/tools/server/README.md:587`; its log has "selected
+slot by id (0)" and "(1)", twice each). Then six commands, spoken and typed
+in turn. First command against the same sentence later, the same way: NPU
+spoken 1.50 against 1.93 (the later one follows a typed command that ended
+at its call, see below), typed 0.80 against 0.83; iGPU spoken 0.36 against
+0.42, typed 0.23 against 0.23. The warm-up took 4.7 s on the NPU and 1.8 s on
+the iGPU.
+
+Also seen in both probes, not changed: on the NPU a request that follows one
+that ended at its call takes about 0.4 s more (spoken 1.84 to 1.95 s against
+1.47 to 1.50 s; typed 1.21 s against 0.80 s), the queue behind the
+cancelling. It was measured on 2026-11-23 ("the request after a closed one
+2.35 s to its call (usual 1.95 s)") and is the price of ending a request
+early.
+
+**Changed.** `GemmaClient.warm_up` (`src/so101_smolvla/voice/client.py`) is
+probe 2's candidate; the demo's start line says so; `SPEC.md`, section 4.8.
+Tests: `tests/test_voice_commands.py`, one new test per backend against a
+stand-in server (one silent clip per slot, the slot's number, every answer
+read to its end); new `tests/test_gemma_warm_up_integration.py` on the real
+servers (after the warm-up, at once: a command, another, the first one's
+sentence again, all read to their ends; the first may take 15 % and 0.05 s
+more than the later one); two tests that named the old warm-up follow.
+
+| Job | Clock, exit | Command | Result |
+|---|---|---|---|
+| unit tests, foreground | 22:13:03 to 22:13:13, exit 0 | `pytest tests/test_voice_commands.py tests/test_demo.py -v --tb=short` (`/tmp/so101-warmup-unit-1.log`) | **35 passed in 8.98 s** |
+| the new real-server test, first version (a tenth of a second and 25 % allowed, the clip made after the warm-up) | 22:13:24 to 22:14:05, exit 0 | `pytest tests/test_gemma_warm_up_integration.py -v --tb=short -rA -s` (`/tmp/so101-warmup-real-1.log`) | 4 passed in 40.65 s |
+| the same against the warm-up as it was, put in place in the test's process only (`/tmp/so101-warmup-probe/old_warm_up_run.py`) | 22:14:22 to 22:15:01, exit 1 | (`/tmp/so101-warmup-real-old.log`) | 2 failed, 2 passed: the two spoken cases were within the room allowed (NPU 1.88 against 1.46 s; iGPU 0.47 against 0.35 s, the clip's making having given the cancelled slot time to come free). The test was too lenient and was tightened |
+| the tightened test against the warm-up as it was | 22:15:42, exit 1, 38.02 s | (`/tmp/so101-warmup-real-old-2.log`) | **4 failed**, each on first against later: iGPU spoken 1.07 against 0.35, typed 0.82 against 0.22; NPU spoken 1.91 against 1.47, typed 1.21 against 0.81 |
+| the tightened test with the warm-up as it is | 22:16:22 to 22:17:03, exit 0 | (`/tmp/so101-warmup-real-2.log`) | **4 passed in 40.91 s**: iGPU spoken 0.37 against 0.35, typed 0.22 against 0.21; NPU spoken 1.50 against 1.46, typed 0.80 against 0.81 |
+| `so101-full-suite-h` | 22:17:38 to 22:32:38, exit 1, 898.33 s | the full-suite command (`/tmp/so101-full-suite-h.log`, exit file `/tmp/so101-full-suite-h.exit`) | **317 passed, 3 failed, 1 expected failure** (321 tests: the 315 and the six new). The three failures are the known ones. In it the warm-up test: iGPU 0.35 against 0.35 and 0.22 against 0.21, NPU 1.49 against 1.48 and 0.79 against 0.80; the demo notebook test passed (its start cell prints "Gemma 4 warmed up, one clip of silence per request slot"); the listening test's seconds from a command's last word to its call: iGPU 0.36, 0.38, 0.47, NPU 1.30, 1.78, 2.60 |
+
+The suite was launched in the same step as a comment-only edit of the new
+test file (saved 22:17:34, the suite started 22:17:38 and collected 321
+tests), and its log and exit file were named only after the launch; both
+are recorded in `AGENT_MISTAKES.md`.
+
+Not measured: a person's voice; the demo's own start followed by a spoken
+first command (the test asks the client directly, right after the warm-up,
+which is the harder case); more than one run per figure.
