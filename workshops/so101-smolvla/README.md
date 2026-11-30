@@ -309,13 +309,20 @@ The pins come from the [ROCm 10.1.0 pip install](https://rocm.docs.amd.com/en/do
 
 ```bash
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python --index-url https://stable.repo.amd.com/rocm/whl-next/ \
+# --prerelease=allow: the torchvision pin is a pre-release (0.29.0a0), and its
+# device package is one too. Without the option uv refuses that package and
+# installs nothing ("pre-releases weren't enabled", uv 0.11.29).
+uv pip install --python .venv/bin/python --prerelease=allow \
+  --index-url https://stable.repo.amd.com/rocm/whl-next/ \
   "rocm[libraries,device-gfx1151]==10.1.0" \
   "torch[device-gfx1151]==2.14.0+rocm10.1.0" \
   "torchvision[device-gfx1151]==0.29.0a0+rocm10.1.0" \
   "torchaudio==2.11.0.3+rocm10.1.0"
 
-.venv/bin/python - <<'PY' > constraints.txt
+# The file is replaced only when the versions could be read. If the install
+# above failed, it stays as it is in git, and the LeRobot install below then
+# fails on those pins instead of fetching the PyPI torch with the NVIDIA CUDA stack.
+.venv/bin/python - <<'PY' > constraints.new && mv constraints.new constraints.txt
 import importlib.metadata as m
 for pkg in ("torch", "torchvision", "torchaudio", "numpy", "triton"):
     print(f"{pkg}=={m.version(pkg)}")
@@ -331,6 +338,11 @@ uv pip install --python .venv/bin/python "lerobot[smolvla,training]"
 # The utilization and power table (section below) draws with Qt 6.
 uv pip install --python .venv/bin/python "PySide6-Essentials==6.12.0"
 
+# The workshop's own packages, read from pyproject.toml: MuJoCo (the one-cube twin; every
+# program here imports it, the demo notebook too), PyYAML and the others it lists, and
+# pytest for the Tests section. Neither the ROCm wheels nor LeRobot bring MuJoCo or pytest.
+uv pip install --python .venv/bin/python -r pyproject.toml --extra test
+
 # The Gemma 4 voice path (src/so101_smolvla/voice; the model and where it runs in
 # configs/models.toml, the rest of its settings in configs/voice.toml): the
 # packages into .venv (requests, scipy, sounddevice, onnxruntime, silero-vad with its model,
@@ -343,6 +355,13 @@ uv pip install --python .venv/bin/python "PySide6-Essentials==6.12.0"
 # No model is stored in the workshop. Runs again without redoing what is done; --check only
 # says what is missing; --backend igpu|npu sets up the other backend.
 ./scripts/setup_voice.sh
+
+# The notebooks' kernel, "SO-101 SmolVLA notebooks": registered once per user account, as a
+# file under ~/.local/share/jupyter/kernels that names this .venv and src/. It stays through
+# restarts of the machine and a rebuilt .venv. The same command sets up the SAPIEN twin
+# (scripts/setup_sapien_env.sh) when it is missing. A restart of the machine removes the
+# twin's checkout from /tmp: run this command again after every restart.
+./notebooks/run_notebooks.sh --kernel-only
 ```
 
 The voice notebook, `notebooks/voice_control_test.ipynb`, runs in this same
