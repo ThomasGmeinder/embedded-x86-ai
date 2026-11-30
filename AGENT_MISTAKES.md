@@ -122,6 +122,16 @@ This branch (`vvla-moveit-arm`) had no journal before 2026-11-25. The voice bran
   process. Do not open the webcam right after another process has released it
 - **Status:** unresolved (needs a reboot; the trigger is likely, not proven)
 
+  **Amendment, 2026-11-30:** the trigger named here was wrong, and so is the third
+  prevention rule. How soon the webcam is opened after a release does not matter. The
+  driver zeroes its format when a stream stops, and `v4l2_camera_node` sets no format
+  when the camera already reports the one it wants, so every start that followed another
+  run of the same node failed, and in this driver a failed start deadlocks. Of 43 logged
+  starts of the node, the 38 that set no format never streamed; one of them came 28
+  minutes after the last release (2026-11-30, 13:41). Source and logs:
+  `workshops/vvla-pipeline/DEVELOPMENT_LEDGER.md`, second entry of 2026-11-30. The first
+  two rules stand.
+
 ## 2026-11-26 — Limited each streamed joint's speed on its own, which froze mimic at an end stop
 
 - **Agent/tool:** Claude Code (Claude Fable 5.2)
@@ -208,3 +218,109 @@ This branch (`vvla-moveit-arm`) had no journal before 2026-11-25. The voice bran
   to remove is found there, report exactly what was searched and found, and stop; never
   widen a removal to another directory
 - **Status:** corrected
+
+## 2026-11-30 — Said MuJoCo's fitting toolbox was available when it imports as an empty module
+
+- **Agent/tool:** Claude Code (Claude Fable 5.2)
+- **Task:** Plan `--with-twin` and the fit of the twin's motor parameters
+- **Mistake:** Told the user on 2026-11-29 that `mujoco.sysid` is available in this workshop's
+  Python and proposed the fitting tool on it
+- **Evidence:** `dir(mujoco.sysid)` shows no public name; `import mujoco.sysid._src.optimize`
+  raises `ModuleNotFoundError: No module named 'tabulate'`. The package's `__init__.py` wraps
+  its imports in `try ... except ModuleNotFoundError: pass`
+- **Cause:** Took a successful `import mujoco.sysid` as proof. The import cannot fail by design
+- **Correction:** The fit (`so101_sim/src/so101_sim/fit.py`) is the same method with SciPy,
+  which the workshop already installs; the user was told before the code was written
+- **Prevention:** "Available" means a named function of the package was called or at least
+  looked up, not that the package imports
+- **Status:** corrected
+
+## 2026-11-30 — Two statements about the twin beside the arm made before reading the code that decides them
+
+- **Agent/tool:** Claude Code (Claude Fable 5.2)
+- **Task:** Build the process that feeds a MuJoCo twin the positions the real controller
+  commands
+- **Mistake:** (1) Wrote, and built on it, that the trajectory controller's state message
+  carries the commanded positions in `reference`. What the controller writes to the motors is
+  in `output`, one cycle ahead of `reference`. (2) Loaded the arm's model file alone and called
+  it the twin's arm. The twin's scene file adds a collision exclusion that the folded rest
+  pose needs
+- **Evidence:** `tests/moveit/test_shadow_node.py`, first run: same motors on both sides, yet
+  0.73 to 1.52 degrees rms and the arm 20 ms ahead of the twin. `joint_trajectory_controller.cpp`
+  (jazzy): the position interface gets `command_next_`, sampled at `traj_time_ +
+  update_period_`; `publish_state` puts `state_desired_` in `reference` and the read-back
+  command in `output`. Third run: 0.70 degrees on the parked elbow;
+  `so101_sim/src/so101_sim/models/scene_vvla.xml:107` excludes `shoulder` against `lower_arm`
+- **Cause:** Took the field name `reference` and the file name `so101.xml` as the answer.
+  The controller's source and the scene file were one read away each
+- **Correction:** The process follows `output` and raises when it is absent; the twin loads
+  the configured scene without its loose objects. Same test afterwards: at most 0.02 degrees
+  rms and 0.19 at worst
+- **Prevention:** Before a value from a message is called "the command", read where the
+  publisher fills that field; before a model is called "the twin's", load the file the twin
+  loads
+- **Status:** corrected
+
+## 2026-11-30 — Checked for running processes and started a test run in one command, again
+
+- **Agent/tool:** Claude Code (Claude Fable 5.2)
+- **Task:** Run `tests/moveit/test_shadow_node.py` again after a run whose pytest process had
+  crashed
+- **Mistake:** Put the check for leftover processes and the start of the next run into one
+  shell command. The check printed a `servo_node` left by the crashed run (user service
+  `vvla-servo-3321380`, ROS domain 1), and the run started anyway. This journal's entry of
+  2026-11-25 gives the rule this breaks
+- **Evidence:** The output of that command: the `servo_node` line, then "launched"
+- **Cause:** Wrote the check as a prefix of the launch command to save a step
+- **Correction:** Stopped the leftover service after the run (`systemctl --user stop`). The
+  run that overlapped it (13:06:28, 1 passed) was not used as evidence: the same test was run
+  again twice with nothing left over (13:08:33 and 13:16:16). Every later run was preceded by
+  a check in a command of its own
+- **Prevention:** As on 2026-11-25: the check is its own command, and its output is read
+  before the next command is written
+- **Status:** corrected
+
+## 2026-11-30 — Let the notebook tier run 74 minutes on a deadlocked webcam driver, again
+
+- **Agent/tool:** Claude Code (Claude Fable 5.2)
+- **Task:** Run `workshop/run_notebooks.sh --test` after the change for `--with-twin`
+- **Mistake:** Started the tier in tmux and waited for its completion event only. The webcam
+  driver deadlocked on the first camera open, 7 s into the run. Nothing watched the kernel
+  log or the test transitions, so the tier ran to its end and five more processes opened the
+  webcam and are stuck in the kernel. This journal's entry of 2026-11-26 is the same fault
+  and gives the rule: stop everything that touches the device, at once
+- **Evidence:** `journalctl -k`: 13:41:42 `amd_isp_capture: fail to get out prop`, `fail to
+  setup output`; from 13:45:21 `task v4l2_camera_nod:3410261 blocked for more than 122
+  seconds`. `ps`: six processes in state D, started 13:41:41, 13:43:43, 13:53:41, 14:08:51,
+  14:24:02 and 14:39:46. The tier: 7 failed, 4 passed in 4468.6 s, where the pair of test
+  commands takes about 20 minutes
+- **Cause:** Treated "wait for the completion event" as the whole of watching a run. A
+  completion event says when a run ends, not that it is healthy; the testing rules ask for
+  checks at test transitions as well. The 2026-11-26 lesson was in this file and I did not
+  turn it into a watch before starting a run that opens the webcam
+- **Correction:** None possible for the stuck processes: the webcam stays held until the
+  machine is restarted. The tier's result is recorded as not a result
+  (`workshops/vvla-pipeline/TESTING_LEDGER.md`, 2026-11-30, item 6)
+- **Prevention:** A run that opens the webcam gets a second watcher beside its completion
+  event: one that ends on the kernel's `amd_isp_capture: fail` or `blocked for more than`
+  line, so the harness is told the moment the driver fails and the run is stopped then
+- **Status:** unresolved (needs a restart of the machine; the notebook tier is not run)
+
+  **Amendment, 2026-11-30, later the same day:** the cause of the failed start was found
+  (see the amendment to the entry of 2026-11-26), and the pile-up no longer depends on a
+  watcher of mine. The guard in front of the camera node refuses to open the webcam while
+  the driver holds a task (`so101_sim/webcam.py`), and `workshop/run_notebooks.sh --test`
+  stops before its tests in that state. Checked against the deadlocked driver itself: the
+  camera launch ended in one second and added no stuck process. Still unresolved: the
+  restart, the notebook tier, and the first run of the fix on a working webcam
+  (`tests/sim/test_webcam_live.py`). By 16:20 the user's browser was stuck behind the
+  deadlock as well.
+
+  **Amendment, 2026-11-30, after the restart of 17:35:** the machine was restarted and the
+  fix ran on the working webcam: three camera starts in a row, a frame each, no kernel
+  failure (`workshops/vvla-pipeline/TESTING_LEDGER.md`). A watcher on the kernel log ran
+  beside the test this time, as the prevention above asks. Still open: the notebook tier.
+
+  **Amendment, 2026-11-30, 18:00:** the notebook tier ran, with the watcher: 11 passed, 1
+  failed in 303 s, no driver failure. The one failure is the cameras notebook's own QoS
+  demonstration and is recorded in the testing ledger. Status of this entry: corrected.
