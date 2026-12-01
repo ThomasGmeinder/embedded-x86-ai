@@ -199,7 +199,7 @@ Terms used throughout:
   `ctx_len`) and `model` (before: `model_tag`). The file alone decides
   where Gemma runs (the user: "make gemma on npu the default and the
   toml the SOT"): no switch or environment variable beside it in the
-  demo, the runner or the notebooks. The README's diagram, stage table
+  demo, the runner or the notebooks. The README's [flow diagram](README.md#flow-diagram), stage table
   and compute placement table show the NPU, the file's value in git;
   the integrated graphics is described in its section "Configuration".
 - 2026-11-23, later that afternoon (the user: one file for which model
@@ -579,6 +579,21 @@ built after them (`src/so101_smolvla/demo.py`, `pick_place.py`).
   ([`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-11-24-cube-in-the-gripper-when-the-steps-end)).
 - **"Run All" leaves the demo running** (2026-11-23). The notebook's last
   cell shows a button; only pressing it stops the parts.
+- **The picture and the controls are no notebook widgets** (2026-12-01; the
+  paragraph above still says `ipywidgets.Image` and widget callbacks). The
+  user moved the notebook into another editor window and the picture, the
+  text box and the buttons were gone while the demo ran on: the editor's
+  Jupyter extension never loads widgets from a running kernel, so a page
+  built later cannot show them. Now a small server inside the kernel
+  (`src/so101_smolvla/demo_page.py`, on 127.0.0.1, one per session) streams
+  the picture, every frame pushed when it is drawn, and takes the actions;
+  the cell shows an ordinary HTML output whose image points at that stream
+  and whose text box and buttons ask the server for an image. An ordinary
+  output is drawn again in a new page and connects again. The notebook
+  page's security policy allows exactly this (images from `http:`; no
+  network calls, no frames), read from the editor's code and tried in
+  Chrome. Running the live cell again is safe: the session has one page and
+  one view, and `DemoStack.listen` opens no second microphone listener.
 
 <a id="s-5-parts-and-what-each-one"></a>
 ## 5. Parts and what each one owns
@@ -587,7 +602,7 @@ Each fact has one owner. No part keeps a copy of another part's fact.
 
 | Part | Owns | Runs where |
 |---|---|---|
-| Voice | The spoken command as fields: what to do, which object (kind, colour), size word, place word; and the transcript, the words Gemma understood. One Gemma request per speech window, held to one shape: a grammar for `llama-server`, the same shape as a pattern in a JSON schema for FastFlowLM, both built from the word lists of `voice/intents.py` | Gemma server (FastFlowLM `flm serve` on the NPU, or `llama-server` on the integrated graphics; `backend` in `configs/models.toml`), Silero speech detection on the processor |
+| Voice | The spoken command as fields: what to do, which object (kind, colour), size word, place word; and the transcript, the words Gemma understood. One Gemma request per speech window, held to one shape: a grammar for `llama-server`, the same shape as a pattern in a JSON schema for FastFlowLM, both built from the word lists of `voice/intents.py` | Gemma server (FastFlowLM `flm serve` on the NPU, or `llama-server` on the integrated graphics; `backend` in `configs/models.toml`), Silero voice activity detection (VAD) on the processor |
 | SAM 3 service | The outlines, per camera, with numbers that persist | `sam3-tracker-rocm` as a worker process of this workshop in `.venv-sam3`, without a container (5.2, its amendment) |
 | Scene facts | For each outline: kind (the phrase SAM 3 found it by), colour (hue inside the outline), size class (outline area with the camera's calibration), place on the table | A program in this workshop |
 | Task state | The command being carried out, the chosen outline number, the remembered stack, the list of moves and which one is current | A program in this workshop, in memory |
@@ -638,7 +653,7 @@ flowchart LR
   (`vla_pipeline/dispatch.py`, `console.py`, `main.py`). Not in git and
   used from the set-up voice workshop `workshops/vvla-pipeline` on the
   same machine: its Python environment, `llama-server`, the two model
-  files and the speech-detection model
+  files and the voice-activity-detection model
   (`voice/notebook_tools.py:38-40` and `:85-93`). That was the state
   until 2026-11-22.
 - Where the client is since 2026-11-22 (the user: no dependency on

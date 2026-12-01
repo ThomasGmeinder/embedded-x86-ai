@@ -99,6 +99,11 @@ class DemoSession:
         self.events: deque = deque(maxlen=TRANSCRIPT_LINES)  # (name, monotonic time, text) of each event
         self.idle = threading.Event()  # no request runs and none waits
         self.results: list[dict] = []
+        # Where the picture is served and who draws it (demo_page.DemoPage, demo_view.DemoView): one
+        # of each per session. The first view makes the page; a later view takes over the drawing
+        # and keeps the page, so an output shown earlier goes on working. Closed with the session.
+        self.page = None
+        self.view = None
         # One request runs, at most one waits behind it; a newer one replaces the waiting one.
         # ``_pending`` holds the requests not yet claimed by the worker: the one it is about to
         # take and, at most, one more. All of it lives under one condition, so a request is
@@ -201,6 +206,8 @@ class DemoSession:
             self._state.notify_all()
         if self._worker.is_alive():
             self._worker.join(timeout=600)
+        if self.page is not None:
+            self.page.close()  # after the view's last picture: the streams end on it
 
     def _request(self, request) -> None:
         dropped = None
@@ -405,9 +412,14 @@ class DemoStack:
         return self
 
     def listen(self, device=None, wait_s: float = 10.0) -> bool:
-        """Start the microphone; False, with the reason in the picture, when it cannot be opened."""
+        """Start the microphone; False, with the reason in the picture, when it cannot be opened.
+
+        Asked again while the microphone is open (the notebook's live cell run a second time), it
+        starts nothing: a second listener would send every sentence to Gemma twice."""
         from so101_smolvla.voice.microphone import Listener
 
+        if self.listener is not None and self.listener.opened.is_set() and self.listener.error is None:
+            return True
         session = self.session
         # Two events per command: the call the moment Gemma has written it (the pick starts on
         # it), then the whole answer with the words Gemma heard and the seconds it took.

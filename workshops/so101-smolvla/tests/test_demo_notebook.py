@@ -1,8 +1,8 @@
 """notebooks/pick_place_demo.ipynb, run the way a person runs it: its kernel, the real Gemma, SAM 3 and SAPIEN.
 
 Every cell runs in a row, as "Run All" runs them, and after them three cells of this test. Section 1 has to
-bring up every part. Section 3 has to open the microphone: this machine has one, so a microphone that does not
-open fails the test. Section 4 shows its stop button and must stop nothing: on 2026-11-23 it stopped
+bring up every part. Section 2 has to open the microphone: this machine has one, so a microphone that does not
+open fails the test. Section 3 shows its stop button and must stop nothing: on 2026-11-23 it stopped
 everything, "Run All" ended the demo a second after the live cell, and the picture stood on its first frame,
 "no microphone". The test's first cell then checks the microphone in the running demo: frames keep reaching
 the session, the picture keeps being drawn on them, the panel says it is listening, no read overflowed, and
@@ -11,7 +11,8 @@ of the start worked: the command's first outline and first plan each took less t
 warm-up's run of that model took. Its third cell presses the stop button, which must leave no server on
 Gemma's default port and no utilization table running. (Until 2026-11-23 the notebook also ran one typed command and
 a new layout from cells, its sections 4 and 5; the user had them removed, so a command now goes through the
-live cell's text box or the microphone only.) Skipped while Gemma, the SAM 3 environment or the SAPIEN twin is
+live cell's text box or the microphone only. Until 2026-12-01 a section "2. Compute placement" stood between
+the start and the live cell; its table repeated the README's, and the sections after it moved up by one.) Skipped while Gemma, the SAM 3 environment or the SAPIEN twin is
 not set up; anything else that goes wrong fails. Needs a display for the utilization window, a microphone and
 nothing answering on the Gemma port. Jupyter's data and settings go to a temporary directory, as in the
 launcher's tests.
@@ -56,8 +57,19 @@ pytestmark = [
 # is one bounded wait for the view's own event that it has drawn; at rest the microphone's frames are the
 # only thing that makes it draw.
 MICROPHONE_CHECK = '''
-import json, time
+import json, time, urllib.request
 from so101_smolvla.demo_console import voice_state
+def _first_picture():
+    # What a page gets that connects to the demo's picture now: the notebook's own output, and a
+    # second one for the notebook moved into another editor window (one bounded read each).
+    with urllib.request.urlopen(view.page.base + "/picture", timeout=10) as stream:
+        assert stream.readline() == b"--frame\\r\\n"
+        length = 0
+        while line := stream.readline().strip():
+            if line.lower().startswith(b"content-length"):
+                length = int(line.split(b":")[1])
+        return stream.read(length)
+_pictures = [_first_picture(), _first_picture()]
 _listener, _session = stack.listener, stack.session
 _frame_before, _drawn_before, _draws = _session.voice.time, view.frames, 0
 for _ in range(10):
@@ -73,6 +85,8 @@ print("MICROPHONE " + json.dumps({
     "draws_awaited": _draws, "frames_drawn": view.frames - _drawn_before,
     "a_later_frame_arrived": _voice.time > _frame_before,
     "gemma_answers": stack.server.answers(), "stop_pressed": stop.done,
+    "pages_given_the_picture": [picture[:2] == b"\\xff\\xd8" and len(picture) > 10000 for picture in _pictures],
+    "listening_again": stack.listen(), "the_same_listener": stack.listener is _listener,
 }))
 '''
 # The test's second cell: the first command of the session, typed as into the text box, run to its end
@@ -92,8 +106,9 @@ print("WARMUP " + json.dumps({
     "plans_of_the_command": len(_record.plan_seconds),
 }))
 '''
-# The test's third cell: the stop button pressed, as a person presses it.
-PRESS_STOP = "stop.button.click()\nprint(stop.said)\n"
+# The test's third cell: the stop button pressed. A press is the button's request to the demo's
+# page, which this sends as the notebook's output sends it.
+PRESS_STOP = "import urllib.request\nurllib.request.urlopen(stop.url, timeout=300).read()\nprint(stop.said)\n"
 
 
 def test_run_all_leaves_the_demo_running_with_a_live_microphone_and_the_button_stops_everything(tmp_path):
@@ -148,10 +163,22 @@ def test_run_all_leaves_the_demo_running_with_a_live_microphone_and_the_button_s
     assert on_standard_error == "", on_standard_error
     # The weights' loading is said in plain lines: SmolVLA's language model, and SAM 3 once per camera.
     assert started.count("Loading weights: ") == 3, started
-    live = _printed(_code_after(cells, "## 3."))
+    live_cell = _code_after(cells, "## 2.")
+    live = _printed(live_cell)
     assert "listening to the microphone" in live, live  # this machine has a microphone: it has to open
-    # Section 4 run in the row of all cells: its button is shown, nothing is stopped.
-    shown = _printed(_code_after(cells, "## 4."))
+    # What the live cell shows is an ordinary output that points at the demo's own page, and no cell
+    # shows a notebook widget: a widget is gone when the notebook is moved into another window.
+    shown = "".join(
+        "".join(output["data"].get("text/html", "")) for output in live_cell["outputs"]
+        if output["output_type"] == "display_data"
+    )
+    assert '<img src="http://127.0.0.1:' in shown and '/picture"' in shown, shown
+    assert not any(
+        "application/vnd.jupyter.widget-view+json" in output.get("data", {})
+        for cell in cells for output in cell.get("outputs", [])
+    )
+    # Section 3 run in the row of all cells: its button is shown, nothing is stopped.
+    shown = _printed(_code_after(cells, "## 3."))
     assert "the demo keeps running" in shown and "stopped" not in shown, shown
 
     checked, commanded, pressed = (_printed(cell) for cell in cells[-3:])
@@ -174,4 +201,8 @@ def test_run_all_leaves_the_demo_running_with_a_live_microphone_and_the_button_s
     assert microphone["panel"] in ("listening", "hearing you", "asking Gemma..."), microphone
     assert microphone["overflows"] == 0, microphone
     assert microphone["gemma_answers"] and not microphone["stop_pressed"], microphone
+    # The picture reaches a page that connects, and a second one (the notebook in another window).
+    assert microphone["pages_given_the_picture"] == [True, True], microphone
+    # The live cell run again opens no second microphone.
+    assert microphone["listening_again"] is True and microphone["the_same_listener"] is True, microphone
     assert "table closed" in pressed and "Gemma, SAM 3 and the scene stopped." in pressed, pressed

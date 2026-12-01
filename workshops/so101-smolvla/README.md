@@ -18,7 +18,9 @@ or types which cube goes next, in their own words: "grab the green one and
 drop it in the box". The arm picks that cube, places it in the bin and waits
 for the next command.
 
-**Why SAM 3 is needed.** The VLA (SmolVLA, the checkpoint as published) is
+### Why SAM 3 is needed
+
+The VLA (SmolVLA, the checkpoint as published) is
 confused by a picture with several objects to choose from: the sentence does
 not steer it, and a second cube pulls the gripper towards itself. It works
 when it sees a single object. Measured here with two and with three cubes
@@ -35,24 +37,27 @@ colour inside each outline says which cube it is. Nothing in the checkpoint
 was changed and nothing was fine-tuned. Built and measured in the SAPIEN twin
 on 2026-11-22; the design is `SPEC.md`, sections 3, 4.7 and 6.
 
+### Flow diagram
+
 ```mermaid
 flowchart TD
   UV(["🎤 User voice:<br/>'put the green<br/>cube in the bin'"]):::input
   UT(["⌨️ User text:<br/>'put the green<br/>cube in the bin'"]):::input
-  G["<b>1. Command<br/>to fields</b><br/>Gemma 4 E4B,<br/>FastFlowLM<br/>on the NPU"]:::model
+  L["<b>1. Listening to<br/>the environment</b><br/>Silero VAD and<br/>the audio buffer,<br/>on the CPU"]:::model
+  G["<b>2. Command<br/>to fields</b><br/>Gemma 4 E4B,<br/>FastFlowLM<br/>on the NPU"]:::model
   F["fields:<br/>pick_place,<br/>object<br/>green cube,<br/>place bin"]
-  C["<b>2. Which cube</b><br/>cube_<br/>commands.py:<br/>the green cube"]:::program
+  C["<b>3. Which cube</b><br/>cube_<br/>commands.py:<br/>the green cube"]:::program
   T(["📷 top camera"]):::input
   W(["📷 wrist camera"]):::input
-  M["<b>3. Outlines</b><br/>SAM 3,<br/>sam3-tracker-<br/>rocm"]:::model
+  M["<b>4. Outlines</b><br/>SAM 3,<br/>sam3-tracker-<br/>rocm"]:::model
   O["outlines of red,<br/>green and blue"]
-  E["<b>4. Editing</b><br/>picture_editor.py"]:::program
+  E["<b>5. Editing</b><br/>picture_editor.py"]:::program
   P["pictures with<br/>the green cube<br/>only"]
   X["sentence:<br/>'Pick up a cube<br/>and place<br/>in the bin'"]
-  VLA["<b>5. Motion</b><br/>SmolVLA,<br/>so101-smolvla-<br/>sim-real-10task"]:::model
+  VLA["<b>6. Motion</b><br/>SmolVLA,<br/>so101-smolvla-<br/>sim-real-10task"]:::model
   J["50 joint targets<br/>per plan"]
   A(["🦾 arm:<br/>green cube<br/>into the bin"]):::input
-  UV --> G
+  UV --> L --> G
   UT --> G
   G --> F --> C --> E
   T --> M
@@ -66,17 +71,20 @@ flowchart TD
   classDef input fill:#fffbe6,stroke:#8a7a2a,color:#000
 ```
 
-Purple boxes are the three AI models, green boxes the two programs, yellow
+Purple boxes are the stages an AI model runs (four models: Silero VAD, Gemma 4,
+SAM 3 and SmolVLA), green boxes the two stages that are programs, yellow
 rounded boxes the inputs and the output; the plain boxes are what passes
-between them. The numbers are the stages of the table below.
+between them. The numbers are the stages of the table below. A typed sentence
+skips stage 1.
 
 | Stage | Input | What happens | Model or program |
 |---|---|---|---|
-| 1. Understand the command | The sentence, typed or spoken. From the microphone, Silero VAD (voice activity detection, a small neural network) gives every 20 ms frame a probability of speech, and sound goes to Gemma only when new speech has arrived. Nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause (the batch runner's synthetic voice sends one 6 s clip per sentence) | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla/voice/intents.py`); the shape is held by a pattern in the request. A command is delivered once per spoken sentence, `stop` every time. `stop` is recognised and shown; it does not interrupt a pick that is running (`SPEC.md`, section 10). | For the microphone: Silero VAD 6.2.3, an AI model for speech detection, run by ONNX Runtime on the CPU (`src/so101_smolvla/voice/microphone.py`). For the sentence: Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
-| 2. Choose the cube | Gemma's fields | The one colour in the object field selects the cube. "The cube", "red ball", two colours, a question or another command are refused and nothing moves. The place is recorded but not used, because a pick always ends in the bin. | `src/so101_smolvla/cube_commands.py` |
-| 3. Outline the cubes | Both camera pictures, each time SmolVLA plans (every 50 steps) | SAM 3 outlines everything that matches the phrase "cube"; the colour inside an outline tells which cube it is. | SAM 3, `sam3-tracker-rocm` compiled with MIGraphX, in `.venv-sam3` |
-| 4. Hide the other cubes | The chosen cube and SAM 3's outlines | The two cubes the command does not name are painted over with the empty table and bin, in the top and the wrist picture. | `src/so101_smolvla/picture_editor.py` |
-| 5. Move the arm | The edited pictures and the trained sentence | SmolVLA predicts 50 joint targets per plan, 400 steps per command. The simulator's rule decides when the cube counts as placed. | SmolVLA `Harrysunshine/so101-smolvla-sim-real-10task`, SAPIEN twin |
+| 1. Listen to the environment | The microphone's sound, in frames of 20 ms | Silero's network, convolution layers followed by an LSTM (long short-term memory, a recurrent layer), does VAD (voice activity detection): it gives every frame a probability of speech. A buffer keeps the newest sound and which speech no request has held yet. Nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s, cut at the speaker's last short pause, and only when new speech has arrived. (The batch runner's synthetic voice sends one 6 s clip per sentence instead.) | Silero VAD 6.2.3, on the CPU (ONNX Runtime), `src/so101_smolvla/voice/microphone.py`; the buffer is a program, `src/so101_smolvla/voice/continuous.py` |
+| 2. Understand the command | The sound from stage 1, or the typed sentence | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla/voice/intents.py`); the shape is held by a pattern in the request. A command is delivered once per spoken sentence, `stop` every time. `stop` is recognised and shown; it does not interrupt a pick that is running (`SPEC.md`, section 10). | Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
+| 3. Choose the cube | Gemma's fields | The one colour in the object field selects the cube. "The cube", "red ball", two colours, a question or another command are refused and nothing moves. The place is recorded but not used, because a pick always ends in the bin. | `src/so101_smolvla/cube_commands.py` |
+| 4. Outline the cubes | Both camera pictures, each time SmolVLA plans (every 50 steps) | SAM 3 outlines everything that matches the phrase "cube"; the colour inside an outline tells which cube it is. | SAM 3, `sam3-tracker-rocm` compiled with MIGraphX, in `.venv-sam3` |
+| 5. Hide the other cubes | The chosen cube and SAM 3's outlines | The two cubes the command does not name are painted over with the empty table and bin, in the top and the wrist picture. | `src/so101_smolvla/picture_editor.py` |
+| 6. Move the arm | The edited pictures and the trained sentence | SmolVLA predicts 50 joint targets per plan, 400 steps per command. The simulator's rule decides when the cube counts as placed. | SmolVLA `Harrysunshine/so101-smolvla-sim-real-10task`, SAPIEN twin |
 
 ### Automated testing
 
@@ -159,6 +167,22 @@ tests share it. `notebooks/run_notebooks.sh` registers the kernel and opens
 JupyterLab; `tests/test_demo_notebook.py` runs the notebook against the real
 Gemma, SAM 3 and SAPIEN.
 
+The picture, the text box and the buttons are no notebook widgets. A small
+server inside the notebook's kernel (`src/so101_smolvla/demo_page.py`, on
+127.0.0.1 only, its address guarded by a random token) streams the picture,
+each frame pushed when it is drawn, and takes the typed command and the
+buttons; the cell shows an ordinary output that points at it. So the demo
+stays on the screen, and usable, when the notebook is moved into another
+editor window: the editor draws the output again there and it connects again.
+(Widgets do not: the Jupyter extension of VS Code and Cursor never loads them
+from a running kernel, and until 2026-12-01 the picture and the "stop
+everything" button vanished on such a move while the demo ran on.) Running
+the live cell a second time is safe: it shows the same picture again and
+opens no second microphone. With the editor connected to another machine, the
+editor has to forward the server's port to yours (VS Code does that by itself
+for a port a notebook's kernel opens, when its port forwarding is on); not
+tried here.
+
 One thing the demo does and the batch runner does not: a command whose 400
 steps end while the cube is still in the gripper goes on until the
 simulator's rule says the cube is placed, and ends there. A command that ends
@@ -201,7 +225,7 @@ worth of work. The column "Dedicated CPUs" is that measured placement.
 <tr><th style="background-color: rgba(128, 128, 128, 0.2); border: 1px solid rgba(128, 128, 128, 0.4)">Task</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Model or algorithm</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">What it does</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Runs on</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Runtime and process</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Dedicated CPUs (measured, to be applied)</th></tr>
 </thead>
 <tbody>
-<tr><td rowspan="3" valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Voice command</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Microphone and VAD (voice activity detection): 20 ms frames, Silero speech detection (ONNX Runtime on the CPU) gates each frame; nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause, with quiet background talk silenced (the demo and the voice notebook)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">hears the room, decides which sound is speech</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the microphone thread of the main process (<code>so101_smolvla.voice.microphone</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; a fraction of one processor</td></tr>
+<tr><td rowspan="3" valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Voice command</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Microphone and VAD (voice activity detection): 20 ms frames, Silero's network (convolution layers and an LSTM, on ONNX Runtime) gates each frame; nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause, with quiet background talk silenced (the demo and the voice notebook)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">hears the room, decides which sound is speech</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the microphone thread of the main process (<code>so101_smolvla.voice.microphone</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; a fraction of one processor</td></tr>
 <tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Gemma 4 E4B with its audio encoder</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">understands user intent and produces robot commands</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">FastFlowLM <code>flm serve gemma4e-flash:e4b</code> (Q4_1, XDNA 2 through the <code>amdxdna</code> driver and XRT), a child of the main process, on a port of <code>configs/voice.toml</code> (8082 for the demo and the voice notebook, 8083 for the batch runner and the tests). The answer is read as it is written, and the call (command, object, place) comes first in it: the pick starts when the call is complete, the words Gemma heard follow. Seconds over 37 sentences, median (<a href="TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening">the ledger</a>): to the call 0.80 typed, 1.45 spoken; to the end of the answer 1.50 and 2.17. With a speaker who does not stop talking, a command's call came 1.30 to 2.60 s after its last word. The NPU decodes at 13 to 14 tokens per second; the answer is a line of plain words whose call is three to seven tokens</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; at most two threads busy</td></tr>
 <tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">espeak-ng (the test's synthetic voice) and the Gemma client</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">speaks a test sentence, sends text or speech to Gemma</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process (<code>so101_smolvla.voice</code>, <code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Choosing the cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">a program, <code>cube_commands.py</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">picks the cube the command names; refuses a command that names no single cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
@@ -346,7 +370,7 @@ uv pip install --python .venv/bin/python -r pyproject.toml --extra test
 # The Gemma 4 voice path (src/so101_smolvla/voice; the model and where it runs in
 # configs/models.toml, the rest of its settings in configs/voice.toml): the
 # packages into .venv (requests, scipy, sounddevice, onnxruntime, silero-vad with its model,
-# huggingface_hub; ipykernel, jupyterlab, nbconvert and ipywidgets for the notebooks), then the backend
+# huggingface_hub; ipykernel, jupyterlab and nbconvert for the notebooks), then the backend
 # of the settings. npu (the default): FastFlowLM 1.0.10 or later must be installed first
 # (the Ubuntu 24.04 .deb of https://github.com/ROCm/FastFlowLM/releases) with the NPU driver
 # (workshops/ryzen-ai-always-on/README.md, the XRT section); the script pulls the Gemma 4
@@ -399,17 +423,19 @@ What the three-cube use case and the live demo need beside this:
 env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s
 ```
 
-The whole suite takes about 15 minutes on this machine (898 s on 2026-11-30)
+The whole suite takes about 15 minutes on this machine (905 s on 2026-12-01)
 and uses the real Gemma 4, SAM 3, SmolVLA and the SAPIEN twin where a test is
 about them; such a test is skipped, with the reason, when its setup is not on
 the machine. It opens the microphone and, for a few of its tests, the small
 utilization window on the screen: leave that window alone while the suite
-runs, a click on its "×" fails the test that opened it. The last full run, on
-2026-11-30 in a `.venv` rebuilt by the block above, after the simulator's
-checkout moved into the workshop and Gemma's warm-up was changed
-([the ledger](TESTING_LEDGER.md#t-2026-11-30-gemma-warm-up)):
-317 passed, 3 failed, 1 expected failure. The three failures are known, the
-same as on 2026-11-27:
+runs, a click on its "×" fails the test that opened it. Leave the desktop
+alone as well: one test first checks that the graphics are less than 10 %
+busy and fails when an editor or a browser is drawing. The last full run, on
+2026-12-01, after the demo's picture moved from notebook widgets to its own
+page ([the ledger](TESTING_LEDGER.md#t-2026-12-01-demo-page-and-six-stages)):
+325 passed, 4 failed, 1 expected failure. One failure is that check (the
+graphics 12 % busy, the editor in use while the suite ran). The other three
+are known, the same as on 2026-11-27:
 
 - the spoken cube test on the NPU: the question "is the red cube in the box"
   picks the red cube;
@@ -424,7 +450,9 @@ A small always-on-top table named "Utilization and power", three rows and two
 columns, read twice a second from the kernel's own files on the machine it
 runs on. Beside its name it shows the processor's name as the kernel reports
 it (on this machine "AMD RYZEN AI MAX+ PRO 395"): the three rows are parts of
-that one chip, the APU (accelerated processing unit).
+that one chip, the APU (accelerated processing unit). Its card is opaque, a
+dark green close to black, so the table reads the same whatever lies behind
+it; only the window around the card's rounded corners is see-through.
 
 | Row | Utilization | Power |
 |---|---|---|

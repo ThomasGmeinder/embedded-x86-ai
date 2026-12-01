@@ -1,8 +1,16 @@
-"""demo.DemoSession and demo_view.DemoView in the stand-in scene: the queue, the state, the picture."""
+"""demo.DemoSession and demo_view.DemoView in the stand-in scene: the queue, the state, the picture.
+
+The picture and the controls are asked of the session's page over HTTP, as the notebook's output asks.
+"""
 
 from __future__ import annotations
 
 import threading
+import urllib.error
+import urllib.request
+from urllib.parse import quote
+
+import pytest
 
 from so101_smolvla.demo import COMMAND_RECEIVED, TRANSCRIPT_RECEIVED, DemoSession
 from so101_smolvla.pick_place import PickPlaceScene
@@ -47,6 +55,34 @@ def _session():
 
 def _kinds(session, kind):
     return [text for text, k in session.transcript if k == kind]
+
+
+def _stream(page):
+    """A connection to the page's picture, as an image of the notebook's output opens it, and a
+    function that reads its next frame (one bounded read: the connection has a time limit)."""
+    response = urllib.request.urlopen(page.base + "/picture", timeout=10)
+    assert response.headers["Content-Type"] == "multipart/x-mixed-replace; boundary=frame"
+
+    def next_frame() -> bytes:
+        assert response.readline() == b"--frame\r\n"
+        headers = {}
+        while line := response.readline().strip():
+            name, _, value = line.partition(b":")
+            headers[name.strip().lower()] = value.strip()
+        assert headers[b"content-type"] == b"image/jpeg"
+        frame = response.read(int(headers[b"content-length"]))
+        assert response.read(2) == b"\r\n"
+        return frame
+
+    return response, next_frame
+
+
+def _ask(page, action, text=None):
+    """An action as the notebook's output asks for it: the answer is the page's one-pixel picture."""
+    url = page.url(action) + ("" if text is None else "&text=" + quote(text))
+    with urllib.request.urlopen(url, timeout=30) as response:
+        assert response.headers["Content-Type"] == "image/gif"
+        return response.read()
 
 
 def test_a_typed_command_runs_one_pick_and_the_state_follows_it():
@@ -267,11 +303,11 @@ def test_a_new_layout_resets_the_scene_from_the_worker_and_the_picture_starts_ov
 def test_the_view_draws_on_change_only_and_closes_its_thread():
     from so101_smolvla.demo_view import DemoView
 
-    scene, _, session = _session()
+    scene, gemma, session = _session()
     view = DemoView(session, fps=50.0)
     try:
         view.show()
-        assert view.image.value[:2] == b"\xff\xd8"
+        assert view.page.frame[:2] == b"\xff\xd8"
         view.drawn.clear()
         session.submit("put the green cube in the bin")
         assert session.wait_idle(10)
@@ -281,10 +317,17 @@ def test_the_view_draws_on_change_only_and_closes_its_thread():
         # Nothing changes: the pacing lets any pending change through, then the thread blocks.
         view.drawn.clear()
         assert not view.drawn.wait(0.3) or view.frames <= drawn_once + 1
+        view.close()
+        assert not view._thread.is_alive()
+        # A command typed into a closed view is not taken. With Gemma held, a taken command would
+        # leave the session busy from the moment the page's answer is back.
+        gemma.hold.clear()
+        _ask(view.page, "command", "put the red cube in the bin")
+        assert session.idle.is_set() and gemma.asked == ["put the green cube in the bin"]
     finally:
+        gemma.hold.set()
         view.close()
         session.close()
-    assert not view._thread.is_alive() and view.text.disabled
 
 
 def test_a_closed_view_shows_the_stopped_picture_not_its_last_frame():
@@ -295,18 +338,145 @@ def test_a_closed_view_shows_the_stopped_picture_not_its_last_frame():
     view = DemoView(session, fps=50.0)
     try:
         view.show()
-        first = bytes(view.image.value)  # drawn before any microphone frame: it says "no microphone"
+        first = view.page.frame  # drawn before any microphone frame: it says "no microphone"
         view.close()
         stopped = jpeg(compose(session.snapshot, session.transcript, session.voice, 0.0, stopped=True))
-        assert bytes(view.image.value) == stopped and stopped != first
+        assert view.page.frame == stopped and stopped != first
         view.close()  # a second close changes nothing
-        assert bytes(view.image.value) == stopped
+        assert view.page.frame == stopped
+        # A page that connects now, as after the notebook was moved, is shown that picture at once.
+        response, next_frame = _stream(view.page)
+        assert next_frame() == stopped
+        response.close()
+    finally:
+        session.close()
+
+
+def test_the_picture_reaches_every_page_that_connects_also_one_that_connects_later():
+    """The notebook moved into another window: its new page connects while the demo runs, and is
+    sent the newest picture at once, without anything having to change first."""
+    from so101_smolvla.demo_view import DemoView
+
+    _, _, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        view.show()
+        first_page, first_next = _stream(view.page)
+        assert first_next() == view.page.frame and view.page.frame[:2] == b"\xff\xd8"
+        view.drawn.clear()
+        session.say("a note")  # one change: one draw
+        assert view.drawn.wait(10)
+        newest = view.page.frame
+        assert first_next() == newest  # pushed to the open page when it was drawn
+        later_page, later_next = _stream(view.page)
+        assert later_next() == newest  # and the first thing a page gets that connects after it
+        assert view.page.streams == 2
+        first_page.close()
+        later_page.close()
+    finally:
+        view.close()
+        session.close()
+    # The session closed its page: nothing answers there any more.
+    with pytest.raises(urllib.error.URLError):
+        urllib.request.urlopen(view.page.base + "/picture", timeout=10)
+
+
+def test_the_text_box_and_the_buttons_act_through_the_page_and_a_wrong_address_does_nothing():
+    from so101_smolvla.demo_page import PIXEL
+    from so101_smolvla.demo_view import DemoView
+
+    scene, gemma, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        view.show()
+        # What the cell shows asks this page and uses no notebook widget.
+        page = view.html()
+        assert f'<img src="{view.page.base}/picture"' in page and "widget" not in page
+        assert all(view.page.url(action) in page for action in ("new_layout", "stop"))
+        assert f"{view.page.base}/do?action=command&text=" in page
+
+        assert _ask(view.page, "command", "put the green cube in the bin") == PIXEL
+        assert session.wait_idle(10)
+        assert gemma.asked == ["put the green cube in the bin"] and scene.targets == ["green"]
+        _ask(view.page, "new_layout")
+        assert session.wait_idle(10) and scene.seed == 5 and session.snapshot.seed == 5
+
+        # Without the page's token, or with an action it does not know: 404, and nothing is asked of Gemma.
+        port = view.page.base.split(":")[2].split("/")[0]
+        for url in (f"http://127.0.0.1:{port}/not-the-token/do?action=command&text=grab%20the%20blue%20one",
+                    view.page.url("something else"), view.page.base + "/elsewhere"):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(url.replace(" ", "%20"), timeout=10)
+            assert refused.value.code == 404
+        assert gemma.asked == ["put the green cube in the bin"]
+
+        _ask(view.page, "stop")  # the view's own stop: the picture ends, the session lives on
+        assert not view._thread.is_alive() and session.idle.is_set()
+    finally:
+        view.close()
+        session.close()
+
+
+def test_a_second_view_of_a_session_takes_over_the_drawing_and_keeps_the_page():
+    """The notebook's live cell run again: one picture goes on, at the same address."""
+    from so101_smolvla.demo_view import DemoView
+
+    _, _, session = _session()
+    first = DemoView(session, fps=50.0).show()
+    second = DemoView(session, fps=50.0)
+    try:
+        address = first.page.base
+        second.show()
+        assert second.page is first.page and second.page.base == address and session.view is second
+        assert not first._thread.is_alive()  # the first view draws no more
+        response, next_frame = _stream(second.page)
+        assert next_frame() == second.page.frame
+        second.drawn.clear()
+        session.say("a note")
+        assert second.drawn.wait(10)
+        assert next_frame() == second.page.frame  # the second view's draw, on the page both use
+        response.close()
+    finally:
+        second.close()
+        session.close()
+
+
+@pytest.mark.parametrize("first_error, listeners", [(None, 1), ("no such device", 2)])
+def test_listening_asked_for_again_opens_no_second_microphone(monkeypatch, first_error, listeners):
+    """The live cell run again while the microphone is open starts no second listener (every sentence
+    would go to Gemma twice); after a listener that could not open, asking again does try again."""
+    import so101_smolvla.voice.microphone as microphone
+    from so101_smolvla.demo import DemoStack
+
+    started = []
+
+    class Listener:
+        def __init__(self, client, device=None) -> None:
+            self.opened, self.error = threading.Event(), None
+
+        def start(self, **callbacks):
+            started.append(sorted(callbacks))
+            self.error = first_error if len(started) == 1 else None
+            self.opened.set()
+            return self
+
+        def stop(self) -> None:
+            pass
+
+    monkeypatch.setattr(microphone, "Listener", Listener)
+    _, _, session = _session()
+    stack = DemoStack()
+    stack.session, stack.client = session, object()
+    try:
+        assert stack.listen() is (first_error is None)
+        assert stack.listen() is True
+        assert len(started) == listeners
     finally:
         session.close()
 
 
 def test_the_stop_control_stops_nothing_when_shown_and_once_when_pressed():
-    from so101_smolvla.demo_view import StopControl
+    from so101_smolvla.demo_view import DemoView, StopControl
 
     stops = []
 
@@ -314,10 +484,16 @@ def test_the_stop_control_stops_nothing_when_shown_and_once_when_pressed():
         stops.append(1)
         return ["table closed", "Gemma, SAM 3 and the scene stopped."]
 
-    control = StopControl(stop).show()
-    assert stops == [] and not control.done and control.said == "" and not control.button.disabled
-    control.button.click()
-    assert stops == [1] and control.done and control.button.disabled
-    assert control.said == "table closed\nGemma, SAM 3 and the scene stopped."
-    control.button.click()  # a second press does nothing
-    assert stops == [1]
+    _, _, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        control = StopControl(view, stop).show()
+        assert stops == [] and not control.done and control.said == ""
+        assert control.url == view.page.url("stop_everything")
+        _ask(view.page, "stop_everything")  # the button pressed: its request to the page
+        assert stops == [1] and control.done
+        assert control.said == "table closed\nGemma, SAM 3 and the scene stopped."
+        _ask(view.page, "stop_everything")  # a second press does nothing
+        assert stops == [1]
+    finally:
+        session.close()
