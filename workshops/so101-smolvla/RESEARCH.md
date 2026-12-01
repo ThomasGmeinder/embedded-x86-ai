@@ -627,6 +627,61 @@ Reading these:
   17 of 60, with overlapping ranges (`:3474-3477`). Jitter was not
   counted in those runs.
 
+<a id="r-finding-10"></a>
+## Finding 10: code-as-policy and graph-as-policy would add planning, checking and retrying above SmolVLA; they add nothing to the motion
+
+Added on 2026-11-30, on the user's question what two packages of AMD's
+Ryzers repository,
+[CaP-X](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx)
+and [GaP](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/gap),
+would add to this workshop. Read that day: both packages' READMEs and
+test scripts, the abstract of the CaP-X paper
+([arXiv 2603.22435](https://arxiv.org/abs/2603.22435)), and search
+excerpts of the GaP documentation and of
+[so101-gap](https://github.com/kabilankb/so101-gap). Nothing was run.
+
+In both, a language model decides what is done and ordinary code moves
+the arm by inverse kinematics; no learned policy moves it. In CaP-X the
+model writes Python over perception and motion primitives. In GaP it
+writes a typed graph of skills that is checked before it runs.
+
+- **Methods they bring.** CaP-X: several turns in which errors and
+  results go back to the model, pictures from before and after a step
+  for comparison, reinforcement learning on the model that writes the
+  code (real Franka: 84 % cube lift, 76 % cube stack; excerpt), and a
+  harness that counts trials per language model. GaP: graphs that are
+  stored and run again without the model that wrote them, an exit to a
+  recovery branch from every step, checkpoints after a step (checked
+  against the simulator's state; skipped on a real robot), a record of
+  every node.
+- **What that would give here.** Sequences and memory, so tasks 2 and
+  3, which the closed list of commands cannot write (`SPEC.md:1391-1394`).
+  The check after a pick with a retry, which is not built
+  (`SPEC.md`, section 5.4) and would also be the answer to a named cube
+  that SAM 3 does not outline. Commands by relation ("next to"), where
+  the agent of SO-101 Bench has 8 of 9 against 2 of 9
+  ([Finding 5](#r-finding-5)).
+- **What stays.** SAM 3, which both call themselves, and the painting,
+  which neither has: the picture editor and SmolVLA would become tools
+  they call. An agent that hands the grasp to a policy is the best
+  published result on the SO-101 ([Finding 5](#r-finding-5): 40 to 51 of
+  60 in simulation).
+- **Cost.** A larger language model than Gemma 4 E4B: CaP-X recommends
+  hosted Gemini, or GPT-OSS-20B on the machine (about 12 GB); GaP uses a
+  hosted model by default. Time: so101-gap reports 74 and 77 s for one
+  generated single-cube pick (simulation, on a Jetson; excerpt), against
+  1.43 s until Gemma's pick command is known (measured in
+  `~/GitHub/voice_intent`, as cited in
+  `src/so101_smolvla/voice/intents.py:15-18`). Both packages run a
+  Franka arm in simulation; neither has an SO-101.
+- **Fit.** For three cubes and one bin nothing is gained: there are
+  three commands. GaP fits better than CaP-X, because a stored graph
+  runs without the model that wrote it, so Gemma could go on choosing,
+  among prepared graphs.
+- **Not touched by either.** The paint and the wrist view taken from
+  the simulator, the 50 actions played per look
+  ([Finding 9](#r-finding-9)), and the missing real arm.
+
 <a id="r-models-evaluated-what-works-and-what-does-not"></a>
 ## Models evaluated in this workshop: what works and what does not
 
@@ -792,6 +847,9 @@ Compared from their model cards only and not run here:
   the jitter or raises the success of this workshop's checkpoint; RTC's
   success counts; the defaults in the blog's list against their primary
   sources.
+- For [Finding 10](#r-finding-10): whether Gemma 4 E4B can write a
+  usable program or graph; either package on an SO-101; the figures of
+  CaP-X on the real Franka and of so101-gap beyond the search excerpts.
 - Read earlier in the same session and not read again for this file, so
   left out: results on memory held by an agent
   ([arXiv 2609.11308](https://arxiv.org/abs/2609.11308),
