@@ -3873,3 +3873,83 @@ are recorded in `AGENT_MISTAKES.md`.
 Not measured: a person's voice; the demo's own start followed by a spoken
 first command (the test asks the client directly, right after the warm-up,
 which is the harder case); more than one run per figure.
+
+<a id="t-2026-12-01-demo-page-and-six-stages"></a>
+## 2026-12-01 — The demo's picture on its own page (a moved notebook lost it); six stages; the utilization table's solid card
+
+Written on 2026-12-01 after 09:40, from the outputs of that morning's
+commands. This ledger was not read in full before the section was appended
+(3,875 lines); its last 42 lines were.
+
+**What the user saw.** With the demo running, the notebook was moved into
+another editor window (Cursor, VS Code 1.128, Jupyter extension 2025.9.1).
+The picture, the text box and the buttons were gone; the demo ran on. Later
+the same loss took the "stop everything" button: Gemma's server and two
+workers were still running when the user took the demo for stopped.
+
+**Cause, read and measured.**
+
+- The Jupyter log shows the notebook's page set up again at each move
+  (07:41:18, 08:15:28), with no kernel restart.
+- The kernel kept sending frames: 71 picture updates in 10.0 s (07:51:18).
+  It answered a request for all widget states in 0.006 s (44 widgets).
+- The page's widget manager never loads widgets from a running kernel
+  (`microsoft/vscode-jupyter-ipywidgets`, `src/manager.ts:148-160`:
+  "Hardcoded to only support loading widgets from the notebook"). A page built
+  after the widgets were made cannot show them.
+- `display(view.box)`, run in the kernel at 08:16:36, did not bring the
+  picture back (the user). A new view did (`view.close()`, then
+  `DemoView(stack.session).show()`; the user).
+
+**What an ordinary output may do** (the notebook page's security policy, read
+from `/usr/share/cursor/resources/app/out/vs/workbench/workbench.desktop.main.js`):
+`img-src … https: http: data:; connect-src https:; child-src https: data:`.
+Tried in headless Chrome under that policy (scratch `/tmp/so101-mjpeg-poc`,
+09:15:23): an image whose address is a local motion-JPEG stream shows and
+advances; a command sent by asking the local server for an image arrives; a
+`fetch` is refused. The demo view's real HTML under the same policy, a
+stand-in scene behind it (09:20:22): the picture is drawn, and a sentence
+typed into its text box with Enter reached the session (picked: green).
+
+**Changed.** `src/so101_smolvla/demo_page.py` (new): a server on 127.0.0.1
+inside the kernel, one per session, that streams the newest frame to every
+page that connects and takes four actions. `demo_view.py` shows an ordinary
+HTML output that points at it; no notebook widget is left. A second view of a
+session takes over the drawing and keeps the page; `DemoStack.listen` opens no
+second listener. The notebook has six stages in one table (stage 1 is "Listen
+to the environment": Silero's network for voice activity detection, and the
+audio buffer), no section "Compute placement" (the README's table), and links
+to the README by web address, the flow diagram among them. The utilization
+table's card is opaque (`#12281c`; it was 89 % opaque).
+
+| Job | Clock, exit | Command | Result |
+|---|---|---|---|
+| the card's look, read from the scene drawn off screen | 08:32:25, exit 0 | `pytest tests/test_utilization_scene_look.py tests/test_demo_notebook_text.py -v` | **3 passed in 0.16 s**. The same reading on the committed scene: the card's colour 226 of 255 opaque, 233 on the picture |
+| the demo's unit tests, the page asked over HTTP | 09:19:51 to 09:20:03, exit 0 | `pytest tests/test_demo.py -v --tb=short` | **18 passed in 11.36 s** (13 before; new: a page that connects later is sent the newest picture at once, the text box and buttons through the page, a wrong address gets 404, a second view keeps the page, the microphone is opened once) |
+| the changed parts together | 09:24:32 to 09:24:54, exit 0 | `pytest tests/test_demo.py tests/test_demo_notebook_text.py tests/test_utilization_scene_look.py tests/test_voice_commands.py tests/test_models.py -v` | **52 passed in 15.89 s**; `scripts/setup_voice.sh --check`: done |
+| `so101-full-suite-i` | 09:25:19 to 09:40:25, exit 1, 904.60 s | the full-suite command (`/tmp/so101-full-suite-i.log`, exit file `/tmp/so101-full-suite-i.exit`) | **325 passed, 4 failed, 1 expected failure** (330 tests) |
+
+In the full suite the demo notebook's test passed against the real Gemma,
+SAM 3 and SAPIEN: two pages that connected were each given the picture,
+listening asked for again returned the same listener, and "stop everything",
+sent as the page sends it, left no server on the Gemma port. Its warm-up
+check: SAM 3's first outline of the command 0.41 s against 6.65 s at the
+start, SmolVLA's first plan 0.19 s against 1.24 s.
+
+The four failures:
+
+- Three are the known ones: the spoken cube test on the integrated graphics
+  and on the NPU, and the voice notebook's typed table at 29 of 30.
+- New in this run: `tests/test_utilization.py::test_graphics_utilization_and_power_rise_inside_a_rocm_load`
+  stopped at its own check that the graphics are under 10 % busy before its
+  load: 12.0 % at 09:38:18. Measured after the suite: the editor's drawing
+  process 5.1 % and the X server 4.9 % of the graphics engine over 2.1 s, the
+  driver's busy value 10 %. The editor was in use while the suite ran. The
+  test did not reach its own load; it passed in `so101-full-suite-h` with an
+  idle screen. Not run again: the editor was still drawing.
+
+Not checked: the new page in Cursor itself (the proof is Chrome under
+Cursor's policy, and the kernel side over HTTP); the changed flow diagram as
+GitHub draws it (no Mermaid renderer on this machine); the page with the
+editor connected to another machine, where the editor has to forward the
+server's port.
