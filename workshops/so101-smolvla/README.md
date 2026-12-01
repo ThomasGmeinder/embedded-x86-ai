@@ -568,26 +568,6 @@ Each completed episode contains `result.json`, `trajectory.npz`,
 `COMPLETE.json` marker written last. The batch directory also contains a report
 and accumulated videos.
 
-## Published environment
-
-The published LeRobot scene is four cubes. It is not used by this workshop: the MuJoCo twin here is the one-cube scene, and the live demo runs three cubes in the SAPIEN twin ([Live demo](#live-demo)). To try the published scene, set `MUJOCO_GL=osmesa` so its rendering stays off the integrated GPU.
-
-```python
-import os
-
-os.environ["MUJOCO_GL"] = "osmesa"
-
-from lerobot.envs import HubEnvConfig, make_env
-
-envs = make_env(
-    HubEnvConfig(
-        hub_path="lerobot/so101-tabletop-mujoco@4684f500b94d07194f2c860314c4e27cb9349e8c",
-        trust_remote_code=True,
-    ),
-    n_envs=1,
-)
-```
-
 ## Licences
 
 This workshop's own code and documents are BSD 3-Clause, as the repository's
@@ -658,3 +638,117 @@ use:
   used by the tests, by the batch runner's `--spoken`, by the voice notebook,
   and by the readiness check the demo notebook runs before it starts, so the
   demo does not start without it. No sound made with it is stored in git.
+
+## References
+
+The sources this workshop builds on and the published work its design
+follows. Each entry was checked on 2026-12-01: every paper and page was
+opened to confirm its title, authors and address, and every repository was
+looked up by its address. What each paper measured, with the numbers read
+from its text, is in `RESEARCH.md`; the licences are in
+[Licences](#licences).
+
+### Models
+
+- **SmolVLA**, the policy that moves the arm. M. Shukor, D. Aubakirova,
+  F. Capuano et al., "SmolVLA: A Vision-Language-Action Model for Affordable
+  and Efficient Robotics", 2025.
+  [arXiv:2506.01844](https://arxiv.org/abs/2506.01844). The checkpoint used
+  here is
+  [`Harrysunshine/so101-smolvla-sim-real-10task`](https://huggingface.co/Harrysunshine/so101-smolvla-sim-real-10task),
+  fine-tuned from
+  [`lerobot/smolvla_base`](https://huggingface.co/lerobot/smolvla_base).
+- **SAM 3**, which outlines the cubes. N. Carion, L. Gustafson, Y.-T. Hu et
+  al., "SAM 3: Segment Anything with Concepts", 2025.
+  [arXiv:2511.16719](https://arxiv.org/abs/2511.16719). Code:
+  [facebookresearch/sam3](https://github.com/facebookresearch/sam3). The build
+  for AMD processors that this workshop runs:
+  [harrysungit/sam3-tracker-rocm](https://github.com/harrysungit/sam3-tracker-rocm).
+- **Gemma 4 E4B**, which turns a spoken or typed sentence into a command.
+  Google DeepMind, "Gemma prompt formatting and control tokens" (covers
+  function calling and audio input):
+  [gemma.ai/get-started/prompt-formatting](https://gemma.ai/get-started/prompt-formatting/).
+  Model files for the integrated graphics:
+  [`ggml-org/gemma-4-E4B-it-GGUF`](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF).
+- **Silero VAD**, the voice activity detection in front of Gemma:
+  [snakers4/silero-vad](https://github.com/snakers4/silero-vad).
+
+### Robot and simulators
+
+- **SO-101 arm**: [TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100),
+  the arm's open hardware repository; the printed camera holders in
+  `assets/so_arm_mounts/` come from it. The robot model of the
+  MuJoCo twin comes from
+  [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie),
+  model `robotstudio_so101`.
+- **SAPIEN twin**:
+  [Xbotics-SO101-Sim](https://github.com/Xbotics-Embodied-AI-club/Xbotics-SO101-Sim),
+  the simulator of the checkpoint's authors. It is built on ManiSkill 3:
+  S. Tao, F. Xiang, A. Shukla et al., "ManiSkill3: GPU Parallelized Robotics
+  Simulation and Rendering for Generalizable Embodied AI", 2024.
+  [arXiv:2410.00425](https://arxiv.org/abs/2410.00425). Code:
+  [mani-skill/ManiSkill](https://github.com/mani-skill/ManiSkill) and
+  [haosulab/SAPIEN](https://github.com/haosulab/SAPIEN).
+- **MuJoCo**, the default one-cube twin:
+  [google-deepmind/mujoco](https://github.com/google-deepmind/mujoco).
+- **LeRobot**, the library the policy is loaded and run with:
+  [huggingface/lerobot](https://github.com/huggingface/lerobot).
+
+### Runtimes
+
+- **FastFlowLM**, which runs Gemma on the NPU:
+  [ROCm/FastFlowLM](https://github.com/ROCm/FastFlowLM).
+- **llama.cpp**, which runs Gemma on the integrated graphics
+  (`llama-server`): [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
+- **ONNX Runtime**, which runs Silero VAD and, with MIGraphX, SAM 3:
+  [onnxruntime.ai](https://onnxruntime.ai/) and
+  [ROCm/AMDMIGraphX](https://github.com/ROCm/AMDMIGraphX).
+- **ROCm and PyTorch for ROCm**: the two install pages linked in
+  [Environment](#environment).
+
+### Published work the design follows
+
+The design rests on one conclusion: something other than the policy decides
+which object is meant, and the policy is shown only that object
+(`RESEARCH.md`, [Main conclusion](RESEARCH.md#r-main-conclusion)).
+
+- **A policy alone picks the named object unreliably.** D. Emukpere,
+  R. Deffayet, J.-M. Renders et al., "Robust Skills, Brittle Grounding:
+  Diagnosing Restricted Generalization in Vision-Language Action Policies via
+  Multi-Object Picking", 2026.
+  [arXiv:2602.24143](https://arxiv.org/abs/2602.24143).
+  ([Finding 1](RESEARCH.md#r-finding-1))
+- **Deciding outside the policy and handing it a mask works.** H. Yu, H. Lin,
+  J. Zhang et al., "MaskWAM: Unifying Mask Prompting and Prediction for
+  World-Action Models", 2026.
+  [arXiv:2606.13515](https://arxiv.org/abs/2606.13515).
+  ([Main conclusion](RESEARCH.md#r-main-conclusion))
+- **The other objects can be removed from an unchanged policy's pictures at
+  run time.** This is what the workshop does with SAM 3 and the picture
+  editor. ([Finding 8](RESEARCH.md#r-finding-8))
+  - S. Song, S. Kodagoda, M. Carmichael et al., "Overcoming Visual Clutter in
+    Vision Language Action Models via Concept-Gated Visual Distillation"
+    (CGVD), 2026. [arXiv:2603.10340](https://arxiv.org/abs/2603.10340).
+  - A. J. Hancock, A. Z. Ren, A. Majumdar et al., "Run-time Observation
+    Interventions Make Vision-Language-Action Models More Visually Robust"
+    (called BYOVLA in `RESEARCH.md`), 2024.
+    [arXiv:2410.01971](https://arxiv.org/abs/2410.01971).
+  - R. Mirjalili, T. Jülg, F. Walter et al., "Augmented Reality for RObots
+    (ARRO): Pointing Visuomotor Policies Towards Visual Robustness", 2025.
+    [arXiv:2505.08627](https://arxiv.org/abs/2505.08627).
+- **The same idea with a policy trained on the blanked-out pictures.** K. Vo,
+  T. Hanyu, Y. Ikebe et al., "Clutter-Robust Vision-Language-Action Models
+  through Object-Centric and Geometry Grounding" (called OBEYED-VLA in
+  `RESEARCH.md`), 2025. [arXiv:2512.22519](https://arxiv.org/abs/2512.22519).
+  ([Finding 6](RESEARCH.md#r-finding-6))
+- **Measurements on a real SO-101.** T. Hickok, "SO-101 Bench: Accessible
+  Spatial Manipulation", 2026.
+  [arXiv:2610.36420](https://arxiv.org/abs/2610.36420).
+  ([Finding 5](RESEARCH.md#r-finding-5),
+  [SO-101 Bench](RESEARCH.md#r-so-101-bench))
+- **How many of the 50 predicted actions to play before looking again.**
+  K. Black, M. Y. Galliker, S. Levine et al., "Real-Time Execution of Action
+  Chunking Flow Policies", 2025.
+  [arXiv:2506.07339](https://arxiv.org/abs/2506.07339). LeRobot's page on it:
+  [huggingface.co/docs/lerobot/rtc](https://huggingface.co/docs/lerobot/rtc).
+  ([Finding 9](RESEARCH.md#r-finding-9))
