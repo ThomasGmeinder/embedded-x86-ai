@@ -4,8 +4,9 @@
 
 Usually started through scripts/run_utilization_meters.sh (so101_smolvla.utilization_meters.open_meters
 does that). One process: the sampler (so101_smolvla.utilization) and a Qt Quick scene
-(utilization_table.qml), drawn as an X11 window without a frame, outside the window manager, with a
-transparent background, that does not take the keyboard. It draws on the display the process inherits
+(utilization_table.qml), drawn as an X11 window without a frame, outside the window manager, that does
+not take the keyboard. Its card is opaque; the window around the card's rounded corners and shadow is
+see-through. It draws on the display the process inherits
 (DISPLAY): the desktop's, or through an SSH connection with X11 forwarding the viewing machine's.
 
 - One sampling clock: a Qt timer takes a reading twice per second (the firmware filters over 1 s).

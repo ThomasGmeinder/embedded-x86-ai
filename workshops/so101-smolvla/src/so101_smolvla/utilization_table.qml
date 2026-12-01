@@ -1,6 +1,9 @@
 // The utilization and power table as one Qt Quick scene: three rows (CPU, iGPU, NPU), two columns
 // (utilization, power). No shader effect, so Qt Quick's graphics-processor renderer and its software
-// renderer draw the same picture. Look as approved from the mock-up of 2026-11-22.
+// renderer draw the same picture. Look as approved from the mock-up of 2026-11-22; since 2026-12-01
+// the card is opaque, a dark green close to black (``surface``). Until then it was a blue-grey that
+// let 11 % of what lay behind it through, and text behind the window made the table hard to read.
+// The window around the card stays see-through, for the rounded corners and the shadow.
 //
 // ``rows`` holds per row: label, colour, percent (null when missing; the row's one bar and its
 // number), power (null when missing), reason_util and reason_power (why a value is missing, shown
@@ -17,6 +20,9 @@ Window {
     property string caption: ""
     property var rows: []
     readonly property int pad: 20            // room for the shadow around the card
+    // The card's colour, opaque: #12281c. Darker than a light page and greener than the greys of a
+    // dark editor theme (#1e1e1e, #181818), so the table stands out on either without looking foreign.
+    readonly property color surface: Qt.rgba(18 / 255, 40 / 255, 28 / 255, 1)
     readonly property color bright: Qt.rgba(244 / 255, 244 / 255, 248 / 255, 1)
     readonly property color dim: Qt.rgba(1, 1, 1, 110 / 255)
     readonly property string face: "Ubuntu Sans"
@@ -46,13 +52,14 @@ Window {
 
     Rectangle {
         id: card
+        objectName: "card"
         x: win.pad
         y: win.pad
         width: 320
         height: 160
         radius: 16
         antialiasing: true
-        color: Qt.rgba(20 / 255, 21 / 255, 28 / 255, 226 / 255)
+        color: win.surface
         border.color: Qt.rgba(1, 1, 1, 26 / 255)
         border.width: 1
 
@@ -185,7 +192,7 @@ Window {
                     x: 18; y: -14; height: 18
                     width: reasonText.implicitWidth + 12
                     radius: 4
-                    color: Qt.rgba(40 / 255, 42 / 255, 54 / 255, 1)
+                    color: Qt.lighter(win.surface, 1.5)   // a lighter tone of the card's own colour
                     z: 10
                     Text {
                         id: reasonText
