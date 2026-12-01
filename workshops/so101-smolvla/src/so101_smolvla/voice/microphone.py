@@ -1,4 +1,4 @@
-"""The live session: the microphone, Silero speech detection, rolling windows, Gemma.
+"""The live session: the microphone, Silero voice activity detection (VAD), rolling windows, Gemma.
 
 Made for a floor where someone is always talking: nothing waits for the
 speaker to stop. Frames of 20 ms arrive from the microphone. A constant offset
@@ -210,7 +210,10 @@ def window_wav(window: AudioWindow, quiet_gate_db: float, sent_peak: float, most
 
 
 class Silero:
-    """Streaming Silero speech detection on the CPU, the model file of the silero-vad package."""
+    """Streaming Silero VAD (voice activity detection) on the CPU, run by ONNX Runtime: the model
+    file of the silero-vad package, convolution layers followed by an LSTM whose state is carried
+    from chunk to chunk (read from the file on 2026-12-01: Conv, Relu, LSTM and Sigmoid operators,
+    a state of two vectors of 128)."""
 
     def __init__(self, threshold: float) -> None:
         import onnxruntime
@@ -393,7 +396,7 @@ class Listener:
         except Exception as exc:
             self.error = str(exc)
             self.opened.set()
-            logger.error("The microphone or the speech detection could not be opened: %s", exc)
+            logger.error("The microphone or the voice activity detection could not be opened: %s", exc)
             return
         with stream:
             self.opened.set()

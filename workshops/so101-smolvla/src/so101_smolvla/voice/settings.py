@@ -12,8 +12,8 @@ No model file lives in the workshop. For ``igpu`` the two Gemma files are
 looked up in the Hugging Face cache and never downloaded here
 (``scripts/setup_voice.sh`` does that) and ``llama-server`` is the build of that
 script under ``third_party/``. For ``npu`` the model is the one ``flm pull`` put in
-FastFlowLM's own store, found through ``flm list``. The Silero speech-detection
-model is the file its own package ships. A missing piece is a
+FastFlowLM's own store, found through ``flm list``. The Silero VAD (voice activity
+detection) model is the file its own package ships. A missing piece is a
 :class:`SetupFailure` that names it.
 """
 
@@ -157,7 +157,7 @@ def npu_device() -> Path:
 # ---- both ------------------------------------------------------------------------------------------
 
 def silero_model() -> Path:
-    """The Silero speech-detection model, the file the silero-vad package ships."""
+    """The Silero VAD (voice activity detection) model, the file the silero-vad package ships."""
     try:
         path = Path(str(resources.files("silero_vad") / "data" / "silero_vad.onnx"))
     except ModuleNotFoundError:

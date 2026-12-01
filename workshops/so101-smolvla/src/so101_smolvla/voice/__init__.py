@@ -11,8 +11,8 @@
 - ``speech``: a sentence in the synthetic voice of espeak-ng, inside a quiet clip.
 - ``continuous``: the newest sound and what of it Gemma has not been given, and which of
   Gemma's answers is delivered as a command; no end-of-speech event.
-- ``microphone``: the live session: Silero speech detection, a window on its way to Gemma, the
-  two threads.
+- ``microphone``: the live session: Silero voice activity detection (VAD), a window on its way
+  to Gemma, the two threads.
 - ``commands``: ``VoiceCommands``, what the three-cube test and its tests use.
 - ``examples``: the sentences of the tool-call test and what each must give.
 

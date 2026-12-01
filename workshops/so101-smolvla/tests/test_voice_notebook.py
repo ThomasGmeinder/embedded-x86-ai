@@ -174,6 +174,6 @@ def test_live_cell_stops_with_an_error_without_a_microphone_and_a_second_server_
     assert name == "SetupFailure" and message.startswith("SETUP FAILURE: something already answers")
     (name, message), = _errors(ran_live)
     assert name == "RuntimeError"
-    assert message.startswith("The microphone or the speech detection could not be opened"), message
+    assert message.startswith("The microphone or the voice activity detection could not be opened"), message
     assert "Listening" not in _printed(ran_live)
     assert _printed(ran_stop) == "Gemma stopped.\n"
