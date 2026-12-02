@@ -192,6 +192,56 @@ drives the arm back to the pose the layout started in, and the transcript
 says so. The batch
 runner's commands stay 400 steps, so its measurements are unchanged.
 
+## Summary of employed AI methods and models
+
+The demo chains five AI methods on one AMD Ryzen AI Max+ PRO 395 processor.
+Silero VAD, a small neural network for voice activity detection (VAD),
+detects on the CPU when someone speaks. Gemma 4 E4B, a multimodal language
+model, turns the spoken or typed sentence directly into a robot command on
+the NPU. SAM 3, a promptable segmentation model, outlines every cube in both
+camera pictures on the integrated GPU. A picture editor then hides the cubes
+that the command does not name, so the object is selected outside the policy.
+SmolVLA, a vision-language-action model (VLA) trained by imitation learning,
+moves the arm from the edited pictures on the integrated GPU. Each method is
+state of the art (SOTA) by its authors' published results; the list below
+gives the key fact for each, with its source under [References](#references).
+
+- **Voice activity detection: Silero VAD.** A convolution and LSTM network
+  gives every frame of microphone sound a probability of speech, so the demo
+  listens hands-free. Silero VAD version 6 scores 0.95 to 0.97 on three test
+  sets where the WebRTC detector scores 0.73 to 0.86 (area under the ROC
+  curve; 1.0 is perfect) ([References, Models](#models)).
+- **Spoken language understanding: Gemma 4 E4B.** One model takes the sound
+  itself and writes the command, with no separate speech recognition step, so
+  users speak in their own words. Google DeepMind designs the family "to
+  deliver frontier-level performance at each size" and its small models for
+  "efficient local execution on laptops and mobile devices"
+  ([References, Models](#models)).
+- **Promptable concept segmentation: SAM 3.** Given the noun phrase "cube",
+  it outlines every matching object, without any training in this workshop.
+  Its paper reports that it "doubles the accuracy of existing systems" in
+  this task ([References, Models](#models)).
+- **Selecting the object outside the policy: the picture editor.** It paints
+  the cubes that the command does not name over with background before the
+  pictures reach the policy. Here 29 of 30 commands placed their cube with
+  it, against 1 of 30 without it. The approach follows the published work of
+  2024 to 2026
+  ([References, Published work the design follows](#published-work-the-design-follows)).
+- **Visuomotor control: SmolVLA, a VLA.** Trained by imitation learning on
+  3,698 recorded episodes, it predicts the next 50 joint targets as one
+  continuous trajectory, so a skill is taught by demonstration instead of
+  programmed. Its paper reports "performance comparable to VLAs that are 10x
+  larger" from 450 million parameters ([References, Models](#models)).
+
+Three limits that this workshop measured:
+
+- SmolVLA alone does not choose between objects by the sentence
+  ([Why SAM 3 is needed](#why-sam-3-is-needed)).
+- 34 of 37 spoken test sentences are understood correctly
+  ([Automated testing](#automated-testing)).
+- In the MuJoCo twin the joint targets jitter inside a chunk of 50
+  (`RESEARCH.md`, [Finding 9](RESEARCH.md#r-finding-9)).
+
 ## Compute placement
 
 A run is four processes: the main one (`.venv`: the runner, the Gemma client,
@@ -668,10 +718,14 @@ from its text, is in `RESEARCH.md`; the licences are in
   Google DeepMind, "Gemma prompt formatting and control tokens" (covers
   function calling and audio input):
   [gemma.ai/get-started/prompt-formatting](https://gemma.ai/get-started/prompt-formatting/).
+  Its model card, with the family's description and benchmark results:
+  [`google/gemma-4-E4B-it`](https://huggingface.co/google/gemma-4-E4B-it).
   Model files for the integrated graphics:
   [`ggml-org/gemma-4-E4B-it-GGUF`](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF).
 - **Silero VAD**, the voice activity detection in front of Gemma:
-  [snakers4/silero-vad](https://github.com/snakers4/silero-vad).
+  [snakers4/silero-vad](https://github.com/snakers4/silero-vad). Its
+  developers' comparison with other detectors:
+  [Quality Metrics](https://github.com/snakers4/silero-vad/wiki/Quality-Metrics).
 
 ### Robot and simulators
 
