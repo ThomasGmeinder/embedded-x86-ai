@@ -168,6 +168,10 @@ several hosted models in parallel. RoboAuto's Table 11 comes from a
 search over programs with 45 rollouts on 15 training scenes before the
 test (its Table 2). Under which setting it ran CaP-Agent0 was not read.
 
+Ten trials place a method only roughly. CaP-X's reference program, the
+same program each time, stacked 8 of 10 in the run of this table and 6
+of 10 and 9 of 10 in two later runs ([Finding 6](#finding-6)).
+
 GaP against other methods, the GaP paper's Table 1 (simulation, 100 task
 instances per cell; the numbers were read from the text version of the
 table, in the order of its heading):
@@ -382,6 +386,55 @@ picture:
 The scripts and all answers of these tests are kept on this computer in
 `runs/picture-judge-20261204/`. That folder is not in the repository.
 
+**The replacement, built and measured the same evening: a position
+check.** Seven lines are added to the end of a program. They move the
+arm to its home pose, out of the camera's view, ask CaP-X's
+`get_object_pose` (SAM 3 and the depth camera) where both cubes are, and
+print one line, for example:
+
+    STACK CHECK: the red cube center is 0.045 m above the green cube center; horizontal distance 0.015 m; verdict: STACKED
+
+To see what the check prints, two fixed programs were run with the
+lines added, with no model asked at all (CaP-X's option
+`--use-oracle-code`): CaP-X's own reference program for this task, and
+the same program changed in one place so that it sets the red cube down
+on the table next to the green cube. "Stacked" in the table is CaP-X's
+own "task completed", which it takes from the simulator.
+
+| Trials | What CaP-X reported | Red center above green center | Horizontal distance of the centers |
+|---|---|---|---|
+| 16 trials used to set the limits | 6 stacked | +0.040 to +0.052 m | 0.008 to 0.026 m |
+| | 10 not stacked | −0.009 to −0.002 m | 0.060 to 0.223 m |
+| 15 further trials, run after the limits were set | 9 stacked | +0.041 to +0.057 m | 0.002 to 0.015 m |
+| | 6 not stacked | −0.010 to −0.007 m | 0.081 to 0.341 m |
+
+- The limits: the verdict is STACKED when the red center is at least
+  0.02 m above the green center and the two centers are at most 0.04 m
+  apart horizontally. Each limit lies about in the middle of the gap
+  that the first 16 trials left.
+- In the 15 further trials the verdict was the same as CaP-X's "task
+  completed" every time.
+- The ten trials of the changed program (five in each group of the
+  table) all read −0.010 to −0.002 m, with the centers 0.060 to 0.216 m
+  apart. That the red cube lay beside the green one in them is taken
+  from the program and these distances; their videos were not looked at.
+- The reference program itself stacked 0 of 1, 6 of 10 and 9 of 10 in
+  these runs, and 8 of 10 in the earlier run of
+  [RESULTS.md](RESULTS.md). Why its trials fail was not determined.
+- A trial of a fixed program took about 17 seconds (the first of a run
+  27 to 28), ten trials 211 and 219 seconds.
+
+The check is not yet proven where it is needed. For a run with a
+program writer, the script `scripts/capx_stack_check_config.py` writes a
+settings file from CaP-X's own: the first prompt tells the writer to end
+every program with the check lines, and the prompt after each turn tells
+it to answer "finish" only on the verdict STACKED. The picture
+description still reaches the writer, because CaP-X builds that part of
+the question itself. No run with a writer has been made with these
+settings. The runs' logs are kept on this computer in
+`runs/capx-position-measure-20261204-*` and
+`runs/capx-position-measure-beside-20261204-*`, not in the repository.
+
 ## What follows for this workshop
 
 - **Cube stacking goes on with CaP-X** (the user's decision). What the
@@ -392,8 +445,9 @@ The scripts and all answers of these tests are kept on this computer in
   replacement: every program ends by moving the arm out of the camera's
   view and printing how far the red cube's center is above the green
   cube's center, as SAM 3 and the depth camera measure it, and the
-  writer may finish only on that figure. It is begun, not finished,
-  and not tested.
+  writer may finish only on that figure. It is built and has unit
+  tests. On fixed programs its verdict agreed with CaP-X's own result
+  in 15 of 15 trials. It has not run with a program writer yet.
 - **GaP stays in this workshop as a measured baseline.** If it is used
   further, its strengths point to packing and sorting jobs, to steering
   a VLA, and to producing training episodes, not to stacking.
@@ -434,6 +488,16 @@ The scripts and all answers of these tests are kept on this computer in
   - Why the first program of a trial misses the grasp.
   - The answers were read by one reader. A second judge with a written
     rubric did not grade them.
+  - For the position check: whether a program writer keeps the check
+    lines unchanged at the end of its programs and follows the rule to
+    finish only on the verdict STACKED.
+  - What the check prints while the gripper still holds the red cube
+    above the green cube. That case was not measured; by its numbers
+    the check could call it STACKED.
+  - What the check prints when SAM 3 does not find a cube after the
+    program. Not seen in the 31 trials.
+  - The cubes' real sizes. The limits come from the measured gaps, not
+    from the sizes.
 
 ## Unfinished
 
@@ -441,6 +505,10 @@ The scripts and all answers of these tests are kept on this computer in
   [RESULTS.md](RESULTS.md) yet, and that file's paragraph "Not run: these
   shipped settings need a model from a hosted service" is overtaken by
   it.
-- The position-based finish check is begun, not finished: the script
-  that writes its settings file has only the measuring mode, no tests,
-  and is not connected to the run scripts. No run with it has been made.
+- The position check of [Finding 6](#finding-6) has been measured on
+  fixed programs only. The run that matters, ten trials with Gemini 3.1
+  Flash-Lite writing the programs under the position-check settings, has
+  not been made. It needs Google's daily request limit, which was used
+  up on 4 December 2026.
+- The measurements of the position check are not in
+  [RESULTS.md](RESULTS.md).
