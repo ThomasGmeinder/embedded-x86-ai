@@ -1,0 +1,254 @@
+"""Tests of scripts/capx_stack_check_config.py, with a stand-in for CaP-X's
+settings file and task file that has the same shape. They prove:
+- the reference program is read from the task file's ORACLE_CODE;
+- the check lines are a program that moves the arm home first, measures both
+  cubes and prints one line with the height difference, the distance and the
+  verdict, and the verdict agrees with CaP-X's own "task completed" for the 16
+  trials measured on 4 December 2026;
+- the measuring settings run that program and ask no model anything;
+- the "beside" program differs from the reference program only in where the
+  red cube is set down, and a changed reference program is refused;
+- the position-check settings keep CaP-X's texts and add the check lines and
+  the finish rule, and CaP-X can still fill the text it sends after a turn;
+- the written file names its results folder in the form the container script
+  reads.
+
+Run: python3 -m unittest discover -s workshops/franka-capx-gap/tests -v
+"""
+
+import contextlib
+import io
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import capx_stack_check_config as check  # noqa: E402
+
+ORACLE = '''
+import numpy as np
+_, _, green_ext = get_object_pose("green cube", return_bbox_extent=True)
+_, _, red_ext = get_object_pose("red cube", return_bbox_extent=True)
+pick_pos, pick_quat = sample_grasp_pose("red cube")
+green_pos, _, _ = get_object_pose("green cube", return_bbox_extent=False)
+place_pos = green_pos.copy()
+place_pos[2] = green_pos[2] + green_ext[2]/2 + red_ext[2]/2
+goto_pose(place_pos, pick_quat, z_approach=0.1)
+open_gripper()
+'''
+TASK_FILE = f'PROMPT = """a prompt"""\n\nORACLE_CODE = """{ORACLE}"""\n\nclass Env:\n    pass\n'
+BASE = {
+    "env": {"_target_": "capx.envs.tasks.franka.franka_pick_place.FrankaPickPlaceCodeEnv",
+            "cfg": {"low_level": "franka_robosuite_cubes_low_level", "privileged": False, "apis": ["FrankaControlApi"],
+                    "prompt": "Goal: place the red cube on top of the green cube.\nThe functions (APIs) below are already imported.\n",
+                    "multi_turn_prompt": "Executed:\n```python\n{executed_code}\n```\nOutput: {console_stdout}\nErrors: {console_stderr}\n"
+                                         "- The word 'FINISH' if the task appears to be complete\n"}},
+    "api_servers": [{"_target_": "capx.serving.launch_sam3_server.main", "port": 8114}],
+    "record_video": True,
+    "use_img_differencing": True,
+    "output_dir": "./outputs/franka_robosuite_cube_stack_multiturn_vdm",
+}
+
+# What the check printed in the measuring runs of 4 December 2026 (height of
+# the red cube's center above the green cube's, horizontal distance, both in
+# meters) and whether CaP-X counted the trial as completed.
+MEASURED = [
+    # the reference program, 1 trial and 10 trials
+    (-0.009, 0.134, False),
+    (-0.009, 0.185, False), (0.052, 0.026, True), (-0.008, 0.223, False), (0.047, 0.012, True), (0.040, 0.015, True),
+    (-0.006, 0.127, False), (0.049, 0.009, True), (0.045, 0.013, True), (-0.008, 0.062, False), (0.042, 0.008, True),
+    # the red cube set down beside the green cube, 5 trials
+    (-0.002, 0.163, False), (-0.009, 0.060, False), (-0.009, 0.077, False), (-0.008, 0.072, False), (-0.006, 0.095, False),
+]
+
+
+def run_check_lines(red, green):
+    """Runs the check lines with the two cubes at the given places; returns
+    the calls they made and what they printed."""
+    calls = []
+    places = {"red cube": np.array(red, dtype=float), "green cube": np.array(green, dtype=float)}
+
+    def get_object_pose(name):
+        calls.append(name)
+        return places[name], np.array([1.0, 0.0, 0.0, 0.0]), np.array([0.04, 0.04, 0.04])
+
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        exec(compile(check.CHECK_LINES, "check lines", "exec"),
+             {"home_pose": lambda: calls.append("home"), "get_object_pose": get_object_pose})
+    return calls, output.getvalue()
+
+
+class OracleCodeTest(unittest.TestCase):
+    def test_the_reference_program_is_read_from_the_task_file(self):
+        self.assertEqual(check.oracle_code_of(TASK_FILE), ORACLE)
+
+    def test_a_task_file_without_a_reference_program_is_refused(self):
+        with self.assertRaises(ValueError):
+            check.oracle_code_of('PROMPT = """a prompt"""\n')
+
+
+class CheckLinesTest(unittest.TestCase):
+    def test_they_hold_nothing_that_capx_would_fill_in_or_resolve(self):
+        for text in (check.CHECK_LINES, check.FIRST_PROMPT_ADDITION, check.TURN_PROMPT_ADDITION):
+            for forbidden in ("{", "}", "${"):
+                self.assertNotIn(forbidden, text)
+
+    def test_they_move_the_arm_home_first_then_measure_and_print_one_line(self):
+        calls, printed = run_check_lines(red=[0.50, 0.11, 0.045], green=[0.53, 0.14, 0.0])
+        self.assertEqual(calls, ["home", "red cube", "green cube"])
+        self.assertEqual(printed,
+                         "STACK CHECK: the red cube center is 0.045 m above the green cube center; "
+                         "horizontal distance 0.042 m; verdict: NOT STACKED\n")
+        self.assertTrue(printed.startswith(check.CHECK_MARK))
+
+    def test_the_verdict_agrees_with_capx_for_every_measured_trial(self):
+        self.assertEqual(sum(completed for _, _, completed in MEASURED), 6)
+        for height, distance, completed in MEASURED:
+            _, printed = run_check_lines(red=[0.6 + distance, 0.1, -0.08 + height], green=[0.6, 0.1, -0.08])
+            verdict = printed.rstrip("\n").split("verdict: ")[1]
+            self.assertEqual(verdict, "STACKED" if completed else "NOT STACKED", (height, distance))
+
+    def test_the_verdict_needs_both_the_height_and_the_closeness(self):
+        def verdict(height, distance):
+            return run_check_lines(red=[distance, 0.0, height], green=[0.0, 0.0, 0.0])[1].rstrip("\n").split("verdict: ")[1]
+        self.assertEqual(verdict(0.045, 0.01), "STACKED")
+        self.assertEqual(verdict(check.HEIGHT_AT_LEAST_M, check.DISTANCE_AT_MOST_M), "STACKED")
+        self.assertEqual(verdict(0.045, 0.05), "NOT STACKED")   # high enough, but not above the green cube
+        self.assertEqual(verdict(0.01, 0.01), "NOT STACKED")    # close, but not high enough
+        self.assertEqual(verdict(-0.008, 0.06), "NOT STACKED")  # beside it on the table
+
+
+class FixedProgramConfigTest(unittest.TestCase):
+    def test_the_measuring_settings_run_the_reference_program_with_the_check_and_ask_no_model(self):
+        before = yaml.safe_dump(BASE)
+        config = check.fixed_program_config(BASE, ORACLE, "measure")
+        program = config["env"]["cfg"]["oracle_code"]
+        self.assertTrue(program.startswith(ORACLE.rstrip("\n")))
+        self.assertTrue(program.endswith(check.CHECK_LINES))
+        compile(program, "program", "exec")
+        self.assertNotIn("multi_turn_prompt", config["env"]["cfg"])
+        self.assertIs(config["use_img_differencing"], False)
+        self.assertIs(config["use_visual_feedback"], False)
+        self.assertEqual(config["output_dir"], "./outputs/franka_cube_stack_position_measure")
+        # What is not changed stays as CaP-X has it, and CaP-X's settings themselves are not touched.
+        self.assertEqual(config["api_servers"], BASE["api_servers"])
+        self.assertEqual(config["env"]["cfg"]["prompt"], BASE["env"]["cfg"]["prompt"])
+        self.assertEqual(yaml.safe_dump(BASE), before)
+
+    def test_the_beside_program_differs_only_in_where_the_red_cube_is_set_down(self):
+        beside = check.beside_code_of(ORACLE)
+        compile(beside, "program", "exec")
+        self.assertNotIn(check.ORACLE_HEIGHT_LINE, beside)
+        self.assertEqual(beside.replace(check.BESIDE_LINES, check.ORACLE_HEIGHT_LINE), ORACLE)
+        # Set down to the side of the green cube, at the height of a cube that stands on the table.
+        self.assertIn("place_pos[1] += green_ext[1]/2 + red_ext[1]/2", beside)
+        self.assertIn("place_pos[2] = green_pos[2] - green_ext[2]/2 + red_ext[2]/2", beside)
+
+    def test_a_reference_program_without_the_height_line_is_refused(self):
+        with self.assertRaises(ValueError):
+            check.beside_code_of(ORACLE.replace(check.ORACLE_HEIGHT_LINE, "place_pos[2] = 0.1"))
+
+
+class PositionCheckConfigTest(unittest.TestCase):
+    def test_capx_texts_are_kept_and_the_check_and_the_finish_rule_are_added(self):
+        before = yaml.safe_dump(BASE)
+        config = check.position_check_config(BASE)
+        cfg = config["env"]["cfg"]
+        self.assertTrue(cfg["prompt"].startswith(BASE["env"]["cfg"]["prompt"]))
+        self.assertTrue(cfg["prompt"].endswith(check.FIRST_PROMPT_ADDITION + check.CHECK_LINES))
+        self.assertTrue(cfg["multi_turn_prompt"].startswith(BASE["env"]["cfg"]["multi_turn_prompt"]))
+        self.assertTrue(cfg["multi_turn_prompt"].endswith(check.TURN_PROMPT_ADDITION))
+        # The writer and the picture model are asked as in CaP-X's settings.
+        self.assertIs(config["use_img_differencing"], True)
+        self.assertNotIn("oracle_code", cfg)
+        self.assertEqual(config["output_dir"], "./outputs/franka_cube_stack_position_check")
+        self.assertEqual(yaml.safe_dump(BASE), before)
+
+    def test_capx_can_still_fill_the_text_it_sends_after_a_turn(self):
+        text = check.position_check_config(BASE)["env"]["cfg"]["multi_turn_prompt"]
+        _, printed = run_check_lines(red=[0.0, 0.0, 0.045], green=[0.0, 0.0, 0.0])
+        # CaP-X's call (capx/envs/trial.py, _handle_multi_turn_step).
+        filled = text.format(executed_code=check.CHECK_LINES, console_stdout=printed, console_stderr="")
+        self.assertIn(check.CHECK_LINES, filled)
+        self.assertIn(printed, filled)
+        self.assertTrue(filled.endswith(check.TURN_PROMPT_ADDITION))
+
+    def test_the_finish_rule_names_the_line_and_the_verdicts_the_check_prints(self):
+        _, stacked = run_check_lines(red=[0.0, 0.0, 0.045], green=[0.0, 0.0, 0.0])
+        _, apart = run_check_lines(red=[0.2, 0.0, 0.0], green=[0.0, 0.0, 0.0])
+        self.assertIn(check.CHECK_MARK, check.TURN_PROMPT_ADDITION)
+        self.assertIn("verdict is STACKED", check.TURN_PROMPT_ADDITION)
+        self.assertIn("verdict is NOT STACKED", check.TURN_PROMPT_ADDITION)
+        # The two words CaP-X reads the writer's decision from (capx/utils/launch_utils.py,
+        # _parse_multi_turn_decision: an answer without REGENERATE counts as finish).
+        self.assertIn("respond with FINISH", check.TURN_PROMPT_ADDITION)
+        self.assertIn("respond with REGENERATE", check.TURN_PROMPT_ADDITION)
+        self.assertTrue(stacked.rstrip("\n").endswith("verdict: STACKED"))
+        self.assertTrue(apart.rstrip("\n").endswith("verdict: NOT STACKED"))
+
+    def test_settings_without_the_texts_or_without_the_console_output_are_refused(self):
+        for broken in ({"prompt": None}, {"multi_turn_prompt": ""}, {"multi_turn_prompt": "Executed: {executed_code}"}):
+            base = yaml.safe_load(yaml.safe_dump(BASE))
+            base["env"]["cfg"].update(broken)
+            with self.assertRaises(ValueError):
+                check.position_check_config(base)
+
+
+class CommandTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.base = os.path.join(self.folder, "base.yaml")
+        self.task = os.path.join(self.folder, "task.py")
+        self.out = os.path.join(self.folder, "out.yaml")
+        with open(self.base, "w") as file:
+            yaml.safe_dump(BASE, file, sort_keys=False)
+        Path(self.task).write_text(TASK_FILE)
+
+    def _run(self, *words):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = check.main(["capx_stack_check_config.py", *words])
+        return status, output.getvalue()
+
+    def test_the_written_file_loads_and_names_its_results_folder_as_the_container_script_reads_it(self):
+        for mode in ("measure", "measure-beside", "position-check"):
+            status, _ = self._run(mode, self.base, self.task, self.out)
+            self.assertEqual(status, 0)
+            text = Path(self.out).read_text()
+            written = yaml.safe_load(text)
+            # The container script reads the name with: sed -n 's|^output_dir: \./outputs/||p'
+            names = re.findall(r"^output_dir: \./outputs/(.*)$", text, re.MULTILINE)
+            self.assertEqual(names, [check.RESULTS_NAME[mode]])
+            self.assertNotIn("${", text)
+            if mode == "position-check":
+                # The container script's check that the picture comparison is on.
+                self.assertRegex(text, re.compile(r"^use_img_differencing: *true", re.MULTILINE))
+                self.assertEqual(written, check.position_check_config(BASE))
+            else:
+                self.assertTrue(written["env"]["cfg"]["oracle_code"].endswith(check.CHECK_LINES))
+                self.assertNotRegex(text, re.compile(r"^use_img_differencing: *true|multi_turn_prompt:", re.MULTILINE))
+
+    def test_results_name_prints_the_name_the_settings_of_that_kind_use(self):
+        self.assertEqual(self._run("results-name", "measure"), (0, "franka_cube_stack_position_measure\n"))
+        self.assertEqual(self._run("results-name", "measure-beside"), (0, "franka_cube_stack_position_measure_beside\n"))
+        self.assertEqual(self._run("results-name", "position-check"), (0, "franka_cube_stack_position_check\n"))
+
+    def test_a_wrong_command_writes_nothing(self):
+        self.assertEqual(self._run("measure", self.base)[0], 2)
+        self.assertEqual(self._run("no-such-kind", self.base, self.task, self.out)[0], 2)
+        self.assertEqual(self._run("results-name", "no-such-kind")[0], 2)
+        self.assertFalse(os.path.exists(self.out))
+
+
+if __name__ == "__main__":
+    unittest.main()

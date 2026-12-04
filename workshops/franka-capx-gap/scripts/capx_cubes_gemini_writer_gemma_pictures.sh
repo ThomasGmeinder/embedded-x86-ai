@@ -30,8 +30,8 @@
 # failed.
 #
 # While the container runs, capx_run_watch.py (on the computer, not in the
-# container) prints a progress line when a trial starts, when the writer
-# answers, when a turn is saved and when a trial ends ("ended k of n", with the
+# container) prints a progress line when a trial starts, when its first
+# program is there, when a turn is saved and when a trial ends ("ended k of n", with the
 # projected end). Every file CaP-X writes counts as progress. The watcher stops
 # the run when a wait passes its limit with nothing written: 120 s until the
 # first file, 60 s from one written file to the next. After CaP-X writes its
@@ -45,7 +45,23 @@
 # 2026-12-04, /tmp/capx-logtest-200435.log).
 #
 # Usage:
-#   scripts/capx_cubes_gemini_writer_gemma_pictures.sh <trials, 1 to 10> [time limit in seconds]
+#   scripts/capx_cubes_gemini_writer_gemma_pictures.sh <trials, 1 to 10> [time limit in seconds] [kind of run]
+#
+# The kind of run (the third argument, default capx):
+#   capx             CaP-X's settings file unchanged; Gemini writes, Gemma
+#                    describes the pictures. Results in outputs/gemini-3.1-flash-lite/.
+#   position-check   The same, with settings written by
+#                    capx_stack_check_config.py: every program ends with a
+#                    measurement of both cubes, and the writer may finish only
+#                    on that measurement.
+#   measure, measure-beside
+#                    No model at all: CaP-X runs a fixed program that ends with
+#                    the same measurement (its own reference program, or that
+#                    program changed to set the red cube down beside the green
+#                    one). Neither Gemma nor the relay is started and the key
+#                    file is not read, so a request to a model could only
+#                    fail. Results in outputs/oracle/, CaP-X's folder for runs
+#                    of a fixed program.
 #
 # The logs of this side (Gemma, relay, watcher, container output) and a run
 # record go to runs/<run name>/ in this workshop folder. The container writes
@@ -58,11 +74,7 @@ ryzers_folder="$(cd "$here/../third_party/Ryzers" && pwd)" || exit 3
 # The Ryzers outputs folder belongs to root (the container made it), so the
 # logs of this computer's side go to a folder of the user's own.
 runs_base="$here/../runs"
-# The results folder the container script writes for config
-# franka_robosuite_cube_stack_multiturn_vdm.yaml; the container script checks it
-# against the config's output_dir and refuses to run if they differ.
-results_name=franka_robosuite_cube_stack_multiturn_vdm
-results_parent="$ryzers_folder/packages/robotics/capx/outputs/gemini-3.1-flash-lite"
+generator="$here/capx_stack_check_config.py"
 gemma_gguf=/home/tgmeinde/.cache/huggingface/hub/models--ggml-org--gemma-4-E4B-it-GGUF/snapshots/8903cb408c7df39cde2ed15fac397e6d7be92951/gemma-4-E4B-it-Q4_0.gguf
 gemma_mmproj=/home/tgmeinde/.cache/huggingface/hub/models--ggml-org--gemma-4-E4B-it-GGUF/snapshots/8903cb408c7df39cde2ed15fac397e6d7be92951/mmproj-gemma-4-E4B-it-Q8_0.gguf
 llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
@@ -70,9 +82,10 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 picture_tokens=560
 relay="$here/picture_request_relay.py"
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|measure|measure-beside, default capx]"
 trials="${1:-}"
 limit="${2:-1080}"
+kind="${3:-capx}"
 case "$trials" in
     ''|*[!0-9]*) echo "$usage"; exit 2 ;;
 esac
@@ -80,33 +93,62 @@ if [ "$trials" -lt 1 ] || [ "$trials" -gt 10 ]; then echo "$usage"; exit 2; fi
 case "$limit" in
     ''|*[!0-9]*) echo "$usage"; exit 2 ;;
 esac
+# Who answers in this kind of run, where CaP-X puts the results (it names the
+# folder after the program writer, "oracle" for a fixed program), and the name
+# of the results folder. The container script checks that name against the
+# settings' output_dir and refuses to run if they differ.
+case "$kind" in
+    capx)
+        asks_models=yes; run_label=capx-gemini-writer-gemma-pictures
+        # The name in CaP-X's franka_robosuite_cube_stack_multiturn_vdm.yaml.
+        results_name=franka_robosuite_cube_stack_multiturn_vdm ;;
+    position-check)
+        asks_models=yes; run_label=capx-position-check
+        results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
+    measure|measure-beside)
+        asks_models=no; run_label="capx-position-$kind"
+        results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
+    *) echo "$usage"; exit 2 ;;
+esac
+if [ "$asks_models" = yes ]; then
+    results_parent="$ryzers_folder/packages/robotics/capx/outputs/gemini-3.1-flash-lite"
+else
+    results_parent="$ryzers_folder/packages/robotics/capx/outputs/oracle"
+fi
 
 echo "================ readiness check ================"
-if [ ! -f "$key_file" ]; then
-    echo "SETUP FAILURE: there is no key file $key_file"
-    exit 3
-fi
-if [ "$(stat -c %a "$key_file")" != 600 ]; then
-    echo "REFUSED: $key_file can be read by others than its owner (mode $(stat -c %a "$key_file"), wanted 600)"
-    exit 2
-fi
-# Only whether the line is there is checked; the value is not shown.
-if ! grep -q '^GEMINI_API_KEY=.' "$key_file"; then
-    echo "SETUP FAILURE: $key_file has no line GEMINI_API_KEY=..."
-    exit 3
-fi
-for file in "$gemma_gguf" "$gemma_mmproj" "$llama_server" "$relay"; do
-    if [ ! -f "$file" ]; then echo "SETUP FAILURE: $file is missing"; exit 3; fi
-done
-if ! command -v ss >/dev/null; then echo "SETUP FAILURE: ss is missing"; exit 3; fi
-if [ ! -d "$results_parent" ]; then echo "SETUP FAILURE: $results_parent is missing; the watcher needs it"; exit 3; fi
-for port in 8131 11436; do
-    if ss -ltn | grep -q "127.0.0.1:$port "; then
-        echo "SETUP FAILURE: port $port is already in use; stop what uses it first"
+if [ "$asks_models" = yes ]; then
+    if [ ! -f "$key_file" ]; then
+        echo "SETUP FAILURE: there is no key file $key_file"
         exit 3
     fi
-done
-run="capx-gemini-writer-gemma-pictures-$(date +%Y%m%d-%H%M%S)"
+    if [ "$(stat -c %a "$key_file")" != 600 ]; then
+        echo "REFUSED: $key_file can be read by others than its owner (mode $(stat -c %a "$key_file"), wanted 600)"
+        exit 2
+    fi
+    # Only whether the line is there is checked; the value is not shown.
+    if ! grep -q '^GEMINI_API_KEY=.' "$key_file"; then
+        echo "SETUP FAILURE: $key_file has no line GEMINI_API_KEY=..."
+        exit 3
+    fi
+    for file in "$gemma_gguf" "$gemma_mmproj" "$llama_server" "$relay"; do
+        if [ ! -f "$file" ]; then echo "SETUP FAILURE: $file is missing"; exit 3; fi
+    done
+    if ! command -v ss >/dev/null; then echo "SETUP FAILURE: ss is missing"; exit 3; fi
+    for port in 8131 11436; do
+        if ss -ltn | grep -q "127.0.0.1:$port "; then
+            echo "SETUP FAILURE: port $port is already in use; stop what uses it first"
+            exit 3
+        fi
+    done
+fi
+if [ ! -f "$generator" ]; then echo "SETUP FAILURE: $generator is missing"; exit 3; fi
+if [ ! -d "$results_parent" ]; then echo "SETUP FAILURE: $results_parent is missing; the watcher needs it"; exit 3; fi
+if [ -n "$(docker ps -q --filter ancestor=ryzerdocker)" ]; then
+    echo "SETUP FAILURE: a container of the image ryzerdocker is already running; the watcher could not tell the two apart"
+    exit 3
+fi
+run="$run_label-$(date +%Y%m%d-%H%M%S)"
 logs="$runs_base/$run"
 mkdir -p "$logs" || exit 3
 record="$logs/record.txt"
@@ -114,7 +156,6 @@ gemma_log="$logs/gemma.log"
 relay_log="$logs/relay.log"
 container_log="$logs/container.log"
 fifo="$(mktemp -u "/tmp/relay-ready-$run.XXXX")"
-mkfifo "$fifo" || exit 3
 
 gemma_pid=""
 relay_pid=""
@@ -128,9 +169,12 @@ cleanup() {
 trap cleanup EXIT
 
 echo "run:          $run"
+echo "kind of run:  $kind"
 echo "trials:       $trials, time limit $limit s"
 echo "logs:         runs/$run/ (this side), packages/robotics/capx/outputs/run-logs/ (the container)"
 
+if [ "$asks_models" = yes ]; then
+mkfifo "$fifo" || exit 3
 echo "================ [1/3] picture model: Gemma 4 E4B on llama.cpp ================"
 date +started-%H:%M:%S
 "$llama_server" -m "$gemma_gguf" --mmproj "$gemma_mmproj" \
@@ -167,6 +211,7 @@ echo "relay is listening on 127.0.0.1:11436 (its log: $relay_log)"
 
 cat > "$record" <<EOF
 run:              $run
+kind of run:      $kind
 trials:           $trials
 time limit:      $limit s
 program writer:   gemini-3.1-flash-lite, Google Gemini API via the relay (the relay adds the key)
@@ -174,21 +219,32 @@ picture answers: Gemma 4 E4B (gemma-4-E4B-it-Q4_0.gguf with mmproj-gemma-4-E4B-i
 CaP-X's name for the picture model: google/gemini-3.1-pro-preview (CaP-X's allow-list; the server is the local Gemma, see capx_cubes_gemini_writer_in_ryzers.sh)
 started: $(date +%Y-%m-%d_%H:%M:%S)
 EOF
+else
+echo "================ [1/3] and [2/3] no picture model and no relay: this kind of run asks no model ================"
+cat > "$record" <<EOF
+run:              $run
+kind of run:      $kind
+trials:           $trials
+time limit:      $limit s
+program:          fixed, from capx_stack_check_config.py $kind (no program writer, no picture model, no request to Google)
+started: $(date +%Y-%m-%d_%H:%M:%S)
+EOF
+fi
 
 echo "================ [3/3] container: CaP-X cube stacking ================"
-cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$ryzers_folder/llamacpp_cache/" || exit 3
+cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$ryzers_folder/llamacpp_cache/" || exit 3
 date +started-%H:%M:%S
 cd "$ryzers_folder" || exit 3
 snapshot="$logs/stall-snapshot.txt"
 watch_log="$logs/watch.log"
-echo "watcher: progress lines per trial start, writer answer, saved turn and trial end; logs runs/$run/watch.log"
+echo "watcher: progress lines per trial start, first program, saved turn and trial end; logs runs/$run/watch.log"
 python3 -u "$here/capx_run_watch.py" "$results_parent" "$results_name" "$snapshot" \
     --trials "$trials" --first 120 --between 60 --stop 30 --image ryzerdocker \
     > >(tee -a "$watch_log") 2>&1 &
 watch_pid=$!
 start_s=$(date +%s)
 timeout --foreground --kill-after=30 "$limit" ../../.venv-ryzers/bin/ryzers run --name ryzerdocker \
-    "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh $trials $run $results_name" 2>&1 | tee "$container_log"
+    "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh $trials $run $results_name $kind" 2>&1 | tee "$container_log"
 code="${PIPESTATUS[0]}"
 elapsed=$(( $(date +%s) - start_s ))
 date +ended-%H:%M:%S
