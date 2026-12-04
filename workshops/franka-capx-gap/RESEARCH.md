@@ -1,0 +1,446 @@
+# Research: what CaP-X and GaP can add to controlling a Franka arm
+
+Written on 4 December 2026. The measured figures of this workshop are in
+[RESULTS.md](RESULTS.md); this file sets them beside what the two methods'
+own papers and documents say, and beside what other papers report.
+
+- **CaP-X** (Code-as-Policy): a language model writes a Python program that
+  moves the arm.
+- **GaP** (Graph-as-Policy): language models write a graph of skills. The
+  graph is checked, stored, and then run.
+- **VLA** (vision-language-action model): a trained network that turns
+  camera pictures and a sentence directly into arm motion. Examples named
+  below: π0.5, MolmoAct2, SmolVLA.
+
+## Main conclusion
+
+> **For stacking cubes, GaP as it ships adds nothing today. What GaP adds
+> is for a different kind of job: the same pick-and-place task repeated
+> many times with objects in changing places, run from a stored graph that
+> no longer needs the model that wrote it.**
+
+Three facts carry this:
+
+1. **GaP ships no stacking.** Its first version is limited to
+   pick-and-place into a container ([Finding 1](#finding-1)).
+2. **What GaP ships works here; writing a new graph did not.** Its two
+   shipped graphs succeeded in 15 of 15 runs with a local picture model.
+   The local model wrote no valid graph for a bowl stacking task
+   ([Finding 2](#finding-2)).
+3. **For cube stacking, the published code-writing methods already report
+   98 %** on the same simulator task, with large hosted models
+   ([Finding 4](#finding-4)). The low counts of this workshop (2 of 10)
+   come from the small local model that writes the program and from the
+   models that find the cubes, not from the method. With a hosted writer
+   over several turns the count was 3 of 10; there the decision when to
+   stop failed ([Finding 6](#finding-6)).
+
+On 4 December 2026 the user reported that a parallel agent session had
+concluded that GaP adds no value for stacking, and decided that cube
+stacking on the Franka arm goes on with CaP-X. That session's reasoning
+for the conclusion is not in its record; the three facts above are what
+this file can show for it.
+
+## How this file was made
+
+- Run on this computer: everything in [RESULTS.md](RESULTS.md).
+- Read in full on 4 December 2026, in a copy of GaP at commit `a7bdaf3`
+  (the commit the Ryzers package pins): `docs/source/getting-started/overview.md`,
+  `docs/source/developers/roadmap.md`, `docs/source/examples/index.md`,
+  `real-franka-pick-place.md`, `steered-policy.md`, `collect-and-train.md`,
+  `docs/source/real-robots/connectors.md` and `safety.md`,
+  `docs/robosuite-connector.md`; the Ryzers package's `README.md` and the
+  list in its `patch_skills.py:22-39`. File and line numbers below refer to
+  these.
+- Opened on 4 December 2026, the text version of each paper: GaP
+  ([arXiv 2607.05369](https://arxiv.org/abs/2607.05369)), CaP-X
+  ([arXiv 2603.22435](https://arxiv.org/abs/2603.22435)), RoboAuto
+  ([arXiv 2610.36533](https://arxiv.org/abs/2610.36533)), a meta-analysis
+  of manipulation benchmarks
+  ([arXiv 2611.37509](https://arxiv.org/abs/2611.37509)) and a study of
+  harness design ([arXiv 2611.34778](https://arxiv.org/abs/2611.34778)).
+  Only the passages and tables quoted below were read, not the whole
+  papers. Charts were not read.
+- Read on 4 December 2026 for [Finding 6](#finding-6): Google's pages for
+  Gemma 4 on [best practices](https://gemma.ai/get-started/best-practices/),
+  [prompt formatting](https://gemma.ai/get-started/prompt-formatting/) and
+  [image understanding](https://gemma.ai/get-started/capabilities/image/);
+  CaP-X's code at commit `53e9966` and llama.cpp's at commit `ff067f7`
+  (the commits in use here).
+- Three answers of the parallel session were read. Each of its figures
+  used here was looked up in its source; what could not be found is in
+  [Not verified, not found](#not-verified-not-found).
+
+<a id="finding-1"></a>
+## Finding 1: GaP's first version is pick-and-place into a container; stacking is not in it
+
+- GaP's roadmap draws the line of version 1 at "language → verified
+  pick-and-place graphs on LIBERO and real Franka/UR hardware"
+  (`roadmap.md:3-5`). LIBERO is a set of simulated tabletop tasks.
+- Cut from version 1 and "planned to return": repairing a graph from
+  failed runs, learned grasp planners, two-arm work, rehearsal in the
+  Isaac simulator, and everything that is not pick-and-place: turning a
+  stove knob, inserting a plug, tasks of many stages (`roadmap.md:30-50`).
+- No skill description mentions stacking: the word "stack" is in none of
+  the 33 `SKILL.md` files of the skills collection at commit `752dfbd`.
+- GaP has a connector to robosuite, the simulator of CaP-X's cube
+  stacking task, and its page names "Stack" among the tasks it serves.
+  But "the host benchmark remains responsible for constructing its task"
+  (`docs/robosuite-connector.md:23-25`, `:55-57`), GaP ships no example
+  that does so, and the command `gap run --sim` reaches only the LIBERO
+  suites (`docs/source/running/environments.md:62-64`). Running GaP on
+  CaP-X's cube task would need code of our own. That is no longer "as
+  shipped".
+- The nearest shipped task is LIBERO's bowl stacking, for which a graph
+  has to be written first ([Finding 2](#finding-2)).
+
+<a id="finding-2"></a>
+## Finding 2: measured here, GaP's shipped graphs are reliable with a small local model; writing a graph is not
+
+From [RESULTS.md](RESULTS.md), all on this computer:
+
+| What | Result |
+|---|---|
+| Soup can into the basket, shipped graph, Gemma 4 E4B local | 10 of 10 |
+| Grocery packing (seven pick rounds), shipped graph, Gemma 4 E4B local | 5 of 5 |
+| The same two graphs with Gemini 3.1 Flash-Lite, Google free tier | 9 of 10 twice, and 2 of 2 |
+| `gap generate` for "stack the middle black bowl on the back black bowl", writer Gemma 4 E4B local | no valid graph after GaP's three attempts, 1,105 s |
+
+What the figures do and do not show:
+
+- The ten soup-can runs are one scene. `gap run` starts every run from
+  the same starting state, and GaP replays the picture model's answers
+  from the first run. The grasp and the placing repeated ten times; the
+  picture model was judged once.
+- In that one judgement Gemma was wrong and Gemini right. To GaP's
+  yes-or-no check of the close-up Gemma answered "NO" twice, Gemini
+  "YES". The simulator's own record names the held object
+  `alphabet_soup` (line 91 of `run_02.log`, `run_06.log` and `run_08.log`
+  in `outputs/quickstart-20261204-132148/`), so "YES" was the right
+  answer. GaP went on with its cautious default and the run succeeded
+  either way.
+- Both failed Gemini runs ended because Google did not answer.
+- A grocery run took 1,023 to 1,243 seconds for seven pick rounds, that
+  is about two and a half to three minutes per round.
+- The GaP paper wrote its graphs with a hosted model: "For GaP and CaP-X,
+  we use Gemini-3.1-Flash-Lite for LLM agents and VLM" (section 5.2). The
+  Ryzers README's example uses `google/gemini-3.1-pro-preview`
+  (`README.md:109-112`). Neither was tried here as the writer.
+
+<a id="finding-3"></a>
+## Finding 3: what the language model does in each method
+
+- **Neither method replaces the motion.** In both, ordinary code finds
+  the object (SAM 3, Grounding DINO), chooses a grasp and solves the
+  inverse kinematics (joint angles computed from a target position).
+- **CaP-X replaces the engineer who writes the robot program.** The model
+  writes the program for every trial, so every trial depends on the
+  writer. Measured here: with the simulator's own cube positions the
+  local GPT-OSS-20B stacked 9 of 10; with SAM 3 finding the cubes 2 of 10,
+  where CaP-X's human-written program reached 8 of 10.
+- **GaP replaces hand-built task graphs.** The language model writes the
+  graph once. While a graph runs, GaP asks only a picture model, to pick
+  the target among detected boxes and to confirm a close-up. No file
+  under `gap/runtime`, `gap/connector` or `gap/envs` imports the graph
+  writer `gap.agent` (searched at commit `a7bdaf3`).
+- **GaP's own argument against CaP-X** (`overview.md:67-80`): free-form
+  Python from one agent is unstructured for repeated execution, "the
+  context window grows, constraints are hard to obey", while a typed
+  graph routes data explicitly and can be validated before it runs.
+
+<a id="finding-4"></a>
+## Finding 4: published figures; neither method leads overall
+
+Cube stacking in robosuite, the task of this workshop:
+
+| Source | Who writes the program | Cube stack |
+|---|---|---|
+| CaP-X paper, Table 4, simulation, 100 trials | Human expert | 73 % |
+| CaP-X paper, Table 4 | Qwen 2.5 Coder 7B | 4 % |
+| CaP-X paper, Table 4 | The same model after the paper's training (CaP-RL) | 44 % |
+| CaP-X paper, Table 4, real Franka, 25 trials | Human expert / Qwen / Qwen after training | 84 % / 12 % / 76 % |
+| RoboAuto paper, Table 11, 100 test scenes | RoboAuto / ASPIRE / CaP-Agent0 / RHO | 98 / 99 / 98 / 98 % |
+| This workshop, 10 trials, SAM 3 finds the cubes | CaP-X's reference program / GPT-OSS-20B local | 8 of 10 / 2 of 10 |
+| This workshop, 10 trials, SAM 3 finds the cubes, several turns ([Finding 6](#finding-6)) | Gemini 3.1 Flash-Lite, with Gemma 4 E4B local describing the pictures | 3 of 10 |
+
+CaP-Agent0 is CaP-X's own agent with several turns, a skill library and
+several hosted models in parallel. RoboAuto's Table 11 comes from a
+search over programs with 45 rollouts on 15 training scenes before the
+test (its Table 2). Under which setting it ran CaP-Agent0 was not read.
+
+GaP against other methods, the GaP paper's Table 1 (simulation, 100 task
+instances per cell; the numbers were read from the text version of the
+table, in the order of its heading):
+
+| Method | LIBERO object | LIBERO-Pro object swap | Grocery order, objects moved within 20 × 20 cm | basket swap | permutation | all mixed | Packing, fixed | Packing, varied |
+|---|---|---|---|---|---|---|---|---|
+| CaP-X | – | 0.22 | 0.07 | 0.05 | 0.11 | 0.10 | 0.01 | 0.01 |
+| π0.5 | 0.96 | 0.24 | 0.78 | 0.15 | 0.20 | 0.20 | 0.17 | 0.18 |
+| MolmoAct2 | 0.97 | 0.43 | 0.90 | 0.26 | 0.10 | 0.20 | 0.18 | 0.18 |
+| TipTop | 0.22 | 0.22 | 0.29 | 0.24 | 0.31 | 0.24 | 0.34 | 0.46 |
+| π0.5 with GaP | 0.85 | 0.60 | 0.79 | 0.32 | 0.50 | 0.39 | 0.67 | 0.66 |
+| MolmoAct2 with GaP | 0.70 | 0.62 | 0.84 | 0.58 | 0.39 | 0.66 | 0.59 | 0.59 |
+| GaP | 0.95 | 0.95 | 0.95 | 0.97 | 0.93 | 0.97 | 0.99 | 0.98 |
+
+TipTop is a system for task-and-motion planning. On a real Franka arm
+(the paper's Table 2): grocery orders 25 of 25 for GaP against 8 of 25
+for TipTop, packing 28 of 30 against 10 of 30, making popcorn 18 of 20
+against 0 of 20.
+
+How far these figures carry:
+
+- They are the authors' own, on benchmarks the authors made. The paper
+  says of its CaP-X row: "this is not a fair comparison as GaP is
+  designed for Variational Automation where environment geometry is
+  known" (section 5.2).
+- The paper's limits, in its own words: "execution reliability is not yet
+  at industry levels", execution times are "well below industry standards
+  of 500 units per hour (7 seconds per instance)", and the benchmarks
+  "focus on quasi-static pick-and-place operations" (section 6).
+- CaP-X against a VLA under changed conditions (CaP-X paper, Table 2,
+  LIBERO-PRO): with moved objects CaP-Agent0 reaches 0.22, 0.26 and 0.12
+  on the object, goal and spatial suites, π0.5 0.17, 0.38 and 0.20. With
+  a reworded task CaP-Agent0 reaches 0.18, 0.17 and 0.14, π0.5 0.01, 0.00
+  and 0.01. So the code agent is clearly ahead only on rewording.
+- Human-written programs average 88.5 % in CaP-X's single-turn test
+  (CaP-X paper, Takeaway 1); the paper states that no model matches them
+  there.
+- Speed (CaP-X paper, Table 9 and the text below it): one round of code
+  writing took 6.8 to 23.8 seconds with Gemini-3-Pro; a VLA takes about
+  73 to 167 milliseconds per step. The paper itself calls the direct
+  comparison misleading, because one program holds a whole sequence.
+- Across benchmarks (the meta-analysis, 44 policies on one scale): first
+  place goes to a VLA, WALL-OSS-1.0-lite; six of the eight best are
+  world-action models; an agent built on a language model with no robot
+  training, GPT-6-Astra, ranks sixth.
+- Combining the two (the harness study, its summary table): on
+  LIBERO-PRO, π0.5 alone reached 58.6; with a language model writing the
+  code around it 82.2, 89.3 and 95.4, depending on the language model.
+  On standard LIBERO, where π0.5 alone already reaches 97.2, nothing was
+  gained (96.6, 97.5, 96.1). The largest gain the study states is 42.8
+  points (its abstract; in its table of gains that figure stands for
+  the benchmark VLABench with the strongest of three language models).
+
+<a id="finding-5"></a>
+## Finding 5: what GaP can add on a Franka arm
+
+GaP's paper names its target "Variational Automation": between fixed
+automation, which repeats identical motions, and a general-purpose robot.
+The cell, the robot and the cameras are known; the objects differ in
+shape and lie in different places (`overview.md:18-27`, `:52-66`). Its
+examples: "sort packages, make coffee, build sandwiches"
+(`overview.md:31-34`).
+
+| Use | What GaP gives | Evidence | Can it run on this computer |
+|---|---|---|---|
+| **Clear the table / pack everything** | A graph with a loop: find the next item, grasp, place, ask a picture model "is everything packed?", repeat | Measured here: 5 of 5 runs, seven pick rounds each. Paper, real Franka: 28 of 30 | **Yes, it did**, with every model local |
+| **Pick the described item among look-alikes in changing places** | Detection, then a picture model chooses and confirms the target; the motion is plain inverse kinematics | Measured here: 10 of 10 on one scene. Paper Table 1: 0.93 to 0.97 where π0.5 has 0.15 to 0.78 | Yes for the one shipped scene. The paper's varied scenes need `gap benchmark`, which writes a graph per task; not run |
+| **A stored program that needs no language model** | The graph is a folder (`workflow.json`, scripts, checks) that can be read, compared and versioned. Runs 2 to 10 of the soup can took 34 to 36 s with no model request at all | Measured here | Yes |
+| **A graph that places the arm above the right object and then hands over to a VLA** | "Steered policy": the graph does the finding and the approach, the VLA does the grasp | Paper Table 1: π0.5 rises from 0.24 to 0.60 and from 0.17 to 0.67. Same direction as the harness study above | Not as documented: the example asks for a CUDA graphics processor and a π0.5 server (`steered-policy.md:3-8`). This computer has no NVIDIA card. Whether it runs in the Ryzers image is not verified |
+| **A graph as the teacher of a VLA** | A reliable graph runs many varied episodes; the simulator marks each as success or failure; the successful ones become a training set that maps "1:1 onto a LeRobot dataset" (`collect-and-train.md:9-14`, `:58-63`, `:78-83`) | Documented, with a shipped script. No figure published | Not verified. The page asks for CUDA (`:3-7`), but the graph it uses by default is the soup-can graph that ran here 10 of 10 |
+| **The same graph on a real Franka arm** | A shipped example: every Jello box into a bucket, in a loop (`real-franka-pick-place.md:3-8`) | Paper Table 2 | Needs a real Franka Panda with a Robotiq gripper and a ZED camera (`:10-16`). None is known to be here |
+
+In the paper but not in the shipped version 1, so not available to run:
+
+- **Self-learning.** GaP rehearses a graph in simulation and rewrites it
+  from the failures. Paper: making popcorn rose to 94 % in simulation,
+  and cycle time fell by up to 57 % with no loss of success rate
+  (sections 5.5 and 5.6). Cut from version 1 (`roadmap.md:30-32`,
+  `:43-46`).
+- **Two Franka arms lifting and flipping a crate together.** Paper: 143
+  of 150 against 148 of 150 for a hand-engineered graph (section 5.8).
+  Two-arm work is cut (`roadmap.md:41-42`).
+- **Making popcorn**: turn a stove knob, move a pan, turn the knob back.
+  Tasks that are not pick-and-place are cut (`roadmap.md:47-50`). The
+  Ryzers README shows one generated step of it, a pan placed on a stove.
+- **Inserting USB-C plugs**, on a UR5 arm with force sensing: 121 of 130
+  (section 5.7).
+
+What GaP does not give on a real arm, by its own documents:
+
+- Its checks after each step compare with the simulator's state. On a
+  real robot there is none, so "your graph's postconditions are simply
+  not checked on hardware" (`connectors.md:90-95`). The real Franka
+  example has "no automatic success check"
+  (`real-franka-pick-place.md:142-146`).
+- "No force/torque limiting, no speed scaling, no collision detection on
+  real hardware"; moves by direct inverse kinematics have "no collision
+  awareness" (`safety.md:102-107`).
+- In the Ryzers image the planner that avoids collisions (cuRobo, which
+  needs an NVIDIA card) is replaced: "It has no collision-aware planner"
+  (Ryzers `README.md:84-85`), and ten skill folders are set aside
+  (`patch_skills.py:22-39`).
+
+<a id="finding-6"></a>
+## Finding 6: a picture model's verdict cannot decide when the stacking is finished
+
+Measured on 4 December 2026 with CaP-X's settings file
+`franka_robosuite_cube_stack_multiturn_vdm.yaml`, used unchanged. In
+these settings the program writer never gets a picture. After each
+program CaP-X sends the picture from before and the picture from after
+to a picture model, and hands that model's description to the writer as
+text. The writer then answers "finish" or writes another program
+(`capx/envs/trial.py:553-599`).
+
+**The run.** Gemini 3.1 Flash-Lite (Google's free tier) wrote the
+programs, Gemma 4 E4B on this computer described the pictures, SAM 3
+found the cubes. Result: 3 of 10 stacked (CaP-X's `summaries.txt`:
+average reward 0.316, 567.44 seconds).
+
+**Why seven trials failed**, from the videos, the programs and the
+pictures CaP-X saved:
+
+- In five trials (4, 5, 8, 9 and 10) the writer answered "finish" while
+  the red cube lay on the table beside the green cube, touching it or
+  close to it. These are called the "beside" trials below.
+- In trial 1 the writer finished with the cubes far apart. Trial 3 ran
+  until the simulator's step limit.
+- Before that, the first program of most trials did not stack: it missed
+  or pushed the red cube, or let it go beside the green one. Why the
+  grasps miss was not determined.
+
+**The picture model was then tested alone**, on the saved pictures: the
+last pair of pictures of each of the ten trials, each asked three times,
+which makes 15 answers for the five beside trials, 6 for the two trials
+with the cubes apart (1 and 3) and 9 for the three stacked trials (2, 6
+and 7). CaP-X's question was taken from its own source file. Every
+figure below comes from reading the answers; the reader was the agent
+that wrote this finding, not a second judge.
+
+| Model and request | Says "on top" for a cube lying beside (of 15) | Says "on top" for cubes apart (of 6) | Recognises a real stack (of 9) | Right answers (of 30) |
+|---|---|---|---|---|
+| Gemma 4 E4B, CaP-X's request, 121 tokens per picture (as in the run) | 13 | 0 | 8 | 16 |
+| The same with 576 tokens per picture | 13 | 0 | 7 | 15 |
+| 576 tokens, both pictures placed before the text | 6 | 3 | 6 | 18 |
+| 576 tokens, pictures before the text, thinking on | 11 | 2 | 9 | 17 |
+| 576 tokens, the current picture only, with a short question of our own | 11 | 2 | 9 | 17 |
+
+The question of our own asked whether the green cube's top face is
+covered, whether the red cube rests on the table or on the green cube,
+and for a last line "STACKED" or "NOT STACKED".
+
+Gemini 3.1 Flash-Lite got CaP-X's request on the same pictures. Google's
+daily limit of 500 requests ended that test after 34 of 58 answers. For
+the beside trials 4 and 5 it said "on top" in 6 of 6 answers; trials 8,
+9 and 10 were not reached. For the cubes apart it was right in 6 of 6,
+for the stacked trials 2 and 6 in 6 of 6.
+
+**More picture detail changes nothing.**
+
+- llama.cpp gives Gemma 4 between 40 and 280 tokens per picture unless
+  told otherwise (`tools/mtmd/clip.cpp:1443`). CaP-X's picture of 512 by
+  512 pixels then takes 121 tokens (measured: 123 prompt tokens with the
+  two markers around a picture). The robot run used this default.
+- Google names 70, 140, 280, 560 and 1120 as the supported budgets. With
+  560 (`--image-min-tokens 560 --image-max-tokens 560`) llama.cpp
+  enlarges the picture to 1152 by 1152 pixels and it takes 576 tokens
+  (measured: 578). All of a picture's tokens must fit into one batch, so
+  the server needs `-ub 1024`; without it, it aborts on the first
+  picture. The host script of this workshop now starts Gemma this way.
+- The enlargement is interpolation and adds no detail. CaP-X renders 512
+  by 512 pixels, fixed in its code
+  (`capx/envs/simulators/robosuite_base.py:57-58`).
+
+**The picture itself is sufficient.** The camera (`robot0_robotview`,
+`robosuite_base.py:53`) looks down on the table at an angle. A red cube
+that stands on the green cube hides it; a red cube beside it does not.
+Green pixels visible in a trial's last picture, as a share of its first
+picture:
+
+| What the last picture shows | Trials | Green pixels still visible |
+|---|---|---|
+| Red cube stacked on the green cube | 2, 6, 7 | 32 %, 50 %, 13 % |
+| Red cube beside the green cube | 4, 5, 8, 9, 10 | 120 %, 101 %, 90 %, 94 %, 123 % |
+| Cubes apart | 1, 3 | 101 %, 88 % |
+
+**Google's guide for Gemma 4, set beside what CaP-X sends:**
+
+- Sampling (temperature 1.0, top-p 0.95, top-k 64): met. The server
+  reports these as its defaults, read from the model file, and CaP-X
+  sends temperature 1.0.
+- "Image content before the text": not met. CaP-X sends the writer's
+  whole first prompt before the pictures: 388 words in trial 5, with the
+  list of robot functions and the line "ONLY write the executable Python
+  code". Then comes the question, then the two pictures
+  (`capx/envs/trial.py:347-363`).
+- Thinking: a switch in the guide. It was off in the run.
+- Token budget: see above.
+- The guide gives no advice on how to word a question about where
+  objects are.
+
+**What this shows.**
+
+- Every variant lands between 15 and 18 right answers of 30. Each change
+  moves the errors: the pictures-first order halves the wrong "on top"
+  for a cube lying beside, and starts calling cubes that are far apart
+  "on top".
+- The same picture gets different answers when asked again.
+- Thinking costs time: about 14 seconds per answer against about 5.
+- CaP-X's request is fixed in its code. Changing its order would need a
+  program between CaP-X and the model server that rewrites each request.
+
+The scripts and all answers of these tests are kept on this computer in
+`runs/picture-judge-20261204/`. That folder is not in the repository.
+
+## What follows for this workshop
+
+- **Cube stacking goes on with CaP-X** (the user's decision). What the
+  published 98 % have and this workshop's 2 of 10 lacks is a stronger
+  program writer and a search over programs before the test.
+- **The decision "finished" should rest on a measurement, not on a
+  picture model's description** ([Finding 6](#finding-6)). The planned
+  replacement: every program ends by moving the arm out of the camera's
+  view and printing how far the red cube's center is above the green
+  cube's center, as SAM 3 and the depth camera measure it, and the
+  writer may finish only on that figure. It is begun, not finished,
+  and not tested.
+- **GaP stays in this workshop as a measured baseline.** If it is used
+  further, its strengths point to packing and sorting jobs, to steering
+  a VLA, and to producing training episodes, not to stacking.
+- **The one open test that would settle "GaP for stacking"** is
+  `gap generate` on the bowl stacking task with the writer the paper
+  used, Gemini 3.1 Flash-Lite. Its duration has not been measured; with
+  Gemma it took 1,105 seconds for 22 requests.
+
+<a id="not-verified-not-found"></a>
+## Not verified, not found
+
+- "About 27.7 %" for the best model in CaP-X's single-turn test, given by
+  the parallel session: not found in the text of the paper (its per-model
+  results are in charts). Not used above.
+- Under which CaP-X setting, and with which models, the RoboAuto paper
+  ran CaP-Agent0 for its 98 % on cube stacking; and whether the cube
+  positions came from the simulator or from a perception model.
+- Whether `examples/collect_and_train` and `examples/steered_policy` run
+  in the Ryzers image on this computer. Their pages ask for CUDA.
+- GaP's varied scenes (moved objects, swapped basket) were not run here;
+  the 15 of 15 are two fixed scenes.
+- Whether a stronger writer produces a valid graph for bowl stacking.
+- The GaP paper's Table 1 was read from text; the assignment of numbers
+  to columns follows the order of the table's heading and was not
+  checked against the typeset table.
+- No figure in this file comes from a real robot of ours. There is none
+  in this workshop.
+- For [Finding 6](#finding-6):
+  - Whether a picture rendered larger than 512 by 512 pixels changes
+    Gemma's answers. Only the enlarged 512 by 512 picture was tested.
+  - The budget 1120: the server aborted with its default batch size, and
+    no larger one was tried.
+  - Gemini's answers for the beside trials 8, 9 and 10, and at which
+    resolution Gemini reads a picture.
+  - Three requests left untested: thinking with CaP-X's order unchanged,
+    the question of our own with thinking, and the guide's detection
+    format ("detect red cube and green cube", answered with boxes).
+  - Why the first program of a trial misses the grasp.
+  - The answers were read by one reader. A second judge with a written
+    rubric did not grade them.
+
+## Unfinished
+
+- The run of [Finding 6](#finding-6) (3 of 10) is not written up in
+  [RESULTS.md](RESULTS.md) yet, and that file's paragraph "Not run: these
+  shipped settings need a model from a hosted service" is overtaken by
+  it.
+- The position-based finish check is begun, not finished: the script
+  that writes its settings file has only the measuring mode, no tests,
+  and is not connected to the run scripts. No run with it has been made.
