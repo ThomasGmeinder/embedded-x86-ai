@@ -1,0 +1,15 @@
+# The Ryzers clone (AMD's package recipes), with the results and caches its
+# containers write into it.
+third_party/
+
+# The small Python environment that holds the `ryzers` command.
+.venv-ryzers/
+
+# Logs of runs.
+*.log
+
+# The host-side logs and run records of cube-stacking runs.
+runs/
+
+# What Python leaves behind when the relay's tests run.
+__pycache__/

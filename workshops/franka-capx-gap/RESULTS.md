@@ -1,0 +1,341 @@
+# Results
+
+Every figure below is copied from the run's own output on this computer (AMD
+Ryzen AI Max+ PRO 395, Radeon 8060S, 94 GiB memory, Ubuntu 24.04.5). Logs are
+under `~/.cache/stack-memory-agent-test/logs/`.
+
+## CaP-X: put the red cube on the green cube, 10 trials per setup
+
+CaP-X commit `53e9966`, Ryzers commit `1c7893b`, image `ryzerdocker:latest`.
+"Stacked" is the line "Task completed" of CaP-X's own `summaries.txt`.
+
+### Not run: these shipped settings need a model from a hosted service
+
+- `franka_robosuite_cube_stack_multiturn_vdm.yaml`,
+  `franka_robosuite_cube_stack_multiturn_vdm_reduced_api.yaml`,
+  `franka_robosuite_cube_stack_multiturn_vdm_reduced_api_skill_lib.yaml`: they
+  set `use_img_differencing: true`, and CaP-X stops unless the model that
+  compares the pictures is in its fixed list of hosted models
+  (`capx/envs/trial.py:698-701`, list `VLM_MODELS` in
+  `capx/llm/client.py:32-45`).
+- `franka_robosuite_cube_stack_multiturn_vf.yaml`: it sets
+  `use_visual_feedback: true`, and CaP-X sends pictures only to a
+  program-writing model from that same list (`capx/envs/trial.py:233`). With
+  GPT-OSS-20B no picture would be sent.
+
+### Runs of 4 December 2026, from this workshop
+
+Each run is 10 trials with the README's flags `--total-trials 10
+--num-workers 1`. "Time" is the line "Elapsed time" of the same `summaries.txt`.
+The log of each run is `~/.cache/stack-memory-agent-test/logs/<job>.log`.
+
+CaP-X's own human-written reference program (`--use-oracle-code True`, no
+language model):
+
+| What finds the cubes | Settings file | Stacked | Time | Job |
+|---|---|---|---|---|
+| The simulator's own values | `franka_robosuite_cube_stack_privileged.yaml` | 10 of 10 | 50.83 s | `capx-privileged-reference-1796383111` |
+| SAM 3 | `franka_robosuite_cube_stack.yaml` | 8 of 10 | 283.62 s | `capx-sam3-reference-1796383228` |
+| OWLv2 and SAM 2 | `franka_robosuite_cube_stack_sam2.yaml` | 5 of 10 | 325.41 s | `capx-sam2-reference-1796383548` |
+
+GPT-OSS-20B on this computer writes the program:
+
+| What finds the cubes | Settings file | Stacked | Time | Job |
+|---|---|---|---|---|
+| The simulator's own values | `franka_robosuite_cube_stack_privileged.yaml` | 9 of 10 | 247.06 s | `capx-privileged-model-1796384980` |
+| SAM 3 | `franka_robosuite_cube_stack.yaml` | 2 of 10 | 492.26 s | `capx-sam3-model-1796384461` |
+| OWLv2 and SAM 2 | `franka_robosuite_cube_stack_sam2.yaml` | 1 of 10 | 516.96 s | `capx-sam2-model-1796383900` |
+| SAM 3, several turns | `franka_robosuite_cube_stack_multiturn.yaml` | 2 of 10 | 717.42 s | `capx-multiturn-model-1796385257` |
+| SAM 3, function set `FrankaControlApiReduced` | `franka_robosuite_cube_stack_reduced_api.yaml` | 5 of 10 | 859.27 s | `capx-reduced-api-model-1796386002` |
+| SAM 3, function set `FrankaControlApiReducedExampleless` | `franka_robosuite_cube_stack_reduced_api_exampleless.yaml` | 1 of 10 | 947.45 s | `capx-reduced-api-exampleless-model-1796386889` |
+
+The first four settings files give the model CaP-X's function set
+`FrankaControlApi`. CaP-X also reports a "code generation success rate", the
+share of the ten programs that ran without an error:
+
+- 1.000 in each of the first four runs.
+- 0.900 with `FrankaControlApiReduced`: one program stopped with an error.
+- 0.300 with `FrankaControlApiReducedExampleless`: seven programs stopped with
+  an error. The errors, from the run's log: two wrong array shapes
+  (`IndexError`), one more wrong array shape (`ValueError`), two names the
+  model used that do not exist (`NameError`: `get_object_pose`, `get`), one
+  request that the SAM 3 server refused (HTTP status 422), and one "Failed to
+  locate red cube" raised by the program itself.
+
+### Earlier runs of the same setups, 3 and 4 December 2026
+
+Run before this workshop existed, with the same image and the same commands.
+Their folders are kept under
+`third_party/Ryzers/packages/robotics/capx/outputs/earlier-runs-2026-12-03-04/`.
+Whether two runs of one setup start from the same ten cube layouts is not
+verified.
+
+| Program by | What finds the cubes | Stacked then | Stacked now |
+|---|---|---|---|
+| Reference program | The simulator's own values | 10 of 10 | 10 of 10 |
+| Reference program | SAM 3 | 5 of 10 | 8 of 10 |
+| Reference program | OWLv2 and SAM 2 | 5 of 10 | 5 of 10 |
+| GPT-OSS-20B | SAM 3 | 1 of 10 | 2 of 10 |
+| GPT-OSS-20B | OWLv2 and SAM 2 | 3 of 10 | 1 of 10 |
+| GPT-OSS-20B | SAM 3, several turns | 2 of 10 | 2 of 10 |
+
+## GaP (Graph-as-Policy)
+
+Ryzers commit `1c7893b`, package `packages/robotics/gap`. Its `config.yaml`
+pins GaP at commit `a7bdaf3`, the skills collection open-robot-skills at
+`752dfbd` and SAM 3 at `b26a5f3`.
+
+### The image and the package's own check, 4 December 2026
+
+- Base image: the registry's tag
+  `rocm/pytorch:rocm7.14_ubuntu24.04_py3.12_pytorch_release_2.12.0` points at
+  the digest the package pins (`sha256:c38eeda8…`, `config.yaml:4`). The
+  certificate base image used here begins with that image's 10 layers, in
+  order, and adds 2 layers.
+- Build: `ryzers build --name gap --init_image
+  ryzers-base-company-certificates:rocm7.14 gap`. Exit status 0, 11 minutes
+  47 seconds (13:39:24 to 13:51:11), image `gap:latest`, 84.9 GB. Job
+  `gap-build-1796387964`.
+- Check: `ryzers run --name gap` ended with "GaP / ROCm smoke test PASSED",
+  exit status 0, in 41 seconds (13:51:28 to 13:52:09). PyTorch
+  2.12.0+rocm7.14.0 names its device "AMD Radeon 8060S Graphics"; 184 of GaP's
+  tests passed and 4 were skipped; the seven tool bundles started (`curve`,
+  `gemini-er`, `geometry`, `grounding-dino`, `molmo`, `sam3`, `vlm`). Job
+  `gap-check-1796388688`.
+- The Ryzers package changes GaP while it builds the image
+  (`apply_overrides.py`, `prepare_grocery.py`, `patch_skills.py`,
+  `Dockerfile:61-72`): motion planning with cuRobo, which needs an NVIDIA
+  card, is replaced by PyRoKI, and what the image cannot run is put into
+  `/ryzers/open-robot-skills-unsupported` (it holds 13 skill folders and the
+  `curobo` tool bundle). This is Ryzers as it ships; nothing of it is mine.
+
+### What GaP asks of a model (read in the image, no model was called)
+
+Picture questions while a graph runs (tool bundle `vlm`,
+`/ryzers/open-robot-skills/tools/vlm/tools.py`):
+
+- One request holds a short text and one picture: two object close-ups side by
+  side (two tiles of 384 pixels) with the question "A or B?", or one close-up
+  with a yes or no question
+  (`examples/libero_quickstart/graph/scripts/target/perceive_dino_vlm.py:338-353`
+  and `:421-458`).
+- The answer may be up to 1,024 tokens, at temperature 0 (`tools.py:121-127`,
+  `tools.py:196-208`).
+- The server is set with `GAP_VLM_BASE_URL` and `GAP_VLM_MODEL`
+  (`tools.py:184-188`). Both shipped graphs ask such questions.
+
+Writing a graph (`gap generate`, `gap/agent/llm.py`):
+
+- Text only; the writer sends no picture. Three of its four roles call
+  functions through the OpenAI tools interface (`llm.py:343-344`, the `tools:`
+  lists in `gap/agent/prompts/*.md`).
+- GaP's own prompt for the bowl sentence is 50,742 characters for the
+  coordinator and 57,309 characters for the largest subgraph writer checked
+  (skill `transporting-objects`). Counted with the tokenizers of ten local
+  models that is 12,645 to 14,160 tokens and 14,857 to 17,092 tokens.
+- Each answer may be up to 20,480 tokens, and up to four requests are sent at
+  the same time (`max_tokens` and `max_concurrent_requests`, GaP's defaults in
+  `docs/source/authoring/llm-providers.md:137-138`).
+
+### How often a shipped graph can be repeated
+
+`gap run` has no option for a seed or for a number of trials. It makes the
+simulator without a seed (`gap/cli/run.py:181-183`), and without a seed the
+loader takes starting state 0 (`gap/envs/loader.py:163-166`). GaP's seeded
+trials are in its trial runner (`gap/agent/parallel.py:590`), which
+`gap benchmark` uses together with writing a new graph for each task. The
+runs below confirm it for the soup-can graph: GaP's perception cache, whose key
+is made from the camera pictures and the model's name, gave the same two keys
+in all ten runs.
+
+### GaP's two shipped graphs with Gemma 4 E4B on this computer, 4 December 2026
+
+The commands are the README's `gap run <graph> --sim <suite>/<task>`, one call
+per run, one run after the other (script
+`scripts/gap_shipped_graph_in_ryzers.sh`). Counted is the line
+`reward: … success=True|False` that GaP prints after a run. The soup-can graph
+ran 10 times. The grocery graph was planned for 10 runs and stopped after 5 on
+the user's order.
+
+The picture questions were answered on this computer by Gemma 4 E4B
+(`ggml-org/gemma-4-E4B-it-GGUF:Q4_0`, already in the Hugging Face cache),
+served by llama.cpp's `llama-server` from the CaP-X image with a context of
+8,192 tokens and one slot (script `scripts/gap_model_server_in_ryzers.sh`, job
+`gap-model-server-1796390451`). GaP reaches it through its documented
+settings `GAP_VLM_BASE_URL` and `GAP_VLM_MODEL`; no key is set. GaP's own
+`gap check --probe` still prints "vlm: openrouter MISSING … no OpenRouter API
+key" in that setup, while its tool line says `[tool] vlm: READY` and the
+picture requests are answered.
+
+Soup can into the basket, `examples/libero_quickstart/graph` on
+`libero_object_all_variance/0`, job `gap-quickstart-1796390507`, results in
+`third_party/Ryzers/packages/robotics/gap/outputs/quickstart-20261204-132148/`:
+
+- `success=True` in 10 of 10 runs, reward 1.0000 each, a video of every run.
+- Run 1 took 335.5 seconds. Runs 2 to 10 took 34.0 to 35.6 seconds each.
+- All ten runs start from the same scene, and GaP as shipped keeps its
+  perception answers: run 1 asked the picture model (2 perception steps,
+  "cache MISS"), runs 2 to 10 replayed run 1's answers (2 "cache HIT" each).
+  So the picture model was judged once, not ten times. The ten runs show that
+  the grasp and the placing repeat; they are not ten independent trials.
+- What Gemma answered in run 1: GaP's "A or B" rounds ended with one box for
+  the soup can ("VLM tournament selected box 0"); to GaP's yes-or-no check of
+  the close-up Gemma answered "NO. The image does not provide enough detail to
+  confirm that the can contains alphabet soup.", and "NO" again after GaP's
+  second try. GaP then went on with its "conservative exterior fallback", and
+  the run ended with reward 1.0000. For the basket Gemma answered "YES. The
+  object is a woven container designed to hold items."
+- Picture requests, counted in the model server's log: 22 in run 1, none in
+  runs 2 to 10. The model worked a median of 7.6 seconds on one request, 173
+  seconds in all.
+
+Grocery packing, `examples/grocery_packing_pyroki/packing_graph` on
+`libero_object_packing/0`, job `gap-grocery-1796391280`, results in
+`third_party/Ryzers/packages/robotics/gap/outputs/grocery-20261204-133440/`:
+
+- `success=True` in 5 of 5 runs, reward 1.0000 each, a video of every run. The
+  job was stopped from outside at the start of run 6, so its exit status is 1
+  and it wrote no `summary.txt`; each run has its own log and exit file.
+- The runs took 1,242.9, 1,030.0, 1,022.7, 1,037.3 and 1,050.1 seconds.
+- Each run has 7 pick rounds. After each round GaP asks the picture model
+  whether everything is packed; Gemma answered "NO" six times and then "YES"
+  in every run.
+- Here the picture model is asked in every run, because the scene changes
+  while items are packed: 14 perception steps asked in run 1, and 12 asked
+  with 2 replayed in each of runs 2 to 5. Picture requests from the server's
+  log: 85 in run 1 and 70 in each later run. The model worked a median of 7.2
+  to 7.6 seconds on one request (longest 22.7 seconds), 564 to 727 seconds per
+  run.
+- GaP's yes-or-no check of the close-up accepted 5 or 6 picks per run and
+  rejected one per run; in four of the five runs GaP used its "conservative
+  exterior fallback" once.
+
+### The same two graphs with Gemini from Google, 4 December 2026
+
+The rule "no hosted service" was lifted by the user for this one comparison.
+
+Setup, and where it departs from the Ryzers README:
+
+- The README sends picture questions to OpenRouter with a key in
+  `OPENROUTER_API_KEY`. Here they go to Google's own OpenAI-compatible address
+  `https://generativelanguage.googleapis.com/v1beta/openai`, with a key of
+  Google's free tier kept in `~/.config/gemini/key`. No OpenRouter key exists
+  on this computer. GaP is pointed there with its documented settings
+  `GAP_VLM_BASE_URL`, `GAP_VLM_MODEL` and `GAP_VLM_API_KEY`.
+- Model: `gemini-3.1-flash-lite`. GaP's default name is
+  `gemini-3.1-flash-lite-preview` (`tools/vlm/tools.py:63`). Google's
+  deprecations page lists that name with the shutdown date 25 May 2026 and the
+  replacement `gemini-3.1-flash-lite`. A request under the old name was still
+  answered on 4 December 2026 at 16:53 (HTTP 200), and Google's model list
+  names both. Reported as
+  [Ryzers issue 110](https://github.com/AMDResearch/Ryzers/issues/110).
+- A relay of this workshop stands between GaP and Google
+  (`scripts/picture_request_relay.py`, tests in
+  `tests/test_picture_request_relay.py`). GaP tries a picture request three
+  times and then ends the run (`tools/vlm/tools.py:121-123`, fixed values).
+  Google's free tier refused many requests with HTTP 503 "high demand", so the
+  user ordered that refused requests be sent again. The relay does only that;
+  it changes no request and no answer, and GaP is not edited. This departs
+  from the baseline's rule that nothing is retried, and it applies to the
+  Gemini runs only.
+
+Soup can, without the relay, job `gap-google-quickstart-1796396935`, results in
+`quickstart-google-20261204-150855/`:
+
+- `success=True` in 9 of 10 runs. Run 1 failed after 35.7 seconds with "vlm:
+  backend unavailable after 3 attempts": Google had refused three tries in a
+  row. In the whole job GaP logged 17 failed tries (15 with HTTP 503, 2
+  without an answer in time).
+- Run 2 succeeded in 433.0 seconds. Runs 3 to 10 replayed run 2's answers in
+  34.8 to 35.2 seconds each.
+
+Soup can, with the first version of the relay, job
+`gap-google-relay-quickstart-1796397908`, results in
+`quickstart-google-20261204-152508/`:
+
+- `success=True` in 9 of 10 runs. Run 1 failed after 581.0 seconds. The relay
+  sent all 23 refused tries again, but seven requests were taken by Google and
+  never answered, and this version of the relay waited 100 seconds on each
+  without sending it again. That was a defect of the relay; it now sends a
+  request again after 30 seconds without an answer.
+- Run 2 succeeded in 552.8 seconds. Runs 3 to 10 replayed its answers in 35.0
+  to 35.9 seconds each.
+- What Gemini answered in run 2: to the close-up check "YES. The object is a
+  can featuring blue and yellow colors with text that appears to read
+  "alphabet soup."", and for the basket "YES. The object is a woven container
+  with a fabric liner, which is characteristic of a storage basket."
+
+Grocery packing, with the repaired relay, job
+`gap-google-relay-grocery-1796399582`, results in
+`grocery-google-20261204-155302/`:
+
+- `success=True` in 2 of 2 runs, in 1,910.2 and 1,641.4 seconds. Five runs
+  were started; the job was stopped at the start of run 3 on the user's order,
+  so its exit status is 1 and it wrote no `summary.txt`.
+- Run 1: 85 requests answered; 62 tries were refused with HTTP 503 and 22 got
+  no answer within 30 seconds, and all were sent again. Run 2: 70 answered, 25
+  refused, 21 without an answer. Three requests ran out of the relay's 100
+  seconds and were repeated by GaP itself. No picture question was lost, and
+  no HTTP 429 (quota) appeared in any job.
+- One answered request took a median of 10.0 seconds including its repeats
+  (longest 81.7 seconds), 2,723 seconds over the 158 requests of the job.
+- The course of a run was the same as with Gemma: 7 pick rounds, six "NO" and
+  then "YES" to the all-packed question.
+
+Gemma 4 E4B on this computer beside Gemini on Google's free tier:
+
+| | Gemma 4 E4B, local | Gemini 3.1 Flash-Lite, Google free tier |
+|---|---|---|
+| Soup can | 10 of 10 | 9 of 10, in both attempts |
+| Grocery packing | 5 of 5 | 2 of 2 |
+| Soup-can run in which the model is asked | 335.5 s | 433.0 s and 552.8 s |
+| Grocery run 1 | 1,242.9 s | 1,910.2 s |
+| Grocery run 2 | 1,030.0 s | 1,641.4 s |
+| Tries the service refused or left unanswered | none | 130 in the two grocery runs |
+
+- Whenever the model was answered, the robot succeeded with either model. Both
+  failed Gemini runs ended because Google did not answer, not because Gemini
+  answered wrongly.
+- The two models differed in one answer: on the close-up of the soup can Gemma
+  said "NO" twice and GaP fell back to its cautious default; Gemini said "YES"
+  and named the can. The run succeeded either way.
+- Gemini's times are those of the free tier on that afternoon. A paid tier was
+  not tested.
+
+### Writing a graph for a bowl stacking task with Gemma 4 E4B, 4 December 2026
+
+GaP ships no cube stacking task. The nearest shipped task is LIBERO's
+`libero_90/17`, file
+`KITCHEN_SCENE2_stack_the_middle_black_bowl_on_the_back_black_bowl.bddl`. The
+sentence given to GaP was the file name's: "stack the middle black bowl on the
+back black bowl". A finding in the shipped file: its own `:language` line says
+"stack the black bowl in the middle on the black bowl at the front", while its
+goal is `(On akita_black_bowl_2 akita_black_bowl_3)`.
+
+- Writer: Gemma 4 E4B on this computer, `llama-server` with four slots and
+  262,144 tokens of context, which the server divided into 65,536 per slot
+  (job `gap-writer-server-1796403239`). GaP was pointed at it with a settings
+  file as its documentation describes for a local server
+  (`docs/source/authoring/llm-providers.md`): `provider: openrouter`, the
+  model's name, `endpoint: http://127.0.0.1:11434/v1`, no key.
+- Command: `gap generate "<sentence>" --config writer.yaml --out
+  outputs/bowl_stack` (script `scripts/gap_generate_graph_in_ryzers.sh`, job
+  `gap-generate-bowl-1796403261`).
+- Result: no valid graph. `gap generate` ended with exit status 1 after 1,105
+  seconds and 22 requests to the writer. GaP had the whole graph written three
+  times, which is its own limit, and rejected each on its own validation:
+  first "node 'container_perception' has no outgoing edge or conditional",
+  then "subgraph names skill 'transporting-objects' but no script node run",
+  and last three errors, among them "input 'container_obb' … is unbound at
+  call site 'transport_to_back_bowl'".
+- The model was not short of room or speed: the first request held 14,119
+  tokens and was answered with 2,919 tokens in 75 seconds, at about 43 tokens
+  per second.
+- So the 10 runs of a generated graph did not take place. Not tried: a larger
+  local model as the writer, and Gemini as the writer. The Ryzers README's own
+  example writes a graph with `google/gemini-3.1-pro-preview` through
+  OpenRouter; Google's pricing page, read on 4 December 2026, lists no free
+  tier for that model.
+- What GaP left is in `outputs/bowl_stack/task_00/` (the rejected graph and
+  every answer of the model under `agent_traces/`) and
+  `outputs/bowl_stack-generate/generate.log`.
