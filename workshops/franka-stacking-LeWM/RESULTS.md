@@ -23,6 +23,28 @@ placed a cube and never stacked: 0 of 30 trials each, where the scripted
 expert gets 30 of 30. That is in line with what is published for plain LeWM
 on cube stacking (4.0 % against 3.0 % for a random policy, see the README).
 
+## Conclusion: the work stops here
+
+Decided by the user on 5 December 2026, after the published work and the
+issues of the LeWM repositories had been read. LeWM as released is not a way
+to stack cubes with the Franka arm:
+
+- **Here:** 0 of 30 stacks and 0 of 30 pick-and-place trials, with a model we
+  trained on 700 episodes of our own.
+- **With far more data, by others:** the authors of arXiv 2610.01224 trained
+  an unmodified LeWM on 20,000 demonstrations of robosuite's stacking task.
+  It moved a cube to a goal 25 steps ahead in 16.1 % of the trials in which
+  a cube had to move. They did not test a whole stack.
+- **In the library's own repository:** an open pull request reports LeWM on a
+  Franka Panda picking up one cube at 2 % (1 of 50), and three issues say
+  that the paper's 74 % on its single-cube task counts trials in which the
+  cube never had to be moved or was never held.
+
+The sections "What others measured with LeWM on cubes" and "Matching issues
+in the LeWM repositories" have the sources. No further training was run. What
+does stack cubes on this computer is in the table "Beside CaP-X on the same
+scene".
+
 **This run is not the paper's training.** It made 4,149 gradient steps on
 210,000 recorded steps. The paper's recipe for its cube task is 10 epochs on
 10,000 episodes of 200 steps, which is about 127,000 gradient steps on
@@ -210,9 +232,11 @@ measurements made here do not separate them:
    cause; three epochs are too few to rule out the first.
 
 The section "What others measured with LeWM on cubes" below was added
-afterwards. It makes the first cause the better supported one: on this same
-simulated scene, plain LeWM trained on 20,000 demonstrations knows where the
-cubes are to 1 to 2 cm.
+afterwards. It makes the first cause the better supported one: on robosuite's
+stacking task, an unmodified LeWM that the authors of arXiv 2610.01224
+trained on 20,000 demonstrations knows where the cubes are to 1 to 2 cm.
+(Their scene is robosuite's stacking task by their paper's words; its camera,
+cube sizes and arm controller were not compared with ours.)
 
 **What others did about it** (read on 5 December 2026; none of it was run
 here):
@@ -242,14 +266,15 @@ with the true position.
 | The LeWM paper (arXiv 2603.19312 v3, appendices D to F) | one cube (OGBench-Cube), 10,000 episodes of 200 steps, 10 epochs | start at a state of a recorded episode; the goal is the picture 25 steps later; 50 steps allowed; success when the cube is within 4 cm | 74 %. No stacking, and no goal further away than 25 steps. Its own limitation: "Planning remains restricted to short horizons" |
 | Users of the LeWM code (issues 23, 89 and 113 of `lucas-maes/le-wm`) | the published weights | the same, but started before the cube was moved | "close to ~5 %" (issue 23): the 74 % counts trials whose cube is already within 4 cm of its goal at the start. The author's answer: "We are aware of this" |
 | arXiv 2610.01224, on the paper's cube task | the paper's data | the paper's test, 2,000 trials | 745 trials are solved at their start; of the 1,255 in which the cube has to move, 49.7 % |
-| arXiv 2610.01224, on **robosuite's Stack task** (the scene of this workshop) | 20,000 demonstrations made with MimicGen, 2,196,344 pictures of 224 pixels, 10 epochs | goal 25 steps ahead, 50 steps allowed; success when the cubes are within 4 cm and the hand within 2 cm; 2,000 trials | 30.1 % overall; 44.8 % of the 980 trials in which only the hand has to move; 16.1 % of the 1,020 trials in which a cube has to be moved by 4 cm or more. Position error (median): hand 3.15 cm, carried cube 1.82 cm, resting cube 0.96 cm; always answering the same position gives 8.93, 7.56 and 6.96 cm |
+| arXiv 2610.01224, on **robosuite's Stack task** (the task of this workshop; camera, cube sizes and arm controller not compared with ours) | 20,000 demonstrations made with MimicGen, 2,196,344 pictures of 224 pixels, 10 epochs | goal 25 steps ahead, 50 steps allowed; success when the cubes are within 4 cm and the hand within 2 cm; 2,000 trials | 30.1 % overall; 44.8 % of the 980 trials in which only the hand has to move; 16.1 % of the 1,020 trials in which a cube has to be moved by 4 cm or more. Position error (median): hand 3.15 cm, carried cube 1.82 cm, resting cube 0.96 cm; always answering the same position gives 8.93, 7.56 and 6.96 cm |
 | Sigma-LeWM (arXiv 2611.12732, section 5.5 and table 3) | cube stacking in IsaacSim, 1,000 demonstrations | the goal is the first picture of the finished stack | the figures are in its figure 6, which was not read as text this time (the README's 4.0 % is from the earlier reading). Its table 3: a fully trained LeWM on OGBench-Cube explains 0.93 of the spread of the cube's position and 0.84 of the hand's |
 | PyTorch World's LeWM example page (a small model, 96-pixel pictures, a UR10e arm with one cube) | a scripted policy's play data | reach, and pick and place, 16 trials each | reach 75 %, pick and place 0 %. Its explanation: carrying the cube needs a detour (go down, grasp, lift, carry) that a short planning horizon never finds attractive, and the cube is a small part of the picture |
 
 What this says about the run of this workshop:
 
-- **Plain LeWM can learn where the cubes are in this scene.** With 20,000
-  demonstrations and 10 epochs its position error for a cube is 1 to 2 cm
+- **Plain LeWM can learn where the cubes are in a robosuite stacking scene.**
+  With the 20,000 demonstrations and 10 epochs of the authors of arXiv
+  2610.01224 its position error for a cube is 1 to 2 cm
   (median). Here, with 700 episodes and 3 epochs, it is 7 to 10 cm (mean; the
   two figures are not the same statistic). This run had 29 times fewer
   episodes and a tenth of the pictures.
@@ -264,6 +289,40 @@ What this says about the run of this workshop:
   has to move. The rungs "pick and place" (goal 150 steps ahead) and "stack"
   (goal: the finished stack) ask for more than any of these sources shows for
   plain LeWM.
+
+## Matching issues in the LeWM repositories
+
+Read on 5 December 2026 between 22:03 and 22:05 with `gh` (GitHub's
+command-line tool): the lists of all issues of `lucas-maes/le-wm` (the
+paper's code) and of `galilai-group/stable-worldmodel` (the library this
+workshop's image clones), the full text of the ones below, and a search of
+the issue and pull-request texts of both for "stack", "stacking",
+"robosuite", "franka", "panda", "pick and place", "grasp", "mimicgen" and
+"small object".
+
+| Where | State | What it says |
+|---|---|---|
+| stable-worldmodel, pull request 251, "Add ManiSkill3 environments (Franka Panda + SIMPLER Bridge)" | open since 9 June 2026 | The closest match. It adds Franka Panda scenes of the ManiSkill3 simulator, among them picking up a cube and stacking cubes. Its author trained LeWM on a recorded dataset of the pick-up scene (data of a random policy, 30 epochs) and steered with the planner: **2 % (1 of 50)**, "a real but low baseline". No result for the stacking scene |
+| le-wm, issue 23, "Success Rate Inflation due to Sampling Strategy on Cube Task" | closed | The paper's 74 % on its single-cube task counts trials whose cube is already within 4 cm of its goal at the start. Started before the cube was moved, the success rate "drops dramatically to close to ~5%". An author of LeWM: "We are aware of this! The success rate is the same as the one proposed in the original og-bench paper!" |
+| le-wm, issue 89, and stable-worldmodel, issue 271 (the same text) | open; closed | Saved videos show trials counted as successes in which the gripper "never actually secures the cube". A second user: "Same observation here as well." The author keeps the criterion, to stay comparable with other work on that benchmark |
+| le-wm, issue 113, "RE: Cube task: success evaluation" | open since 16 November 2026, no answer | "The success rate of 74% seems HIGHLY inflated to me" |
+| le-wm, issue 111 (and the closed issue 21 it names) | open | The evaluation draws its starts and goals from the training data; no episode is held out. This workshop holds 70 episodes out |
+| le-wm, issue 49, "… how to train a robot arm in isaac/other simulation using this method" | closed | The answer is the recipe this workshop followed: record enough data, convert it to HDF5, write a data configuration, train. No result is reported |
+| le-wm, issue 35 | closed | A user is "struggling" to train LeWM on a table scene with several objects (OGBench-Scene). The authors: "We did not run any training on OGBench-Scene" |
+| le-wm, issue 83, "practical question about deployment" | open since 9 June 2026 | Asks how LeWM could control a real robot when no goal picture exists. No answer from the authors |
+
+Not found: any issue or pull request about robosuite's stacking task or about
+MimicGen's demonstrations. "Stack" occurs in the texts only in other senses
+and as the stacking scene of pull request 251.
+
+Faults this workshop met that have an issue of their own, by title only (the
+texts were not read, except issue 97): le-wm 97 (`pyarrow` version), le-wm 60
+and 46 (questions on LayerNorm), le-wm 66 (a question on batch
+normalisation), stable-worldmodel 339 (`hdf5plugin` is not a declared
+dependency), stable-worldmodel 280 (learning-rate schedule). Le-wm issue 15
+reports LeWM running on AMD Instinct MI300X graphics processors with ROCm
+without code changes; it does not report the LayerNorm fault this workshop
+found on the Radeon 8060S.
 
 ## Training (Run 1)
 
@@ -347,7 +406,10 @@ The user had said not to stop for questions. Each of these is open to change:
   steps; recording 974 s and checking 830 s per 700 episodes): 10 epochs on
   the present data take 7.9 hours; 3,000 episodes take 70 minutes to record,
   59 minutes to check, 138 GB of disk and 3.4 hours per epoch; the paper's
-  amount of gradient steps takes about 73 hours.
+  amount of gradient steps (about 127,000) takes about 73 hours at 2.06 s
+  per step; 10 epochs on 10,000 episodes of this workshop's 300 steps take
+  113 hours. None of this is planned: the work stops here (see
+  "Conclusion").
 - None of the remedies of the table above, and none of the helpers the README
   lists (sub-goal pictures, hard-coded opening and closing of the gripper, a
   prediction loss over several steps, a closer camera).

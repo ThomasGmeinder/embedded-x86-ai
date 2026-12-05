@@ -10,9 +10,12 @@ reach trials), but it hardly knows where a cube is: a cube's position
 estimated from the model's 192 numbers per picture is off by 8 to 10 cm on
 average (the hand's by 2 cm; the cubes are 4 and 5 cm wide). The planner never
 placed or stacked a cube (0 of 30 each; the scripted expert 30 of 30). The run made 3.3 % of the gradient steps of the
-paper's recipe on a tenth of its data, so this is not yet a verdict on LeWM;
-RESULTS.md sets the two side by side and lists what others did about small
-objects.
+paper's recipe on a tenth of its data. **The work stops here** (the user's
+decision of 5 December 2026): what others published, and the issues of the
+LeWM repositories on GitHub, show that LeWM as released does not move cubes
+reliably even with far more data (16 % of short cube moves after 20,000
+demonstrations; 2 % at picking up one cube with a Franka Panda). RESULTS.md
+has the sources.
 
 LeWM is a small model that learns, from camera pictures and actions, to predict
 the embedding (a vector of 192 numbers) of the next picture. The planner is CEM
@@ -37,14 +40,16 @@ Read on 5 December 2026, before the work started:
   success): 4.0 %; a random policy 3.0 %; that paper's improved model 36.8 %.
 - LeWM on the single-cube benchmark OGBench-Cube: 66.5 to 74 %, where a random
   policy already gets 43.6 % and success is counted without a real grasp
-  (stable-worldmodel issues 23, 89, 111 and 113).
+  (issues 23, 89, 111 and 113 of `lucas-maes/le-wm`, the repository of the
+  paper's code; an earlier version of this file named the library
+  stable-worldmodel for them, which was wrong).
 - What did work elsewhere: sub-goal pictures (V-JEPA 2-AC), hard-coded opening
   and closing of the gripper (World Action Planner), a prediction loss over
   several steps (Sigma-LeWM, PRISM).
 
 So the workshop measures plain LeWM on a ladder of four tasks from easy to
 hard, always next to a random policy and a scripted expert. The helpers of the
-last item are not built; they are the decisions that follow the result.
+last item are not built: after the result the user decided to stop.
 
 ## This computer
 
