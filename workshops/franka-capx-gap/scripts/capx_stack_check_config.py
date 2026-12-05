@@ -29,6 +29,16 @@ The settings files it can write (the first word of the command):
   CaP-X's observation has the cubes at that moment. Set beside what CaP-X
   prints for SAM 3 and the grasp, the run shows at which step a trial is lost
   (scripts/capx_truth_report.py reads the run's log).
+- measure-sam3: the reference program with a record written at four moments
+  (the program's start with the picture CaP-X has then, the start again after
+  the picture was renewed, the red cube lifted in the hand, the end). Each
+  record holds the picture and the depth picture CaP-X gives to SAM 3, the
+  masks of three SAM 3 calls on that same picture, CaP-X's own answer of
+  get_object_pose for it, and where the simulator has both cubes. With them
+  scripts/capx_sam3_probe_report.py says what SAM 3's mask holds besides the
+  cube and how much of the position error is the mask's and how much is the
+  box CaP-X fits around the masked points. It is a diagnosis, not a trial to
+  count: renewing the picture changes what the program sees afterwards.
 - position-check: CaP-X's settings for several turns with picture comparison
   (franka_robosuite_cube_stack_multiturn_vdm.yaml), with two additions to its
   texts: the first prompt tells the writer to begin every program with the
@@ -42,8 +52,8 @@ The settings files it can write (the first word of the command):
   line was added to both.)
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|measure-truth|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
-  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|position-check|position-check-rules>
+  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
+  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|position-check|position-check-rules>
       prints the name of the results folder the settings of that kind name
 """
 
@@ -214,10 +224,107 @@ TRUTH_STAGES = (
 # The step that follows the check lines (the arm is at its home pose then).
 TRUTH_END_STAGE = "end"
 
+# What measure-sam3 adds: a function that writes one record file.
+#
+# CaP-X's get_object_pose takes the picture from env.get_observation(), asks
+# SAM 3 with the object's name, keeps the mask with the highest score, takes
+# the depth picture's points under that mask and returns the center, the
+# orientation and the sides of the box open3d fits around them
+# (capx/integrations/franka/control.py:156-182 and :239-277). The record holds
+# the inputs of exactly that: the same observation (no simulator step lies
+# between the helper's calls, so every call sees the same picture), three
+# answers of the same SAM 3 client (the API object's sam3_seg_fn, reached
+# through the bound function get_object_pose), and then CaP-X's own
+# get_object_pose answer for the same picture.
+#
+# The simulator's side is read from its own state (see TRUTH_HELPER): the two
+# cubes' and the base's place and orientation in the world, the cubes' half
+# side (robosuite's Stack keeps it as cube_A_length and cube_B_length and
+# builds the cubes from it, stack.py:179-183 and :361-372), and the table's
+# height (table_offset, stack.py:187). The cube poses CaP-X's observation
+# holds are recorded too ("stored"): robosuite renews the picture and those
+# poses together, so the stored position is where the cube was when the
+# picture was taken. The stored orientation is not usable: robosuite stores a
+# cube's quaternion as x, y, z, w (stack.py:449-450 and :457-458) and CaP-X
+# reads it as w, x, y, z (capx/envs/simulators/robosuite_cubes.py:165-169).
+# The report therefore takes the stored position with the simulator's
+# orientation.
+#
+# The folder for the records comes from the environment variable the
+# container script sets; without it the program stops.
+# The helper holds no braces and no "${" (see CHECK_LINES).
+SAM3_PROBE_MARK = "SAM3PROBE"
+SAM3_PROBE_FOLDER_VARIABLE = "SAM3_PROBE_DIR"
+SAM3_PROBE_FILE_START = "sam3-probe-"
+SAM3_PROBE_REPEATS = 3
+SAM3_PROBE_HELPER = """\
+def sam3_probe(stage, names):
+    import os as probe_os
+    import time as probe_time
+    import numpy as probe_np
+    probe_rs = env.robosuite_env
+    probe_data = probe_rs.sim.data
+    probe_obs = env.get_observation()
+    probe_camera = probe_obs["robot0_robotview"]
+    probe_rgb = probe_camera["images"]["rgb"]
+    probe_record = dict(
+        stage=stage,
+        names=probe_np.array([probe_name.split()[0] for probe_name in names]),
+        rgb=probe_np.array(probe_rgb),
+        depth=probe_np.array(probe_camera["images"]["depth"][:, :, 0]),
+        intrinsics=probe_np.array(probe_camera["intrinsics"]),
+        camera_pose=probe_np.array(probe_camera["pose"]),
+        base_pos=probe_np.array(probe_data.xpos[env.base_link_idx]),
+        base_quat=probe_np.array(probe_data.xquat[env.base_link_idx]),
+        table_height=float(probe_rs.table_offset[2]),
+        red_pos=probe_np.array(probe_data.body_xpos[probe_rs.cubeA_body_id]),
+        red_quat=probe_np.array(probe_data.body_xquat[probe_rs.cubeA_body_id]),
+        red_half=float(probe_rs.cube_A_length),
+        red_stored=probe_np.array(probe_obs["cube_poses"]["primary"]),
+        green_pos=probe_np.array(probe_data.body_xpos[probe_rs.cubeB_body_id]),
+        green_quat=probe_np.array(probe_data.body_xquat[probe_rs.cubeB_body_id]),
+        green_half=float(probe_rs.cube_B_length),
+        green_stored=probe_np.array(probe_obs["cube_poses"]["secondary"]))
+    probe_segment = get_object_pose.__self__.sam3_seg_fn
+    for probe_name in names:
+        probe_tag = probe_name.split()[0]
+        probe_masks, probe_scores, probe_counts, probe_seconds = [], [], [], []
+        for probe_repeat in range(3):
+            probe_start = probe_time.time()
+            probe_results = probe_segment(probe_rgb, text_prompt=probe_name)
+            probe_seconds.append(probe_time.time() - probe_start)
+            probe_all = [float(probe_result["score"]) for probe_result in probe_results]
+            probe_masks.append(probe_results[int(probe_np.argmax(probe_all))]["mask"])
+            probe_scores.append((sorted(probe_all, reverse=True) + [0.0] * 5)[:5])
+            probe_counts.append(len(probe_all))
+        probe_pos, probe_quat, probe_extent = get_object_pose(probe_name, return_bbox_extent=True)
+        probe_record.update([
+            (probe_tag + "_masks", probe_np.array(probe_masks)),
+            (probe_tag + "_scores", probe_np.array(probe_scores)),
+            (probe_tag + "_counts", probe_np.array(probe_counts)),
+            (probe_tag + "_seconds", probe_np.array(probe_seconds)),
+            (probe_tag + "_capx_pos", probe_np.array(probe_pos)),
+            (probe_tag + "_capx_quat", probe_np.array(probe_quat)),
+            (probe_tag + "_capx_extent", probe_np.array(probe_extent))])
+    probe_path = probe_os.path.join(probe_os.environ["SAM3_PROBE_DIR"],
+                                    "sam3-probe-" + probe_time.strftime("%H%M%S") + "-" + stage + ".npz")
+    probe_np.savez_compressed(probe_path, **probe_record)
+    print("SAM3PROBE", stage, "saved", probe_path)
+"""
+SAM3_PROBE_BOTH = '("red cube", "green cube")'
+# Renews what robosuite stored, the picture included, without a simulator step
+# (robosuite/environments/base.py:378-390).
+SAM3_PROBE_RENEW = "env.robosuite_env._update_observables(force=True)"
+# The line of the reference program after which the red cube is lifted in the
+# hand; CaP-X's program measures the green cube next.
+SAM3_PROBE_IN_HAND_ANCHOR = "goto_pose(post_pick_pos, pick_quat)"
+SAM3_PROBE_STAGES = ("start-stored", "start-fresh", "red-in-hand", "end")
+
 RESULTS_NAME = {
     "measure": "franka_cube_stack_position_measure",
     "measure-beside": "franka_cube_stack_position_measure_beside",
     "measure-truth": "franka_cube_stack_position_measure_truth",
+    "measure-sam3": "franka_cube_stack_position_measure_sam3",
     "position-check": "franka_cube_stack_position_check",
     "position-check-rules": "franka_cube_stack_position_check_rules",
 }
@@ -269,6 +376,34 @@ def truth_code_of(oracle_code: str) -> str:
             + TRUTH_HELPER + "\n".join(out))
 
 
+def sam3_probe_line(stage: str, names: str) -> str:
+    return f'sam3_probe("{stage}", {names})'
+
+
+def sam3_probe_code_of(oracle_code: str) -> str:
+    """CaP-X's reference program with the helper sam3_probe() defined before
+    it, two records before its first line (the picture CaP-X has at the start,
+    then the renewed picture) and one record of the green cube after the red
+    cube is lifted. No line of the reference program is changed or moved."""
+    lines = oracle_code.split("\n")
+    found = sum(line.strip() == SAM3_PROBE_IN_HAND_ANCHOR for line in lines)
+    if found != 1:
+        raise ValueError(f"CaP-X's reference program holds the line '{SAM3_PROBE_IN_HAND_ANCHOR}' {found} times, "
+                         "not once; the record with the red cube in the hand cannot be placed")
+    out = []
+    for line in lines:
+        out.append(line)
+        if line.strip() == SAM3_PROBE_IN_HAND_ANCHOR:
+            indent = line[: len(line) - len(line.lstrip())]
+            out.append(indent + sam3_probe_line("red-in-hand", '("green cube",)'))
+    return ("# SAM 3 records (added by this workshop): the picture, three SAM 3 answers and the simulator's cubes\n"
+            + SAM3_PROBE_HELPER
+            + sam3_probe_line("start-stored", SAM3_PROBE_BOTH) + "\n"
+            + SAM3_PROBE_RENEW + "\n"
+            + sam3_probe_line("start-fresh", SAM3_PROBE_BOTH) + "\n"
+            + "\n".join(out))
+
+
 def with_check(program: str) -> str:
     return program.rstrip("\n") + "\n\n# Position check (added by this workshop)\n" + CHECK_LINES
 
@@ -277,12 +412,14 @@ def fixed_program_config(base: dict, program: str, mode: str) -> dict:
     """Settings that run one fixed program plus the check lines, and ask no
     model anything. The run is started with CaP-X's option --use-oracle-code,
     which makes CaP-X run the settings' oracle_code. For measure-truth one more
-    truth line follows the check lines."""
+    truth line follows the check lines, for measure-sam3 one more record."""
     config = copy.deepcopy(base)
     cfg = config["env"]["cfg"]
     cfg["oracle_code"] = with_check(program)
     if mode == "measure-truth":
         cfg["oracle_code"] += truth_line(TRUTH_END_STAGE) + "\n"
+    if mode == "measure-sam3":
+        cfg["oracle_code"] += sam3_probe_line("end", SAM3_PROBE_BOTH) + "\n"
     cfg.pop("multi_turn_prompt", None)      # no turn-by-turn question to a writer
     config["use_img_differencing"] = False  # no question to a picture model
     config["use_visual_feedback"] = False
@@ -335,7 +472,8 @@ def main(argv: list[str]) -> int:
             oracle_code = oracle_code_of(task_file.read())
         program = {"measure": lambda code: code,
                    "measure-beside": beside_code_of,
-                   "measure-truth": truth_code_of}[mode](oracle_code)
+                   "measure-truth": truth_code_of,
+                   "measure-sam3": sam3_probe_code_of}[mode](oracle_code)
         config = fixed_program_config(base, program, mode)
     write_config(config, out_path)
     print(f"wrote {out_path} ({mode}; results folder name {RESULTS_NAME[mode]})")

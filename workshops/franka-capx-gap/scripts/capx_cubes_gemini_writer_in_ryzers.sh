@@ -17,11 +17,15 @@
 #   position-check-rules
 #                    The same as position-check, and the first prompt also
 #                    holds three rules for moving the cube. Same models.
-#   measure, measure-beside, measure-truth
+#   measure, measure-beside, measure-truth, measure-sam3
 #                    Settings from the same generator that run a fixed program
 #                    ending with the same measurement, with CaP-X's option
 #                    --use-oracle-code. No model is named on the command line
-#                    and none is asked.
+#                    and none is asked. measure-sam3 also writes records of
+#                    the pictures and SAM 3's masks into the results folder;
+#                    after the run capx_sam3_probe_report.py reads them here,
+#                    because this image has open3d, which CaP-X fits its box
+#                    with.
 #
 # This script does not hold the Google key. The host script
 # (capx_cubes_gemini_writer_gemma_pictures.sh) starts a relay on this computer
@@ -52,7 +56,7 @@
 #   script's run record names the server that really answered.
 set -u
 
-usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3, default capx]"
 trials="${1:-}"
 run="${2:-}"
 expected_results_name="${3:-}"
@@ -65,13 +69,14 @@ if [ "$trials" -lt 1 ] || [ "$trials" -gt 10 ] || [ -z "$run" ] || [ -z "$expect
 fi
 case "$kind" in
     capx|position-check|position-check-rules) asks_models=yes ;;
-    measure|measure-beside|measure-truth) asks_models=no ;;
+    measure|measure-beside|measure-truth|measure-sam3) asks_models=no ;;
     *) echo "$usage"; exit 2 ;;
 esac
 
 base_config="env_configs/cube_stack/franka_robosuite_cube_stack_multiturn_vdm.yaml"
 task_file="capx/envs/tasks/franka/franka_pick_place.py"
 generator=/root/.cache/capx_stack_check_config.py
+probe_report=/root/.cache/capx_sam3_probe_report.py
 writer=gemini-3.1-flash-lite
 writer_url=http://127.0.0.1:11436/v1beta/openai/chat/completions
 picture_model=google/gemini-3.1-pro-preview
@@ -122,6 +127,17 @@ if [ "$results_name" != "$expected_results_name" ]; then
     exit 3
 fi
 results="/ryzers/cap-x/outputs/$owner/$results_name"
+if [ "$kind" = measure-sam3 ]; then
+    if [ ! -f "$probe_report" ]; then
+        echo "SETUP FAILURE: $probe_report is missing"
+        exit 3
+    fi
+    python3 -c 'import open3d' || { echo "SETUP FAILURE: this image's python3 has no open3d; the report could not fit CaP-X's box"; exit 3; }
+    # The program's helper writes its records where this variable says: into
+    # the results folder, so that the host's watcher counts each record as a
+    # written file. CaP-X makes the folder before it runs the program.
+    export SAM3_PROBE_DIR="$results"
+fi
 if [ -e "$results" ]; then
     # CaP-X would write this run into the same folder, so the earlier results
     # are moved aside (kept, not deleted) under a name that says so.
@@ -178,5 +194,12 @@ if [ -f "$results/summaries.txt" ]; then
 else
     echo "--- INCOMPLETE: CaP-X wrote no summaries.txt in outputs/$owner/$results_name"
     [ "$code" -ne 0 ] || code=7
+fi
+if [ "$kind" = measure-sam3 ]; then
+    echo "================ what SAM 3's masks hold (capx_sam3_probe_report.py) ================"
+    python3 "$probe_report" "$results"
+    report_code=$?
+    echo "capx_sam3_probe_report.py ended with exit status $report_code"
+    if [ "$report_code" -ne 0 ] && [ "$code" -eq 0 ]; then code=11; fi
 fi
 exit "$code"

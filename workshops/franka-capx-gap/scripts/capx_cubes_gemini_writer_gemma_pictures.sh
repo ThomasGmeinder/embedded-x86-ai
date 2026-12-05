@@ -58,13 +58,17 @@
 #                    The same as position-check, and the first prompt also
 #                    holds three rules for moving the cube (MOTION_RULES in
 #                    capx_stack_check_config.py). Results in their own folder.
-#   measure, measure-beside, measure-truth
+#   measure, measure-beside, measure-truth, measure-sam3
 #                    No model at all: CaP-X runs a fixed program that ends with
 #                    the same measurement (its own reference program, or that
 #                    program changed to set the red cube down beside the green
 #                    one, or the reference program with a line of the
 #                    simulator's own positions printed after each step; read
-#                    that run's container.log with capx_truth_report.py).
+#                    that run's container.log with capx_truth_report.py; or
+#                    the reference program with records of the pictures and of
+#                    SAM 3's masks, which capx_sam3_probe_report.py reads in
+#                    the container at the run's end, its report is in
+#                    container.log).
 #                    Neither Gemma nor the relay is started and the key
 #                    file is not read, so a request to a model could only
 #                    fail. Results in outputs/oracle/, CaP-X's folder for runs
@@ -89,7 +93,7 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 picture_tokens=560
 relay="$here/picture_request_relay.py"
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3, default capx]"
 trials="${1:-}"
 limit="${2:-1080}"
 kind="${3:-capx}"
@@ -112,7 +116,7 @@ case "$kind" in
     position-check|position-check-rules)
         asks_models=yes; run_label="capx-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
-    measure|measure-beside|measure-truth)
+    measure|measure-beside|measure-truth|measure-sam3)
         asks_models=no; run_label="capx-position-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
     *) echo "$usage"; exit 2 ;;
@@ -243,7 +247,7 @@ EOF
 fi
 
 echo "================ [3/3] container: CaP-X cube stacking ================"
-cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$ryzers_folder/llamacpp_cache/" || exit 3
+cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$here/capx_sam3_probe_report.py" "$ryzers_folder/llamacpp_cache/" || exit 3
 date +started-%H:%M:%S
 cd "$ryzers_folder" || exit 3
 snapshot="$logs/stall-snapshot.txt"

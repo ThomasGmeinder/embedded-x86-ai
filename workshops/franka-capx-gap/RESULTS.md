@@ -42,6 +42,13 @@ language model):
 | SAM 3 | `franka_robosuite_cube_stack.yaml` | 8 of 10 | 283.62 s | `capx-sam3-reference-1796383228` |
 | OWLv2 and SAM 2 | `franka_robosuite_cube_stack_sam2.yaml` | 5 of 10 | 325.41 s | `capx-sam2-reference-1796383548` |
 
+Added on 6 December 2026: the first row differs from the other two in more
+than what finds the cubes. With the simulator's own values CaP-X also uses no
+grasp planner (the grasp is the cube's center with the gripper straight down)
+and gives fixed sides of 0.05 m for both cubes
+(`capx/integrations/franka/control_privileged.py:79-88` and `:106-109`). See
+[Why CaP-X's cube position is off](#why-cap-xs-cube-position-is-off-and-changes-although-sam-3-finds-the-cube-6-december-2026).
+
 GPT-OSS-20B on this computer writes the program:
 
 | What finds the cubes | Settings file | Stacked | Time | Job |
@@ -194,8 +201,12 @@ them completed 5 of 10 where the run with them completed 4 of 10.
   all ten trials: CaP-X places the cubes 1 cm above the table and lets them
   fall with simulator steps that do not refresh the observation
   (`robosuite_cubes.py:112`, `:133-136`). The camera picture belongs to the
-  same observation; that the picture SAM 3 gets first also shows the cubes
-  before they settled is not verified by a look at the picture.
+  same observation; the measurement of 6 December (next section) confirmed
+  that the picture SAM 3 gets first shows the cubes before they settled.
+- In the three points that follow, "SAM 3's" center and side are the center
+  and sides of the box that CaP-X fits around the points under SAM 3's mask.
+  The measurement of 6 December (next section) showed that the error and its
+  changes come from that box fit, not from SAM 3's mask.
 - SAM 3's center of a cube, at the start: 6 to 12 mm sideways and 14 to 24 mm
   above the true center, in every trial. For the green cube while the gripper
   holds the red cube: 8 to 12 mm sideways. No measurement was far off in this
@@ -233,9 +244,158 @@ to 47 degrees. That is one run of ten trials. The planned tilt, the only tilt
 known for the other runs, does not separate completed from failed trials
 there.
 
-Not measured: why the same program completes 10 of 10 with the simulator's
-own cube positions (whether that setup also takes its grasp from the planner
-was not read), and how often the check's `home_pose()` costs a trial.
+Not measured: how often the check's `home_pose()` costs a trial. Why the same
+program completes 10 of 10 with the simulator's own cube positions was read
+on 6 December: that setup takes neither the cube's place nor the grasp from
+the camera (next section).
+
+### Why CaP-X's cube position is off and changes although SAM 3 finds the cube, 6 December 2026
+
+Question: where do the error and the changes of the cube position come from
+that CaP-X computes with SAM 3?
+
+How CaP-X gets the position (`capx/integrations/franka/control.py:156-182`
+and `:239-277`): it asks SAM 3 for the object by name, keeps the mask with
+the highest score, takes the depth picture's points under the mask, drops
+outlying points (`remove_statistical_outlier`), lets open3d fit a box around
+the rest (`get_oriented_bounding_box`) and returns the box's center,
+orientation and sides.
+
+How it was measured. A new kind of run, `measure-sam3`
+(`scripts/capx_stack_check_config.py`), runs the reference program and writes
+a record at four moments: the program's start with the picture CaP-X has
+then, the start again with the picture renewed, the red cube lifted in the
+hand (green cube only), and the end. A record holds the picture and depth
+picture CaP-X gives to SAM 3, the best mask of three SAM 3 calls on that same
+picture, CaP-X's own answer, and where the simulator has both cubes.
+`scripts/capx_sam3_probe_report.py` repeats CaP-X's computation with one part
+changed at a time; `scripts/capx_sam3_box_sensitivity.py` moves the points a
+little and takes CaP-X's two steps apart. One trial was run
+(`runs/capx-position-measure-sam3-20261206-001311`, exit status 0, task
+completed); the outputs are `report-corrected.log`, `box-sensitivity-2.log`
+and `box-sensitivity-3-start-fresh.log` in that folder. All numbers are
+millimeters in the robot-base frame, as center minus the cube's true center
+(x y z) and the box's three sides; the red cube's side is 40, the green
+cube's 50.
+
+**SAM 3 gives the same answer for the same picture.** In all seven cases
+(two cubes at three moments, the green cube with the red one in the hand) the
+three best masks were the same pixel for pixel. The best score was 0.742 to
+0.941, the second-best mask's 0.051 to 0.071. A call took 2.04 to 2.15 s
+(the very first 4.74 s).
+
+**SAM 3's mask lies on the cube.** In the three pictures taken before the
+cubes are stacked, every point of the mask lies on the named cube. The mask
+holds 2,471 of the red cube's 2,673 picture points, 2,709 of the green
+cube's 2,877, and 2,763 of 2,926 with the red cube in the hand; it misses a
+strip of one to two pixels along the cube's outline. (A point counts as on
+the cube when it is within 2 mm of it.)
+
+**The points under the mask give the cube's center to 1.5 mm in each
+direction.** A box along
+the cube's own axes around the mask's points (the axes taken from the
+simulator, nothing fitted, no point dropped):
+
+| Picture | Center | Sides |
+|---|---|---|
+| Red cube, start | -0.3 -0.5 +1.4 | 40 40 39 |
+| Green cube, start | -0.2 -0.6 +1.5 | 50 50 49 |
+| Green cube, red cube in the hand | -0.3 -0.6 +0.8 | 50 50 50 |
+
+**The center of CaP-X's box around those same points is 7 to 17 mm from the
+cube's center.** The last
+column is the angle between the box's third side, which the reference
+program takes as the cube's height, and the vertical:
+
+| Picture | Center | Sides | Angle |
+|---|---|---|---|
+| Red cube, start | +4.5 -0.7 +5.8 | 64 61 49 | 48 degrees |
+| Green cube, start | +11.0 -5.3 +11.5 | 71 52 37 | 50 degrees |
+| Green cube, red cube in the hand | +12.2 -3.1 +10.6 | 80 65 45 | 52 degrees |
+
+CaP-X's own printed answers for these pictures, which come from one more
+SAM 3 call, were +5.8 -0.6 +6.7 with sides 63 55 48, +11.0 -4.8 +10.9 with
+73 55 39, and +12.1 -3.3 +10.7 with 80 65 44.
+
+**The box fit is the step that changes.** The same points give the same box
+again. With every point moved at random by 0.001 mm (five draws):
+
+- the dropping of outlying points kept exactly the same points in every draw
+  (2,390 of 2,471 for the red cube, 2,526 of 2,709 for the green cube);
+- the box fit alone, around the points left after one dropping, gave for the
+  red cube a center of x +4.5 to +7.3, z +5.8 to +8.9 and sides of 55 to 64,
+  53 to 61 and 45 to 49; for the green cube y -5.7 to -3.0, z +11.5 to +13.3
+  and sides of 71 to 81, 52 to 75 and 35 to 43; the angle was 41 to 50
+  degrees.
+
+With SAM 3's mask made one pixel smaller and one pixel larger all around, the
+green cube's box went from center y -3.7 with sides 73 76 47 to y +0.9 with
+sides 81 76 60.
+
+**Why the fit behaves so.** open3d 0.20.0 describes the function as
+"Computes the oriented bounding box based on the PCA of the convex hull": the
+box's axes are the directions in which the corner points of the points'
+outer shell are spread widest. Rebuilt by hand that way, the box had the
+same sides as open3d's to 0.000 mm in all twelve fits of the start record.
+Of the 2,390 and 2,526 points, 84 and 65 are such corner points. After a move
+of 0.001 mm there were 62 to 101, and only 44 to 56 of them were the same
+points as before: the cube's faces are flat, so which of their points stick
+out is decided by the last digits. Their spread along the three axes was
+18.4, 16.4 and 13.6 mm for the red cube and 24.2, 21.4 and 13.6 mm for the
+green cube. A cube is equally wide along all its edges, so nothing in its
+shape ties these axes to its edges (this sentence is reasoning, not a
+measurement). The box comes out turned by 39 to 61 degrees against the
+upright cube; a box turned like that around the upper face and two sides is
+larger than the cube, and its center lies toward the camera and above the
+cube's center.
+
+**Without the fit the same points give the center to 1.5 mm in each
+direction, the same every time.** A box along the robot base's axes around the points left after the
+dropping gave +0.6 -0.4 +1.5 for the red cube and +1.1 -1.4 +1.5 for the
+green cube, identical in all six fits; its vertical side was 38 and 49 (true
+40 and 50). This was computed on the saved records only; no trial was run
+with it. open3d's other fit, `get_minimal_oriented_bounding_box`, is no
+remedy: for the red cube it gave -0.2 -0.3 +1.5 with sides 38 40 39 in five
+fits and in one a box of side 0 that lies 0.65 m away; for the green cube it
+gave +10.9 -5.6 +13.6 with sides 34 50 69.
+
+**Two more things add to the error at certain moments.**
+
+- The first picture of a trial is older than the simulator. It shows both
+  cubes 11.5 mm above where they are (5,484 of its points lie on the cubes at
+  the places the observation stored, 3,226 at the present places). CaP-X's
+  answers for it were 6.6 and 8.7 mm above the cube in the picture, so about
+  18 and 20 mm above the cube's present center. Cause as found on 5 December:
+  CaP-X lets the cubes fall after the reset without renewing the observation.
+- When the red cube stands on the green cube, the camera sees little of the
+  green cube: SAM 3's mask held 75 points of its upper face and 1,430 of its
+  sides, and the dropping removed 159 of the 1,506. CaP-X's answer was +17.0
+  -8.5 +1.3 with sides 69 69 15; even the box along the base's axes was
+  +15.8 -9.2 +1.1. This concerns the check lines of this workshop, which
+  measure both cubes at the end.
+
+**What this does not explain.**
+
+- The one far-off measurement of 4 December (0.32 m) did not occur again. A
+  fact of the code: CaP-X keeps the best of SAM 3's masks whatever its score
+  (`control.py:179-182`; the server returns all 200 masks,
+  `capx/serving/launch_sam3_server.py:268`). Whether a low-scored mask caused
+  that measurement is not verified.
+- How many more trials the reference program completes with a cube position
+  that needs no fit is not measured. Three of the six failed trials of 5
+  December were lost at the grasp. The grasp comes from the grasp planner,
+  which gets SAM 3's mask (`control.py:310-334`) but not the box.
+- The setup that completes 10 of 10 is not "the same program with exact cube
+  positions". It differs in three things: the cube's place (the stored one,
+  which at the start is the 11.5 mm too high), the grasp (the cube's center
+  with the gripper straight down, no planner) and the sides (0.05 m for both
+  cubes) (`control_privileged.py:79-88` and `:106-109`).
+
+A fault found on the way, in CaP-X: the cube orientation in its observation
+is wrong. robosuite stores a cube's quaternion as x, y, z, w
+(`robosuite/environments/manipulation/stack.py:449-450` and `:457-458`) and
+CaP-X reads it as w, x, y, z (`capx/envs/simulators/robosuite_cubes.py:165-169`).
+The position is not affected.
 
 ## GaP (Graph-as-Policy)
 
