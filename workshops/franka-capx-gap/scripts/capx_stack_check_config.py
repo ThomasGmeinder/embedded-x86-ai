@@ -27,10 +27,13 @@ The settings files it can write (the first word of the command):
   texts: the first prompt tells the writer to end every program with the check
   lines, and the prompt after each turn tells it to answer FINISH only when
   the last check line's verdict is STACKED.
+- position-check-rules: the same as position-check, and the first prompt also
+  holds three rules for moving the cube (MOTION_RULES below). position-check
+  itself stays as it ran on 5 December 2026, so that the two can be compared.
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|position-check> <CaP-X settings file> <CaP-X task file> <new settings file>
-  capx_stack_check_config.py results-name <measure|measure-beside|position-check>
+  capx_stack_check_config.py <measure|measure-beside|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
+  capx_stack_check_config.py results-name <measure|measure-beside|position-check|position-check-rules>
       prints the name of the results folder the settings of that kind name
 """
 
@@ -73,6 +76,25 @@ FIRST_PROMPT_ADDITION = """\
 Position check: every program you write must end with exactly the following lines, unchanged, as its last lines. They move the arm out of the camera's view, measure where both cubes are, and print one line that starts with STACK CHECK: and ends with the verdict STACKED or NOT STACKED.
 """
 
+# What position-check-rules adds to CaP-X's first prompt, before the position
+# check. The three rules are the three things CaP-X's reference program
+# (ORACLE_CODE) does and the writer's programs in the failed trial 2 of 5
+# December 2026 did not do (RESEARCH.md, Finding 6): there the hand turned by
+# 63 and 46 degrees with the cube in it, the cube was never lifted, and the
+# arm left for its home pose from the placing height. The first rule begins
+# with CaP-X's own sentence, from the "Key rules" of the prompt in its task file
+# (capx/envs/tasks/franka/franka_pick_place.py); the settings file used here
+# does not hold those rules. The second rule also names (0, 0, 1, 0), because
+# the text of get_object_pose that the writer reads offers that orientation
+# for placing and the writer took it in every program of that trial.
+# The text holds no braces and no "${" (see CHECK_LINES).
+MOTION_RULES = """\
+Rules for moving the cube:
+- After grasping, lift the cube to a safe height (at least +0.2m in Z) before moving laterally to the placement location: call goto_pose with the grasp position raised by 0.2 in Z and the grasp quaternion.
+- Place with the grasp's orientation: pass the quaternion that sample_grasp_pose returned to the goto_pose call that places the cube. Do not use (0, 0, 1, 0) or the quaternion from get_object_pose there; the hand would turn with the cube in it and set the cube down tilted.
+- After open_gripper(), move the gripper straight up before anything else: call goto_pose with the placement position raised by 0.1 in Z and the same quaternion. Otherwise the gripper pushes the cubes when the arm leaves.
+"""
+
 # What position-check adds to CaP-X's prompt after each turn.
 TURN_PROMPT_ADDITION = """\
 Rule for this task: a description of pictures cannot tell reliably whether the red cube is on the green cube, so decide only from the measurement. Look at the last line of the console stdout above that starts with STACK CHECK:
@@ -96,7 +118,10 @@ RESULTS_NAME = {
     "measure": "franka_cube_stack_position_measure",
     "measure-beside": "franka_cube_stack_position_measure_beside",
     "position-check": "franka_cube_stack_position_check",
+    "position-check-rules": "franka_cube_stack_position_check_rules",
 }
+# The kinds whose settings ask a program writer; the others run a fixed program.
+WRITER_KINDS = ("position-check", "position-check-rules")
 
 
 def oracle_code_of(task_file_text: str) -> str:
@@ -136,9 +161,15 @@ def fixed_program_config(base: dict, program: str, mode: str) -> dict:
     return config
 
 
-def position_check_config(base: dict) -> dict:
+def position_check_config(base: dict, mode: str = "position-check") -> dict:
     """CaP-X's settings with the position check added to its two texts. All
-    else, the picture comparison included, stays as CaP-X has it."""
+    else, the picture comparison included, stays as CaP-X has it. For the mode
+    position-check-rules the first prompt holds the rules for moving the cube
+    as well, before the position check, so that the check lines stay the
+    prompt's last lines."""
+    if mode not in WRITER_KINDS:
+        raise ValueError(f"{mode} is not a kind of run with a program writer")
+    rules = MOTION_RULES if mode == "position-check-rules" else ""
     config = copy.deepcopy(base)
     cfg = config["env"]["cfg"]
     for name in ("prompt", "multi_turn_prompt"):
@@ -147,9 +178,9 @@ def position_check_config(base: dict) -> dict:
     for mark in ("{executed_code}", "{console_stdout}", "{console_stderr}"):
         if mark not in cfg["multi_turn_prompt"]:
             raise ValueError(f"CaP-X's multi_turn_prompt no longer holds {mark}; the writer would not see the check line")
-    cfg["prompt"] = cfg["prompt"].rstrip("\n") + "\n" + FIRST_PROMPT_ADDITION + CHECK_LINES
+    cfg["prompt"] = cfg["prompt"].rstrip("\n") + "\n" + rules + FIRST_PROMPT_ADDITION + CHECK_LINES
     cfg["multi_turn_prompt"] = cfg["multi_turn_prompt"].rstrip("\n") + "\n" + TURN_PROMPT_ADDITION
-    config["output_dir"] = "./outputs/" + RESULTS_NAME["position-check"]
+    config["output_dir"] = "./outputs/" + RESULTS_NAME[mode]
     return config
 
 
@@ -168,8 +199,8 @@ def main(argv: list[str]) -> int:
     mode, base_path, task_path, out_path = argv[1:5]
     with open(base_path) as base_file:
         base = yaml.safe_load(base_file)
-    if mode == "position-check":
-        config = position_check_config(base)
+    if mode in WRITER_KINDS:
+        config = position_check_config(base, mode)
     else:
         with open(task_path) as task_file:
             oracle_code = oracle_code_of(task_file.read())

@@ -54,6 +54,10 @@
 #                    capx_stack_check_config.py: every program ends with a
 #                    measurement of both cubes, and the writer may finish only
 #                    on that measurement.
+#   position-check-rules
+#                    The same as position-check, and the first prompt also
+#                    holds three rules for moving the cube (MOTION_RULES in
+#                    capx_stack_check_config.py). Results in their own folder.
 #   measure, measure-beside
 #                    No model at all: CaP-X runs a fixed program that ends with
 #                    the same measurement (its own reference program, or that
@@ -82,7 +86,7 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 picture_tokens=560
 relay="$here/picture_request_relay.py"
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|measure|measure-beside, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside, default capx]"
 trials="${1:-}"
 limit="${2:-1080}"
 kind="${3:-capx}"
@@ -102,8 +106,8 @@ case "$kind" in
         asks_models=yes; run_label=capx-gemini-writer-gemma-pictures
         # The name in CaP-X's franka_robosuite_cube_stack_multiturn_vdm.yaml.
         results_name=franka_robosuite_cube_stack_multiturn_vdm ;;
-    position-check)
-        asks_models=yes; run_label=capx-position-check
+    position-check|position-check-rules)
+        asks_models=yes; run_label="capx-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
     measure|measure-beside)
         asks_models=no; run_label="capx-position-$kind"

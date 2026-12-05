@@ -10,6 +10,9 @@ settings file and task file that has the same shape. They prove:
   red cube is set down, and a changed reference program is refused;
 - the position-check settings keep CaP-X's texts and add the check lines and
   the finish rule, and CaP-X can still fill the text it sends after a turn;
+- the position-check-rules settings are the position-check settings plus the
+  three rules for moving the cube in the first prompt, in their own results
+  folder, and the position-check settings themselves hold no such rules;
 - the written file names its results folder in the form the container script
   reads.
 
@@ -98,7 +101,7 @@ class OracleCodeTest(unittest.TestCase):
 
 class CheckLinesTest(unittest.TestCase):
     def test_they_hold_nothing_that_capx_would_fill_in_or_resolve(self):
-        for text in (check.CHECK_LINES, check.FIRST_PROMPT_ADDITION, check.TURN_PROMPT_ADDITION):
+        for text in (check.CHECK_LINES, check.FIRST_PROMPT_ADDITION, check.TURN_PROMPT_ADDITION, check.MOTION_RULES):
             for forbidden in ("{", "}", "${"):
                 self.assertNotIn(forbidden, text)
 
@@ -173,6 +176,40 @@ class PositionCheckConfigTest(unittest.TestCase):
         self.assertEqual(config["output_dir"], "./outputs/franka_cube_stack_position_check")
         self.assertEqual(yaml.safe_dump(BASE), before)
 
+    def test_the_rules_settings_differ_from_position_check_only_in_the_rules_and_the_results_folder(self):
+        before = yaml.safe_dump(BASE)
+        plain = check.position_check_config(BASE)
+        rules = check.position_check_config(BASE, "position-check-rules")
+        prompt = rules["env"]["cfg"]["prompt"]
+        # CaP-X's prompt first, then the rules, then the position check as the prompt's last lines.
+        self.assertEqual(prompt, BASE["env"]["cfg"]["prompt"].rstrip("\n") + "\n" + check.MOTION_RULES
+                         + check.FIRST_PROMPT_ADDITION + check.CHECK_LINES)
+        self.assertEqual(rules["output_dir"], "./outputs/franka_cube_stack_position_check_rules")
+        # With the rules taken out and the folder set back, the two settings are the same.
+        rules["env"]["cfg"]["prompt"] = prompt.replace(check.MOTION_RULES, "")
+        rules["output_dir"] = plain["output_dir"]
+        self.assertEqual(rules, plain)
+        # position-check holds no rules: it stays as it ran on 5 December 2026.
+        self.assertNotIn("Rules for moving the cube", plain["env"]["cfg"]["prompt"])
+        self.assertEqual(plain, check.position_check_config(BASE, "position-check"))
+        self.assertEqual(yaml.safe_dump(BASE), before)
+
+    def test_the_rules_name_the_three_steps_with_the_functions_the_writer_has(self):
+        rules = [line for line in check.MOTION_RULES.splitlines() if line.startswith("- ")]
+        self.assertEqual(len(rules), 3)
+        lift, orientation, retreat = rules
+        self.assertIn("lift the cube", lift)
+        self.assertIn("raised by 0.2 in Z", lift)
+        self.assertIn("sample_grasp_pose", orientation)
+        self.assertIn("(0, 0, 1, 0)", orientation)
+        self.assertIn("After open_gripper()", retreat)
+        self.assertIn("raised by 0.1 in Z", retreat)
+
+    def test_a_kind_without_a_program_writer_is_refused(self):
+        for mode in ("measure", "measure-beside", "no-such-kind"):
+            with self.assertRaises(ValueError):
+                check.position_check_config(BASE, mode)
+
     def test_capx_can_still_fill_the_text_it_sends_after_a_turn(self):
         text = check.position_check_config(BASE)["env"]["cfg"]["multi_turn_prompt"]
         _, printed = run_check_lines(red=[0.0, 0.0, 0.045], green=[0.0, 0.0, 0.0])
@@ -221,7 +258,7 @@ class CommandTest(unittest.TestCase):
         return status, output.getvalue()
 
     def test_the_written_file_loads_and_names_its_results_folder_as_the_container_script_reads_it(self):
-        for mode in ("measure", "measure-beside", "position-check"):
+        for mode in ("measure", "measure-beside", "position-check", "position-check-rules"):
             status, _ = self._run(mode, self.base, self.task, self.out)
             self.assertEqual(status, 0)
             text = Path(self.out).read_text()
@@ -230,10 +267,10 @@ class CommandTest(unittest.TestCase):
             names = re.findall(r"^output_dir: \./outputs/(.*)$", text, re.MULTILINE)
             self.assertEqual(names, [check.RESULTS_NAME[mode]])
             self.assertNotIn("${", text)
-            if mode == "position-check":
+            if mode in check.WRITER_KINDS:
                 # The container script's check that the picture comparison is on.
                 self.assertRegex(text, re.compile(r"^use_img_differencing: *true", re.MULTILINE))
-                self.assertEqual(written, check.position_check_config(BASE))
+                self.assertEqual(written, check.position_check_config(BASE, mode))
             else:
                 self.assertTrue(written["env"]["cfg"]["oracle_code"].endswith(check.CHECK_LINES))
                 self.assertNotRegex(text, re.compile(r"^use_img_differencing: *true|multi_turn_prompt:", re.MULTILINE))
@@ -242,6 +279,8 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(self._run("results-name", "measure"), (0, "franka_cube_stack_position_measure\n"))
         self.assertEqual(self._run("results-name", "measure-beside"), (0, "franka_cube_stack_position_measure_beside\n"))
         self.assertEqual(self._run("results-name", "position-check"), (0, "franka_cube_stack_position_check\n"))
+        self.assertEqual(self._run("results-name", "position-check-rules"),
+                         (0, "franka_cube_stack_position_check_rules\n"))
 
     def test_a_wrong_command_writes_nothing(self):
         self.assertEqual(self._run("measure", self.base)[0], 2)
