@@ -317,6 +317,13 @@ Not found: any issue or pull request about robosuite's stacking task or about
 MimicGen's demonstrations. "Stack" occurs in the texts only in other senses
 and as the stacking scene of pull request 251.
 
+This workshop's result was posted on 5 December 2026 at 22:20 as a comment on
+le-wm issue 113 and on stable-worldmodel pull request 251, on the user's word
+and under the user's GitHub account. The text is in
+`reports/comment-posted-20261205.md`; the comments are
+`https://github.com/lucas-maes/le-wm/issues/113#issuecomment-7445568945` and
+`https://github.com/galilai-group/stable-worldmodel/pull/251#issuecomment-7445569287`.
+
 Faults this workshop met that have an issue of their own, by title only (the
 texts were not read, except issue 97): le-wm 97 (`pyarrow` version), le-wm 60
 and 46 (questions on LayerNorm), le-wm 66 (a question on batch
