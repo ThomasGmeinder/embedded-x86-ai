@@ -164,6 +164,10 @@ cleanup() {
     [ -n "$watch_pid" ] && kill "$watch_pid" 2>/dev/null
     [ -n "$relay_pid" ] && kill "$relay_pid" 2>/dev/null
     [ -n "$gemma_pid" ] && kill "$gemma_pid" 2>/dev/null
+    # The script returns only when both servers have ended, so that their
+    # ports are free for a run that is started right after this one.
+    [ -n "$relay_pid" ] && wait "$relay_pid" 2>/dev/null
+    [ -n "$gemma_pid" ] && wait "$gemma_pid" 2>/dev/null
     rm -f "$fifo"
 }
 trap cleanup EXIT
