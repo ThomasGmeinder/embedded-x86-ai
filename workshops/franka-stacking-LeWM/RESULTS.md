@@ -43,7 +43,10 @@ to stack cubes with the Franka arm:
 The sections "What others measured with LeWM on cubes" and "Matching issues
 in the LeWM repositories" have the sources. No further training was run. What
 does stack cubes on this computer is in the table "Beside CaP-X on the same
-scene".
+scene", and the section "Looked at after the stop: what does stack cubes with
+a Franka arm" sets it beside what others publish. This branch
+(`franka-stacking-LeWM`) is kept as the record of a negative result; the work
+on cube stacking goes on with CaP-X on the branch `franka-stacking-capx`.
 
 **This run is not the paper's training.** It made 4,149 gradient steps on
 210,000 recorded steps. The paper's recipe for its cube task is 10 epochs on
@@ -100,7 +103,8 @@ How to read it:
 ### Beside CaP-X on the same scene
 
 From `../franka-capx-gap/RESULTS.md` (that workshop is on the branch
-`franka-capx-gap`), cube stacking, 10 trials per setup:
+`franka-stacking-capx`, which was named `franka-capx-gap` until 5 December
+2026 and still has that name on GitHub), cube stacking, 10 trials per setup:
 
 | Who decides the motion | What finds the cubes | Stacked |
 |---|---|---|
@@ -333,6 +337,122 @@ reports LeWM running on AMD Instinct MI300X graphics processors with ROCm
 without code changes; it does not report the LayerNorm fault this workshop
 found on the Radeon 8060S.
 
+## Looked at after the stop: what does stack cubes with a Franka arm
+
+Read on 5 December 2026 between 22:25 and 23:10, after the user asked which
+method is the best in the world. Nothing in this section was trained or run
+here, except our own rows and the short checks on this computer's graphics
+processor at the end. Each source says how it was read.
+
+**In one sentence:** the highest counts come from finding the cubes'
+positions with a camera and then running a programmed or planned pick and
+place, with a language model writing or choosing the program when the task is
+given in words. Models that go from the picture straight to the motion score
+lower, and a world model that plans towards a goal picture, like LeWM, lowest.
+
+### The largest public comparison
+
+RoboLab-120, NVIDIA's simulation benchmark of 120 table-top tasks for a
+Franka arm. Its leaderboard page was read first-hand (the saved copy again at
+23:09). "All tasks" counts the successes over all episodes, 25 or 10 per
+task. The page also groups the tasks by what they ask for; its group
+"Procedural" ("affordances, reorientation, and stacking") is the one that
+holds the stacking tasks. The page gives no figure for cube stacking alone.
+Eight of its 21 rows:
+
+| Entry (by whom) | Kind, in the page's words | All tasks | Group that holds stacking |
+|---|---|---|---|
+| AMP1 (Apple) | "Agentic LM", a language-model agent; it is given colour pictures, depth and the arm's own pose | 2,579 of 3,000 (86.0 %) | 491 of 550 (89.3 %) |
+| SenseNova-RoboRSI (Nanyang Technological University) | "Agentic LM" | 685 of 1,200 (57.1 %) | 119 of 220 (54.1 %) |
+| Lakeside (PrI) | "LWM" (the page does not spell it out) | 1,531 of 3,000 (51.0 %) | 169 of 550 (30.7 %) |
+| BiMind v0.5 (Bicameral Robotics) | vision-language-action model: from picture and sentence straight to the motion | 590 of 1,200 (49.2 %) | 96 of 220 (43.6 %) |
+| Praxis-1 (Runway) | world action model: predicts the coming video and the actions together | 555 of 1,200 (46.2 %) | 88 of 220 (40.0 %) |
+| FLUX 3 Action (Black Forest Labs) | world action model | 515 of 1,200 (42.9 %) | 79 of 220 (35.9 %) |
+| Cosmos3-Nano-Policy (NVIDIA) | world action model | 441 of 1,200 (36.8 %) | 60 of 220 (27.3 %) |
+| π0.5 (Physical Intelligence) | vision-language-action model | 336 of 1,200 (28.0 %) | 48 of 220 (21.8 %) |
+
+For AMP1 the page gives no size and no memory figure. Whether it can be
+downloaded was not looked up.
+
+### Programs that are given the cubes' positions, or find them with a camera
+
+- **Our own runs** are in the table "Beside CaP-X on the same scene" above:
+  10 of 10 and 30 of 30 with the simulator's own positions, 8 of 10 and 9 of
+  10 with positions from SAM 3, 0 of 30 for LeWM.
+- **GitHub project `TrigunAI-Innovations-Private-Limited/franka-cube-stacking`**
+  (its README, read first-hand), in the simulator Isaac Sim: a scripted
+  controller that is given the cubes' true positions stacked 24 of 24. With
+  positions from a network the author trained on pictures of one camera on
+  the wrist, 27.3 % ± 2.6 % (four seeds of 32 trials; the README calls this
+  figure historical and "not re-validated for this release"). Four changes to
+  the controller did not raise it. The README's own lesson: "perception
+  precision sets a ceiling that control-side fixes can't escape".
+
+So in both places the arm's motion is solved, and what is lost is lost in
+finding the cubes.
+
+### Policies trained on demonstrations of the stacking task, on a real Franka
+
+- **"Hierarchical Policy Learning via Spectral Decomposition"** (arXiv
+  2606.29570, table 4, read first-hand): a real Franka Emika Panda with one
+  fixed and one wrist camera, 10 trials per task. "Stack uniform block":
+  Diffusion Policy 6, Baku 6, Action Binning 9, the paper's own method (CSP)
+  9 of 10. "Stack thin block": 2, 3, 6 and 9 of 10. The paper says that its
+  operators themselves succeeded in about 90 % of the demonstrations of the
+  uniform block and in about 50 % of the thin one.
+- **Only from the summaries of a web search; the pages were not opened:** an
+  index site lists π0.5, fine-tuned on 110 demonstrations, at 93 % on real
+  Franka block stacking. A report on a preprint by Dynin-Robotics gives 62 to
+  68.5 % for its model and 63.5 to 64 % for π0.5 without training on the
+  task. The card of the Hugging Face dataset `LeeHakHo/stackcube_real60`
+  (60 demonstrations on a real Franka) says that the pose tracker
+  FoundationPose loses a 41 mm cube while the gripper carries it.
+
+### The three open world action models on this computer
+
+How they are released (file lists from Hugging Face's interface at 23:09):
+
+| Model | Weight files | Download | Memory by the leaderboard |
+|---|---|---|---|
+| Praxis-1, `runwayml/praxis-1-droid` | 17 safetensors files, 54.40 GB (50.7 GiB) | needs the owner's approval | about 70 GB |
+| FLUX 3 Action, `black-forest-labs/flux-3-action-droid` | `model.safetensors`, 13.89 GB; two variants of the same size and three of 7.11 GB beside it | needs the owner's approval | 69 GiB |
+| Cosmos3-Nano-Policy, `nvidia/Cosmos3-Nano-Policy-DROID` | 9 safetensors files, 32.91 GB (30.6 GiB) | open | 40 GB |
+
+Safetensors files are not tied to a maker of graphics processors. The code
+of Praxis-1 (`runwayml/praxis-1-oss`, 204 Python files) and of FLUX 3 Action
+(`black-forest-labs/flux-action`, 91 Python files) holds no C or CUDA C++
+file.
+
+Measured on this computer's Radeon 8060S, in the local image
+`cosmos3-rocm714-gfx1151:local` (PyTorch 2.11.0 for ROCm 7.13, Triton 3.6.0).
+The logs are `probe-stage2.log` and `probe-stage3.log` in
+`/tmp/wam-release-check`, a temporary folder:
+
+- PyTorch reports 47.0 GiB of graphics memory, free and in total. The weight
+  files of Praxis-1 are larger than that; those of FLUX 3 Action and of
+  Cosmos3-Nano-Policy are smaller.
+- Recording a `torch.cuda.CUDAGraph` and running it again works. Attention
+  in 16-bit (bfloat16) works. PyTorch's compiled `flex_attention` with a
+  block mask works: 1.44 s for the first call, which compiles it, and 0.6 ms
+  for the second.
+- Triton, a language in which Praxis-1 has kernels of its own, has a
+  compiler for AMD in this build. A kernel that takes `exp` from the
+  namespace that chooses by processor compiles and agrees with PyTorch to
+  9.5e-07. The same kernel with `exp` from Triton's CUDA namespace is
+  refused. Five kernel files of Praxis-1 import from that namespace
+  (`praxis/kernels/moe_gemm_triton.py`, `vae_decoder_norm_triton.py`,
+  `nvfp4.py`, `nvfp4_pair.py`, `nvfp4_sm110.py`); each would need that one
+  import changed. Two functions, `div_rn` and `sqrt_rn`, do not exist for AMD
+  in Triton 3.6.0.
+- Praxis-1 decides by the processor's capability number whether it is an
+  NVIDIA Blackwell chip (`praxis/hardware.py:12-18`: first number 10 or 11).
+  This Radeon reports (11, 5) and would be taken for one.
+
+Not done: no weights were downloaded and no model was run, so the time per
+action here is not measured. All three releases carry "DROID" in their name,
+a published set of recordings of a Franka arm; whether they work with this
+workshop's camera views is not known.
+
 ## Training (Run 1)
 
 Job `train-franka_run1-20261205-164553`: 3 epochs of 1,383 steps of 128 clips
@@ -426,3 +546,7 @@ The user had said not to stop for questions. Each of these is open to change:
   measured.
 - The LayerNorm fault, the memory fault and the first-pictures fault are
   written up as drafts in `reports/`; nothing was sent.
+- No world action model was downloaded or run (see "Looked at after the
+  stop"). Closing the gap between 9 of 10 and 10 of 10 with CaP-X, which is
+  the camera-found position of the cubes, is work for the branch
+  `franka-stacking-capx`, not for this one.
