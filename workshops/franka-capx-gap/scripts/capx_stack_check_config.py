@@ -22,6 +22,13 @@ The settings files it can write (the first word of the command):
 - measure-beside: the same program, changed in one place: it sets the red cube
   down on the table next to the green cube. The run shows what the check
   prints for the case the picture models got wrong.
+- measure-truth: the reference program of "measure", unchanged, with one line
+  truth("<step>") added after eight of its steps and after the check. Each
+  prints where the simulator itself has the two cubes and the gripper, how
+  far the gripper is open, the simulator's "task completed", and where
+  CaP-X's observation has the cubes at that moment. Set beside what CaP-X
+  prints for SAM 3 and the grasp, the run shows at which step a trial is lost
+  (scripts/capx_truth_report.py reads the run's log).
 - position-check: CaP-X's settings for several turns with picture comparison
   (franka_robosuite_cube_stack_multiturn_vdm.yaml), with two additions to its
   texts: the first prompt tells the writer to begin every program with the
@@ -35,8 +42,8 @@ The settings files it can write (the first word of the command):
   line was added to both.)
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
-  capx_stack_check_config.py results-name <measure|measure-beside|position-check|position-check-rules>
+  capx_stack_check_config.py <measure|measure-beside|measure-truth|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
+  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|position-check|position-check-rules>
       prints the name of the results folder the settings of that kind name
 """
 
@@ -125,9 +132,92 @@ BESIDE_LINES = (
     "place_pos[2] = green_pos[2] - green_ext[2]/2 + red_ext[2]/2 + 0.01"
 )
 
+# What measure-truth adds. CaP-X gives every program the simulator object as
+# the name env and runs the program with one dictionary for all its names, so
+# a function defined in the program sees env (capx/envs/tasks/base.py:153-174
+# and :187-205).
+#
+# The helper reads the simulator's state itself (env.robosuite_env.sim.data),
+# not CaP-X's observation. The observation is not the present state: robosuite
+# hands back values it stored at its last reset() or step()
+# (robosuite/environments/base.py:300-304, :392-428, :467), CaP-X lets the
+# cubes fall the 1 cm they are placed above the table with 50 raw simulator
+# steps that refresh nothing (capx/envs/simulators/robosuite_cubes.py:112 and
+# :133-136), and CaP-X refreshes the hand's pose only when the gripper opens or
+# closes, not when the arm moves (robosuite_base.py:140-150 against :174-208).
+# The first run of this kind, which read the observation
+# (runs/capx-position-measure-truth-20261205-232512), showed both: the same
+# hand position before and after a move, and both cubes 11 mm higher before
+# the arm's first move than after it.
+#
+# What a truth line holds, all in the frame of the robot's base, in which
+# CaP-X's get_object_pose and sample_grasp_pose also answer (control.py:257-264
+# and :396-400 use the camera's pose relative to the base; the base body is
+# "fixed_mount0_base", robosuite_base.py:80):
+# - red, green: the centers of robosuite's cubeA and cubeB, the same numbers
+#   robosuite's own success check reads (robosuite/environments/manipulation/
+#   stack.py:284-285 and :410-411);
+# - gripper: the place of the body "gripper0_right_eef" (robosuite_base.py:81);
+#   axis: the direction of that body's own z axis, the direction the gripper
+#   points in;
+# - opening: the first finger joint's position divided by 0.04 m, as CaP-X
+#   computes the gripper's opening (robosuite/robots/robot.py:472-473,
+#   robosuite_base.py:79 and :312), 1 for open;
+# - completed: env.task_completed(), which is robosuite's success check and
+#   what CaP-X reports as "task completed" (robosuite_cubes.py:195-197);
+# - stored red, stored green: the cube centers as CaP-X's observation holds
+#   them at that moment (robosuite_cubes.py:156-219), to show how far what
+#   CaP-X sees is behind the simulator.
+# The helper holds no braces and no "${" (see CHECK_LINES).
+TRUTH_MARK = "TRUTH"
+TRUTH_HELPER = """\
+def truth(stage):
+    import numpy as truth_np
+    def truth_turn(q):
+        w, x, y, z = q
+        return truth_np.array([[1 - 2*(y*y + z*z), 2*(x*y - w*z), 2*(x*z + w*y)],
+                               [2*(x*y + w*z), 1 - 2*(x*x + z*z), 2*(y*z - w*x)],
+                               [2*(x*z - w*y), 2*(y*z + w*x), 1 - 2*(x*x + y*y)]])
+    truth_rs = env.robosuite_env
+    truth_data = truth_rs.sim.data
+    truth_base_turn = truth_turn(truth_data.xquat[env.base_link_idx])
+    def truth_in_base(p):
+        return truth_base_turn.T @ (truth_np.array(p) - truth_data.xpos[env.base_link_idx])
+    def truth_show(values):
+        return [round(float(v), 4) for v in values]
+    truth_axis = truth_base_turn.T @ truth_turn(truth_data.xquat[env.gripper_link_idx])[:, 2]
+    truth_arm = truth_rs.robots[0]
+    truth_finger = truth_data.qpos[truth_arm._ref_gripper_joint_pos_indexes[truth_arm.arms[0]][0]]
+    truth_stored = env.get_observation()["cube_poses"]
+    print("TRUTH", stage,
+          "| red", *truth_show(truth_in_base(truth_data.body_xpos[truth_rs.cubeA_body_id])),
+          "| green", *truth_show(truth_in_base(truth_data.body_xpos[truth_rs.cubeB_body_id])),
+          "| gripper", *truth_show(truth_in_base(truth_data.xpos[env.gripper_link_idx])),
+          "| axis", *truth_show(truth_axis),
+          "| opening", round(float(truth_finger) / env.gripper_metric_length, 3),
+          "| completed", int(bool(env.task_completed())),
+          "| stored red", *truth_show(truth_stored["primary"][:3]),
+          "| stored green", *truth_show(truth_stored["secondary"][:3]))
+"""
+# The lines of CaP-X's reference program after which a truth line is printed,
+# in the program's order, and the name of the step each one ends.
+TRUTH_STAGES = (
+    ('pick_pos, pick_quat = sample_grasp_pose("red cube")', "grasp-chosen"),
+    ("goto_pose(pick_pos, pick_quat, z_approach=0.1)", "at-grasp"),
+    ("close_gripper()", "closed"),
+    ("goto_pose(post_pick_pos, pick_quat)", "lifted"),
+    ('green_pos, _, _ = get_object_pose("green cube", return_bbox_extent=False)', "green-again"),
+    ("goto_pose(place_pos, pick_quat, z_approach=0.1)", "at-place"),
+    ("open_gripper()", "opened"),
+    ("goto_pose(post_place_pos, place_quat)", "moved-up"),
+)
+# The step that follows the check lines (the arm is at its home pose then).
+TRUTH_END_STAGE = "end"
+
 RESULTS_NAME = {
     "measure": "franka_cube_stack_position_measure",
     "measure-beside": "franka_cube_stack_position_measure_beside",
+    "measure-truth": "franka_cube_stack_position_measure_truth",
     "position-check": "franka_cube_stack_position_check",
     "position-check-rules": "franka_cube_stack_position_check_rules",
 }
@@ -154,6 +244,31 @@ def beside_code_of(oracle_code: str) -> str:
     return oracle_code.replace(ORACLE_HEIGHT_LINE, BESIDE_LINES)
 
 
+def truth_line(stage: str) -> str:
+    return f'truth("{stage}")'
+
+
+def truth_code_of(oracle_code: str) -> str:
+    """CaP-X's reference program with the helper truth() defined before it and
+    one call of it after each line named in TRUTH_STAGES. No line of the
+    reference program is changed or moved."""
+    lines = oracle_code.split("\n")
+    for anchor, _ in TRUTH_STAGES:
+        found = sum(line.strip() == anchor for line in lines)
+        if found != 1:
+            raise ValueError(f"CaP-X's reference program holds the line '{anchor}' {found} times, not once; "
+                             "the truth lines cannot be placed")
+    stage_after = dict(TRUTH_STAGES)
+    out = []
+    for line in lines:
+        out.append(line)
+        if line.strip() in stage_after:
+            indent = line[: len(line) - len(line.lstrip())]
+            out.append(indent + truth_line(stage_after[line.strip()]))
+    return ("# Truth lines (added by this workshop): what the simulator itself has, printed after each step\n"
+            + TRUTH_HELPER + "\n".join(out))
+
+
 def with_check(program: str) -> str:
     return program.rstrip("\n") + "\n\n# Position check (added by this workshop)\n" + CHECK_LINES
 
@@ -161,10 +276,13 @@ def with_check(program: str) -> str:
 def fixed_program_config(base: dict, program: str, mode: str) -> dict:
     """Settings that run one fixed program plus the check lines, and ask no
     model anything. The run is started with CaP-X's option --use-oracle-code,
-    which makes CaP-X run the settings' oracle_code."""
+    which makes CaP-X run the settings' oracle_code. For measure-truth one more
+    truth line follows the check lines."""
     config = copy.deepcopy(base)
     cfg = config["env"]["cfg"]
     cfg["oracle_code"] = with_check(program)
+    if mode == "measure-truth":
+        cfg["oracle_code"] += truth_line(TRUTH_END_STAGE) + "\n"
     cfg.pop("multi_turn_prompt", None)      # no turn-by-turn question to a writer
     config["use_img_differencing"] = False  # no question to a picture model
     config["use_visual_feedback"] = False
@@ -215,7 +333,9 @@ def main(argv: list[str]) -> int:
     else:
         with open(task_path) as task_file:
             oracle_code = oracle_code_of(task_file.read())
-        program = oracle_code if mode == "measure" else beside_code_of(oracle_code)
+        program = {"measure": lambda code: code,
+                   "measure-beside": beside_code_of,
+                   "measure-truth": truth_code_of}[mode](oracle_code)
         config = fixed_program_config(base, program, mode)
     write_config(config, out_path)
     print(f"wrote {out_path} ({mode}; results folder name {RESULTS_NAME[mode]})")

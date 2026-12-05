@@ -17,7 +17,7 @@
 #   position-check-rules
 #                    The same as position-check, and the first prompt also
 #                    holds three rules for moving the cube. Same models.
-#   measure, measure-beside
+#   measure, measure-beside, measure-truth
 #                    Settings from the same generator that run a fixed program
 #                    ending with the same measurement, with CaP-X's option
 #                    --use-oracle-code. No model is named on the command line
@@ -52,7 +52,7 @@
 #   script's run record names the server that really answered.
 set -u
 
-usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth, default capx]"
 trials="${1:-}"
 run="${2:-}"
 expected_results_name="${3:-}"
@@ -65,7 +65,7 @@ if [ "$trials" -lt 1 ] || [ "$trials" -gt 10 ] || [ -z "$run" ] || [ -z "$expect
 fi
 case "$kind" in
     capx|position-check|position-check-rules) asks_models=yes ;;
-    measure|measure-beside) asks_models=no ;;
+    measure|measure-beside|measure-truth) asks_models=no ;;
     *) echo "$usage"; exit 2 ;;
 esac
 

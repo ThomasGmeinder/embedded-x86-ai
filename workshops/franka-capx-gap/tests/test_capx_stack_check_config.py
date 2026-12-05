@@ -8,6 +8,11 @@ settings file and task file that has the same shape. They prove:
 - the measuring settings run that program and ask no model anything;
 - the "beside" program differs from the reference program only in where the
   red cube is set down, and a changed reference program is refused;
+- the "truth" program is the reference program with nothing changed or moved,
+  plus the helper and one truth line after each of eight steps and one after
+  the check, and a reference program without one of those steps is refused
+  (that the program runs and prints lines the log reader understands is
+  proved in test_capx_truth_report.py);
 - the position-check settings keep CaP-X's texts and add the check lines and
   the finish rule, and CaP-X can still fill the text it sends after a turn;
 - the position-check-rules settings are the position-check settings plus the
@@ -36,16 +41,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import capx_stack_check_config as check  # noqa: E402
 
+# The stand-in has the steps of CaP-X's ORACLE_CODE (capx/envs/tasks/franka/
+# franka_pick_place.py:17-48 at CaP-X commit 53e9966), in its order.
 ORACLE = '''
 import numpy as np
 _, _, green_ext = get_object_pose("green cube", return_bbox_extent=True)
 _, _, red_ext = get_object_pose("red cube", return_bbox_extent=True)
 pick_pos, pick_quat = sample_grasp_pose("red cube")
+goto_pose(pick_pos, pick_quat, z_approach=0.1)
+close_gripper()
+post_pick_pos = pick_pos.copy()
+post_pick_pos[2] += 0.2
+goto_pose(post_pick_pos, pick_quat)
+
 green_pos, _, _ = get_object_pose("green cube", return_bbox_extent=False)
 place_pos = green_pos.copy()
 place_pos[2] = green_pos[2] + green_ext[2]/2 + red_ext[2]/2
+place_quat = np.array([0.0, 0.0, 1.0, 0.0])
 goto_pose(place_pos, pick_quat, z_approach=0.1)
 open_gripper()
+post_place_pos = place_pos.copy()
+post_place_pos[2] += 0.1
+goto_pose(post_place_pos, place_quat)
 '''
 TASK_FILE = f'PROMPT = """a prompt"""\n\nORACLE_CODE = """{ORACLE}"""\n\nclass Env:\n    pass\n'
 BASE = {
@@ -101,7 +118,8 @@ class OracleCodeTest(unittest.TestCase):
 
 class CheckLinesTest(unittest.TestCase):
     def test_they_hold_nothing_that_capx_would_fill_in_or_resolve(self):
-        for text in (check.CHECK_LINES, check.FIRST_PROMPT_ADDITION, check.TURN_PROMPT_ADDITION, check.MOTION_RULES):
+        for text in (check.CHECK_LINES, check.FIRST_PROMPT_ADDITION, check.TURN_PROMPT_ADDITION, check.MOTION_RULES,
+                     check.TRUTH_HELPER, check.truth_code_of(ORACLE)):
             for forbidden in ("{", "}", "${"):
                 self.assertNotIn(forbidden, text)
 
@@ -159,6 +177,46 @@ class FixedProgramConfigTest(unittest.TestCase):
     def test_a_reference_program_without_the_height_line_is_refused(self):
         with self.assertRaises(ValueError):
             check.beside_code_of(ORACLE.replace(check.ORACLE_HEIGHT_LINE, "place_pos[2] = 0.1"))
+
+
+class TruthProgramTest(unittest.TestCase):
+    def test_the_truth_program_is_the_reference_program_with_the_helper_and_one_line_after_each_step(self):
+        program = check.truth_code_of(ORACLE)
+        compile(program, "program", "exec")
+        comment, rest = program.split("\n", 1)
+        self.assertTrue(comment.startswith("# Truth lines (added by this workshop)"))
+        self.assertTrue(rest.startswith(check.TRUTH_HELPER))
+        lines = rest[len(check.TRUTH_HELPER):].split("\n")
+        added = [line for line in lines if line.startswith("truth(")]
+        # One line per step, in the order of the program's steps.
+        self.assertEqual(added, [check.truth_line(stage) for _, stage in check.TRUTH_STAGES])
+        self.assertEqual(len(added), 8)
+        # With the added lines taken out, the reference program is there unchanged.
+        self.assertEqual("\n".join(line for line in lines if not line.startswith("truth(")), ORACLE)
+        # Each added line follows the line of the step it reports.
+        for anchor, stage in check.TRUTH_STAGES:
+            self.assertEqual(lines[lines.index(anchor) + 1], check.truth_line(stage), stage)
+
+    def test_a_reference_program_without_one_of_the_steps_or_with_it_twice_is_refused(self):
+        for anchor, _ in check.TRUTH_STAGES:
+            with self.assertRaises(ValueError, msg=anchor):
+                check.truth_code_of(ORACLE.replace(anchor, "pass"))
+            with self.assertRaises(ValueError, msg=anchor):
+                check.truth_code_of(ORACLE + anchor + "\n")
+
+    def test_the_truth_settings_end_with_the_check_and_one_more_truth_line(self):
+        config = check.fixed_program_config(BASE, check.truth_code_of(ORACLE), "measure-truth")
+        program = config["env"]["cfg"]["oracle_code"]
+        compile(program, "program", "exec")
+        self.assertTrue(program.endswith(check.CHECK_LINES + check.truth_line(check.TRUTH_END_STAGE) + "\n"))
+        self.assertEqual(program.count("truth("), 1 + 8 + 1)   # the helper's first line, eight steps, the end
+        self.assertNotIn(check.TRUTH_END_STAGE, [stage for _, stage in check.TRUTH_STAGES])
+        self.assertNotIn("multi_turn_prompt", config["env"]["cfg"])
+        self.assertIs(config["use_img_differencing"], False)
+        self.assertIs(config["use_visual_feedback"], False)
+        self.assertEqual(config["output_dir"], "./outputs/franka_cube_stack_position_measure_truth")
+        # The other fixed programs get no truth line.
+        self.assertNotIn("truth(", check.fixed_program_config(BASE, ORACLE, "measure")["env"]["cfg"]["oracle_code"])
 
 
 class PositionCheckConfigTest(unittest.TestCase):
@@ -232,7 +290,7 @@ class PositionCheckConfigTest(unittest.TestCase):
         self.assertTrue(printed.getvalue().startswith(check.CHECK_MARK))
 
     def test_a_kind_without_a_program_writer_is_refused(self):
-        for mode in ("measure", "measure-beside", "no-such-kind"):
+        for mode in ("measure", "measure-beside", "measure-truth", "no-such-kind"):
             with self.assertRaises(ValueError):
                 check.position_check_config(BASE, mode)
 
@@ -284,7 +342,7 @@ class CommandTest(unittest.TestCase):
         return status, output.getvalue()
 
     def test_the_written_file_loads_and_names_its_results_folder_as_the_container_script_reads_it(self):
-        for mode in ("measure", "measure-beside", "position-check", "position-check-rules"):
+        for mode in ("measure", "measure-beside", "measure-truth", "position-check", "position-check-rules"):
             status, _ = self._run(mode, self.base, self.task, self.out)
             self.assertEqual(status, 0)
             text = Path(self.out).read_text()
@@ -298,12 +356,18 @@ class CommandTest(unittest.TestCase):
                 self.assertRegex(text, re.compile(r"^use_img_differencing: *true", re.MULTILINE))
                 self.assertEqual(written, check.position_check_config(BASE, mode))
             else:
-                self.assertTrue(written["env"]["cfg"]["oracle_code"].endswith(check.CHECK_LINES))
+                program = written["env"]["cfg"]["oracle_code"]
+                if mode == "measure-truth":
+                    self.assertEqual(written, check.fixed_program_config(BASE, check.truth_code_of(ORACLE), mode))
+                    self.assertTrue(program.endswith(check.CHECK_LINES + check.truth_line(check.TRUTH_END_STAGE) + "\n"))
+                else:
+                    self.assertTrue(program.endswith(check.CHECK_LINES))
                 self.assertNotRegex(text, re.compile(r"^use_img_differencing: *true|multi_turn_prompt:", re.MULTILINE))
 
     def test_results_name_prints_the_name_the_settings_of_that_kind_use(self):
         self.assertEqual(self._run("results-name", "measure"), (0, "franka_cube_stack_position_measure\n"))
         self.assertEqual(self._run("results-name", "measure-beside"), (0, "franka_cube_stack_position_measure_beside\n"))
+        self.assertEqual(self._run("results-name", "measure-truth"), (0, "franka_cube_stack_position_measure_truth\n"))
         self.assertEqual(self._run("results-name", "position-check"), (0, "franka_cube_stack_position_check\n"))
         self.assertEqual(self._run("results-name", "position-check-rules"),
                          (0, "franka_cube_stack_position_check_rules\n"))

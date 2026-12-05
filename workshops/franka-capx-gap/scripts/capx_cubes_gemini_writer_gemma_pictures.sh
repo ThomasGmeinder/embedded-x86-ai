@@ -58,11 +58,14 @@
 #                    The same as position-check, and the first prompt also
 #                    holds three rules for moving the cube (MOTION_RULES in
 #                    capx_stack_check_config.py). Results in their own folder.
-#   measure, measure-beside
+#   measure, measure-beside, measure-truth
 #                    No model at all: CaP-X runs a fixed program that ends with
 #                    the same measurement (its own reference program, or that
 #                    program changed to set the red cube down beside the green
-#                    one). Neither Gemma nor the relay is started and the key
+#                    one, or the reference program with a line of the
+#                    simulator's own positions printed after each step; read
+#                    that run's container.log with capx_truth_report.py).
+#                    Neither Gemma nor the relay is started and the key
 #                    file is not read, so a request to a model could only
 #                    fail. Results in outputs/oracle/, CaP-X's folder for runs
 #                    of a fixed program.
@@ -86,7 +89,7 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 picture_tokens=560
 relay="$here/picture_request_relay.py"
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth, default capx]"
 trials="${1:-}"
 limit="${2:-1080}"
 kind="${3:-capx}"
@@ -109,7 +112,7 @@ case "$kind" in
     position-check|position-check-rules)
         asks_models=yes; run_label="capx-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
-    measure|measure-beside)
+    measure|measure-beside|measure-truth)
         asks_models=no; run_label="capx-position-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
     *) echo "$usage"; exit 2 ;;

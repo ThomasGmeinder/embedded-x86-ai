@@ -148,6 +148,95 @@ fourth run, 15 trials, were made after that: the check's verdict was the same
 as CaP-X's "task completed" in every one. What the check printed is in
 RESEARCH.md.
 
+### Where a trial of the reference program is lost, 5 December 2026
+
+Question: at which step does a trial of CaP-X's reference program fail when
+SAM 3 finds the cubes? A new kind of run, `measure-truth`
+(`scripts/capx_stack_check_config.py`), runs the reference program unchanged
+and prints, after eight of its steps and after the check, where the simulator
+itself has both cubes and the gripper (the same values robosuite's success
+check reads, `robosuite/environments/manipulation/stack.py:284-285`).
+`scripts/capx_truth_report.py` reads the run's log and sets those values
+beside what SAM 3 and the grasp planner printed. No model is asked; nothing of
+CaP-X is edited. Not yet in RESEARCH.md.
+
+| Run, 5 December | Kind | Completed | CaP-X's elapsed time | Run folder |
+|---|---|---|---|---|
+| 23:33:16 to 23:34:13 | `measure-truth`, one trial, run first to time it | 1 of 1 | 51.49 s | `capx-position-measure-truth-20261205-233316` |
+| 23:35:07 to 23:38:41 | `measure-truth`, ten trials | 4 of 10 | 207.28 s | `capx-position-measure-truth-20261205-233507` |
+| 23:40:19 to 23:43:58 | `measure` (the same program without truth lines), ten trials, as the control | 5 of 10 | 212.70 s | `capx-position-measure-20261205-234019` |
+
+A first one-trial run (`capx-position-measure-truth-20261205-232512`) used an
+earlier form of the helper that read CaP-X's observation instead of the
+simulator. Its truth lines are wrong for that reason (see the first point
+below) and are not used; the reader refuses them.
+
+**How often the reference program completes the task.** Counted with the
+reader over every run of the fixed reference program with the check lines:
+on 4 December 0 of 1, 6 of 10, 9 of 10, 0 of 1 and 0 of 1 (15 of 23 trials);
+on 5 December the three runs of the table (10 of 21). Together 25 of 44. The
+two ten-trial runs without check lines further up gave 5 and 8 of 10. The 9
+of 10 is the best of six ten-trial runs (4, 5, 5, 6, 8, 9), not the program's
+rate. The start-up lines of the 9-of-10 run and of tonight's control are the
+same, the image is the same (`ryzerdocker:latest`, built 3 December), and the
+cubes start at other places in every run.
+
+**The truth lines do not change a trial.** The helper only reads values
+(`capx/envs/simulators/robosuite_cubes.py:195-219`), and the control without
+them completed 5 of 10 where the run with them completed 4 of 10.
+
+**What the ten trials with truth lines show** (distances in millimeters,
+"sideways" is the horizontal distance, from the reader's report on
+`runs/capx-position-measure-truth-20261205-233507/container.log`):
+
+- CaP-X's observation is not the simulator's present state. When the grasp is
+  chosen, the observation has both cubes 11 to 12 mm higher than they are, in
+  all ten trials: CaP-X places the cubes 1 cm above the table and lets them
+  fall with simulator steps that do not refresh the observation
+  (`robosuite_cubes.py:112`, `:133-136`). The camera picture belongs to the
+  same observation; that the picture SAM 3 gets first also shows the cubes
+  before they settled is not verified by a look at the picture.
+- SAM 3's center of a cube, at the start: 6 to 12 mm sideways and 14 to 24 mm
+  above the true center, in every trial. For the green cube while the gripper
+  holds the red cube: 8 to 12 mm sideways. No measurement was far off in this
+  run. (In the one failed trial of the 9-of-10 run of 4 December that second
+  measurement of the green cube lay 0.32 m from the first and 0.16 m higher,
+  `runs/capx-position-measure-20261204-223325/container.log:557` and `:575`.)
+- SAM 3's third side length, which the program takes as a cube's height: 36
+  to 67 mm for the green cube (true 50), 31 to 49 mm for the red cube (true
+  40). In the six trials in which the hand reached the place with the cube in
+  it, the red cube's center was then 41 to 70 mm above the green cube's
+  center; resting on the green cube it is 45 mm above. No trial was lost by
+  the height.
+- The grasp the planner chose: 2 to 19 mm sideways from the red cube's center
+  in nine trials and 35 mm in one; tilted 6 to 31 degrees against straight
+  down in nine trials and 66 degrees in one.
+- The arm does not arrive where it is sent. At the grasp the gripper was 3 to
+  20 mm sideways and between 15 mm below and 22 mm above the commanded point
+  (85 mm away in the trial with the 66 degree grasp). After the lift it was up
+  to 43 mm below the commanded height.
+
+Where each of the six failed trials was lost:
+
+| Trial | Lost | What the truth lines show |
+|---|---|---|
+| 1 | At the grasp | On its way the arm pushed the green cube 11 mm. The gripper stopped 13 mm sideways and 33 mm above the red cube's center, tilted 37 degrees, and closed on nothing. |
+| 5 | At the grasp | The planner's grasp was 35 mm off the cube's center and tilted 66 degrees. The arm pushed the red cube 48 mm away before the gripper closed. |
+| 10 | At the grasp | The gripper arrived 11 mm above the commanded point, 19 mm above the cube's center (22 mm when it had closed), and closed above the cube. |
+| 7 | While carrying | The cube was grasped and lifted 184 mm. When the hand reached the place, the cube lay on the table 54 mm from where it had started. The gripper was tilted 34 degrees at the grasp. |
+| 6 | At placing | The cube was let go 20 mm sideways from the green cube's center, slid to 26 mm when the gripper opened (the green cube's half side is 25 mm), and fell when the hand moved up. SAM 3's 12 mm error on the green cube is part of the 20 mm. |
+| 2 | After stacking | The cube lay on the green cube, 6 to 8 mm off its center, and the simulator said "completed" after the gripper opened and after the hand moved up. At the end of the program it lay on the table. In between the only arm motion is `home_pose()` of this workshop's check lines; whether that motion hit the cube is not determined (the trial's video would show it). The hand's "move up" had ended 80 mm sideways of the cube, tilted 50 degrees. |
+
+In this run the four completed trials had the gripper tilted 10 to 17 degrees
+when it arrived at the grasp; four of the six failed trials had it tilted 30
+to 47 degrees. That is one run of ten trials. The planned tilt, the only tilt
+known for the other runs, does not separate completed from failed trials
+there.
+
+Not measured: why the same program completes 10 of 10 with the simulator's
+own cube positions (whether that setup also takes its grasp from the planner
+was not read), and how often the check's `home_pose()` costs a trial.
+
 ## GaP (Graph-as-Policy)
 
 Ryzers commit `1c7893b`, package `packages/robotics/gap`. Its `config.yaml`
