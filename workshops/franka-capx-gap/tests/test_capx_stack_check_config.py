@@ -189,7 +189,7 @@ class PositionCheckConfigTest(unittest.TestCase):
         rules["env"]["cfg"]["prompt"] = prompt.replace(check.MOTION_RULES, "")
         rules["output_dir"] = plain["output_dir"]
         self.assertEqual(rules, plain)
-        # position-check holds no rules: it stays as it ran on 5 December 2026.
+        # position-check holds no rules, so that the two kinds can be compared.
         self.assertNotIn("Rules for moving the cube", plain["env"]["cfg"]["prompt"])
         self.assertEqual(plain, check.position_check_config(BASE, "position-check"))
         self.assertEqual(yaml.safe_dump(BASE), before)
@@ -204,6 +204,32 @@ class PositionCheckConfigTest(unittest.TestCase):
         self.assertIn("(0, 0, 1, 0)", orientation)
         self.assertIn("After open_gripper()", retreat)
         self.assertIn("raised by 0.1 in Z", retreat)
+
+    def test_both_writer_kinds_tell_the_writer_to_begin_every_program_with_the_numpy_import(self):
+        self.assertEqual(check.FIRST_LINE, "import numpy as np")
+        first_line_rule, position_check_rule = check.FIRST_PROMPT_ADDITION.splitlines()
+        self.assertTrue(first_line_rule.startswith("First line: every program you write must begin with the line "
+                                                   + check.FIRST_LINE + " as its very first line"))
+        self.assertTrue(position_check_rule.startswith("Position check: every program you write must end with"))
+        for mode in check.WRITER_KINDS:
+            prompt = check.position_check_config(BASE, mode)["env"]["cfg"]["prompt"]
+            # The sentence comes after CaP-X's own prompt and before the check lines, which stay the last lines.
+            self.assertEqual(prompt.count(first_line_rule), 1, mode)
+            self.assertLess(prompt.index(BASE["env"]["cfg"]["prompt"].rstrip("\n")), prompt.index(first_line_rule))
+            self.assertLess(prompt.index(first_line_rule), prompt.index(check.CHECK_LINES))
+            self.assertTrue(prompt.endswith(check.CHECK_LINES), mode)
+        # The check lines keep their own import: a program without the first line that uses no numpy
+        # of its own still runs to the check (run_check_lines gives them no np).
+        self.assertTrue(check.CHECK_LINES.startswith(check.FIRST_LINE + "\n"))
+        # A program that begins with the first line and uses np before the check lines runs through.
+        calls = []
+        program = check.FIRST_LINE + "\nplace = np.array([0.0, 0.0, 0.05])\n" + check.CHECK_LINES
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            exec(compile(program, "program", "exec"),
+                 {"home_pose": lambda: calls.append("home"),
+                  "get_object_pose": lambda name: (np.zeros(3), np.zeros(4), None)})
+        self.assertEqual(calls, ["home"])
+        self.assertTrue(printed.getvalue().startswith(check.CHECK_MARK))
 
     def test_a_kind_without_a_program_writer_is_refused(self):
         for mode in ("measure", "measure-beside", "no-such-kind"):

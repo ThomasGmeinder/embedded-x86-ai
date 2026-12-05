@@ -24,12 +24,15 @@ The settings files it can write (the first word of the command):
   prints for the case the picture models got wrong.
 - position-check: CaP-X's settings for several turns with picture comparison
   (franka_robosuite_cube_stack_multiturn_vdm.yaml), with two additions to its
-  texts: the first prompt tells the writer to end every program with the check
-  lines, and the prompt after each turn tells it to answer FINISH only when
-  the last check line's verdict is STACKED.
+  texts: the first prompt tells the writer to begin every program with the
+  numpy import and to end it with the check lines, and the prompt after each
+  turn tells it to answer FINISH only when the last check line's verdict is
+  STACKED.
 - position-check-rules: the same as position-check, and the first prompt also
   holds three rules for moving the cube (MOTION_RULES below). position-check
-  itself stays as it ran on 5 December 2026, so that the two can be compared.
+  itself holds no such rules, so that the two can be compared. (The runs of
+  the morning of 5 December 2026 were made before the sentence on the first
+  line was added to both.)
 
 Usage:
   capx_stack_check_config.py <measure|measure-beside|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
@@ -72,7 +75,15 @@ print("STACK CHECK: the red cube center is", check_height, "m above the green cu
 """
 
 # What position-check adds to CaP-X's first prompt, before the check lines.
-FIRST_PROMPT_ADDITION = """\
+# Its first sentence is there because the check lines import numpy at the
+# program's end: in the runs of 5 December 2026 without that sentence, 4 of 11
+# first programs used np before that import and stopped with "name 'np' is not
+# defined", each with the gripper closed on the cube (RESEARCH.md, Finding 6).
+# The check lines keep their own import, so that a program without the first
+# line that uses no numpy of its own still runs to the check.
+FIRST_LINE = "import numpy as np"
+FIRST_PROMPT_ADDITION = f"""\
+First line: every program you write must begin with the line {FIRST_LINE} as its very first line, before any other code. The import in the position check lines below comes too late for the code above it.
 Position check: every program you write must end with exactly the following lines, unchanged, as its last lines. They move the arm out of the camera's view, measure where both cubes are, and print one line that starts with STACK CHECK: and ends with the verdict STACKED or NOT STACKED.
 """
 

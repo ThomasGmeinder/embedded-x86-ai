@@ -461,9 +461,10 @@ of the run of 4 December.
   6 took a wrong number of values from a robot function ("too many
   values to unpack"; 8 such errors on 4 December), 4 used `np` without
   importing numpy, and in 2 the grasp sampler returned no grasp. The
-  four `np` errors are new. A likely reason, not tested: the check
-  lines import numpy at the end of the program, and the writer then
-  leaves the import out at the top.
+  four `np` errors are new. The reason, tested later that day (see
+  "Why programs stopped" below): the check lines import numpy at the
+  end of the program, and the writer then leaves the import out at the
+  top.
 - The one failed trial (2): nine programs, three of them stopped by an
   error, the last one cut off by the simulator's step limit. Every
   check line said NOT STACKED (centers 0.060 to 0.166 m apart) and the
@@ -554,6 +555,70 @@ the agent that wrote this finding. A run of ten trials with the rules
 was not made (the user's decision of 5 December 2026). The video and
 the frame sheets are in `runs/capx-position-check-rules-20261205-105607/`
 on this computer.
+
+**Why programs stopped, and a first line for the numpy import, 5
+December 2026.** The 13 stopped programs of the 11 trials without the
+rules, read from CaP-X's record of each trial:
+
+| Programs | What stopped them | Where |
+|---|---|---|
+| 4 | `name 'np' is not defined` | The first program of trials 1, 2, 8 and 9 of the ten-trial run. Each stopped after `close_gripper`, with the gripper closed on the red cube |
+| 2 | `sample_grasp_pose` found no grasp ("argmax of an empty sequence", `capx/integrations/franka/control.py:393`) | The second program of trials 2 and 9, each directly after an `np` error |
+| 6 | "too many values to unpack": the program takes two values from `get_object_pose`, which returns three | Trials 1, 2, 5 and 6, first to fifth program |
+| 1 | The simulator's step limit | Trial 2, ninth program |
+
+- The `np` error comes from the check lines of this workshop. They
+  begin with `import numpy as np` and stand at the program's end. In
+  the six runs with CaP-X's settings unchanged (20 trials, 56 programs,
+  no check lines) no program stopped on `np` and none found no grasp.
+- Tested without the robot: CaP-X's first prompt of the ten-trial run
+  was sent to the writer 20 times as it was, and 20 times with one
+  sentence added before the check lines ("every program you write must
+  begin with the line import numpy as np as its very first line"),
+  taking turns, with the settings CaP-X sends. Each returned program
+  was parsed, not run.
+
+  | First prompt | Programs | Use `np` before importing it | Begin with the import |
+  |---|---|---|---|
+  | As in the run of the morning | 20 | 10 | 3 |
+  | With the sentence on the first line | 20 | 0 | 20 |
+
+  The sentence is now in the first prompt of both kinds of run that
+  have a writer (`FIRST_PROMPT_ADDITION` in
+  `scripts/capx_stack_check_config.py`). The check lines keep their own
+  import. The 40 requests took two minutes; Google refused 14 tries and
+  the relay sent each again.
+- Not shown by this test: a robot trial with the new sentence has not
+  been run. Whether the two missing grasps go away with the `np` error
+  is not tested either; they are counted with it here only because
+  each followed one directly.
+- The unpack error is the writer's own: with CaP-X's settings unchanged
+  it stopped 8 of the 39 programs of the ten-trial run of 4 December.
+  Nothing was changed for it.
+
+**The cube lost at the lift: looked for in the stored numbers, not
+found.** For the 26 programs of the 11 trials without the rules that
+printed a grasp and a check line, the grasp CaP-X chose was set beside
+what became of the red cube:
+
+| What became of the red cube | Programs | Tilt of the grasp against "straight down", median (range) | Grasp point from the cube's measured center, sideways / below, median |
+|---|---|---|---|
+| Stacked | 10 | 21.9° (4.2° to 23.5°) | 13 mm / 11 mm |
+| Set down beside the green cube | 6 | 21.2° (2.5° to 24.4°) | 18 mm / 14 mm |
+| Stayed where it was (moved less than 20 mm) | 4 | 17.4° (4.5° to 25.5°) | 14 mm / 12 mm |
+| Ended somewhere else | 2 | 14.4° (9.0° to 14.4°) | 10 mm / 21 mm |
+| Not stacked, no measurement of the cube before the grasp | 4 | 30.7° (21.6° to 38.1°) | – |
+
+- The three programs of the trial with the rules had the same tilt
+  (20.6°, 21.2° and 21.2°); the first two lost the cube, the third
+  stacked.
+- Neither the tilt nor the place of the grasp on the cube separates the
+  programs that stacked from those that left the cube behind. So the
+  cube is also left behind without the rules (4 of these 26 programs),
+  and the lift of the rules is not shown to be the cause.
+- Not measured, and what a next step would have to measure: where the
+  fingers touch the cube when the gripper closes, and whether the arm
+  arrives where the program sends it.
 
 **The two picture models compared on one question, 5 December 2026.**
 "Is the red cube on the green cube?" was asked of both models on 38
@@ -648,7 +713,11 @@ this computer, not in the repository.
   trials. So the position check stays the basis of "finished" with
   either model.
 - **What now limits the count is the programs, not the stop decision.**
-  A third of the writer's programs stopped with an error. In the one
+  A third of the writer's programs stopped with an error. Four of these
+  errors, each in a trial's first program, came from where the check
+  lines import numpy; a sentence in the first prompt removed that in a
+  test of 20 programs without the robot (10 of 20 before, 0 of 20
+  after). In the one
   failed trial the red cube came off the green cube twice at the
   release, and twice the gripper closed without taking it along. Three
   rules for moving the cube, added to the prompt, were followed by the
@@ -701,8 +770,13 @@ this computer, not in the repository.
   - How much of the step from 3 to 9 of 10 is due to the position check
     alone. Gemma's token budget per picture changed between the two
     runs as well.
-  - Whether the four `np` errors come from the place of the numpy
-    import in the check lines.
+  - Whether a robot run with the sentence on the first line has fewer
+    stopped programs and more stacked trials. The sentence was tested
+    on the writer's first program without the robot; no trial has been
+    run with it.
+  - Whether the two programs in which the grasp sampler found no grasp
+    failed because the program before them stopped with the gripper
+    closed on the cube.
   - In the failed trial 2: whether placing with the grasp's
     orientation, a lift after the grasp and a move up after opening
     would have kept the red cube on the green one; and why two grasps
@@ -710,7 +784,9 @@ this computer, not in the repository.
   - Whether the three rules for moving the cube change the share of
     stacked trials. One trial was run with them.
   - Why the red cube fell out of the gripper during the lift in two
-    programs of that trial, and whether the lift itself causes it.
+    programs of that trial, and whether the lift itself causes it. The
+    grasp's tilt and its place on the cube do not explain it; where the
+    fingers touch the cube was not measured.
   - What the check prints while the gripper still holds the red cube
     above the green cube. That case was not measured; by its numbers
     the check could call it STACKED.
@@ -723,7 +799,12 @@ this computer, not in the repository.
 
 - The run with the position check has been made once. A repeat was not
   run (the user's decision of 5 December 2026).
-- The errors in the writer's programs of that run were counted, not
-  investigated. Trial 2's video was looked at frame by frame. One change
-  to the prompt, three rules for moving the cube, was tested in a single
+- The errors in the writer's programs of that run were read one by one.
+  For the `np` error a sentence was added to the first prompt and
+  tested on the writer alone; no robot trial has been run with it. The
+  "too many values to unpack" error was left as it is.
+- Trial 2's video was looked at frame by frame. One change to the
+  prompt, three rules for moving the cube, was tested in a single
   trial; a run of ten trials with it was not made.
+- Why a closed gripper leaves the cube behind or loses it at the lift
+  is not known.
