@@ -11,8 +11,13 @@ LeWM (LeWorldModel), trained from scratch for three epochs on 700 recorded
 episodes, learned to predict what the arm's own motion does to the picture: it
 passes three of four held-out checks, and the planner brings the hand to
 within 2.7 cm of its goal on average. It knows too little about where the
-cubes are: its embedding places the hand to 2.1 cm, but a cube that lies on
-the table only to 8 to 10 cm, and the cubes are 4 and 5 cm wide. The planner
+cubes are. The test: estimate the position of the hand and of each cube from
+the embedding (the 192 numbers the model makes of a picture, which are all
+the planner sees) and compare it with the true position from the simulator.
+For the hand the estimate is off by 2.1 cm on average. For a cube lying on
+the table it is off by about 10 cm (red) and 8 cm (green), where always
+answering the average position is off by 12 and 11 cm. The cubes are 4 and
+5 cm wide. The planner
 moves a cube to its goal about as often as a random policy does. It never
 placed a cube and never stacked: 0 of 30 trials each, where the scripted
 expert gets 30 of 30. That is in line with what is published for plain LeWM
@@ -114,8 +119,8 @@ ignores the cubes. Those figures came from a fit on 47 held-out episodes,
 which is too few: a cube lies still in most pictures of an episode, so the fit
 saw about as many cube positions as episodes, for 193 fitted numbers per
 coordinate. The fit on the 700 training episodes gives the figures above. The
-conclusion changes from "ignores the cubes" to "places the cubes too coarsely
-to grasp them".
+conclusion changes from "ignores the cubes" to "its estimate of where a cube
+is, is off by 7 to 10 cm, too much to grasp a cube 4 cm wide".
 
 ### The same checks after every epoch
 
@@ -150,10 +155,11 @@ epoch 3, the check's own fit and embeddings):
 | the same pictures, always answering the mean start position | 12.2 cm | 11.2 cm |
 
 So most of what the embedding holds about the red cube is where the hand is
-(a carried cube is at the hand). Where the red cube lies before it is touched,
-the embedding tells to 10 cm, hardly better than the 12 cm of a guess. It
-places the larger green cube to 7.6 cm. To grasp a cube 4 cm wide the planner
-would need about 1 cm.
+(a carried cube is at the hand). For a red cube that lies untouched, the
+position estimated from the embedding is off by about 10 cm on average,
+hardly better than the 12 cm of always answering the average position. For
+the larger green cube it is off by 7.6 cm against 11.2 cm. Both are far too
+much to grasp a cube 4 or 5 cm wide.
 
 ## The cause, as far as it is measured
 

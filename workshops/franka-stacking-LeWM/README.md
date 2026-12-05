@@ -6,9 +6,10 @@ Radeon graphics processor, and then steers the arm towards a **goal picture**
 by planning with the trained model. What came out is in
 [RESULTS.md](RESULTS.md). In short: after three epochs the model predicts the
 arm's own motion well and the planner brings the hand near its goal (11 of 30
-reach trials), but its embedding places a cube that lies on the table only to
-8 to 10 cm, and the planner never placed or stacked a cube (0 of 30 each; the
-scripted expert 30 of 30). The run made 3.3 % of the gradient steps of the
+reach trials), but it hardly knows where a cube is: a cube's position
+estimated from the model's 192 numbers per picture is off by 8 to 10 cm on
+average (the hand's by 2 cm; the cubes are 4 and 5 cm wide). The planner never
+placed or stacked a cube (0 of 30 each; the scripted expert 30 of 30). The run made 3.3 % of the gradient steps of the
 paper's recipe on a tenth of its data, so this is not yet a verdict on LeWM;
 RESULTS.md sets the two side by side and lists what others did about small
 objects.
