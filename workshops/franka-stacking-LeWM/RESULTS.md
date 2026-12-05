@@ -1,0 +1,311 @@
+# Results
+
+Everything below was measured on this computer (AMD Ryzen AI Max+ PRO 395,
+Radeon 8060S, 94 GB of memory) on 5 December 2026. Each figure is copied from
+the log or report of the run named beside it; the logs are in `runs/`, which
+is not in the repository.
+
+## In one paragraph
+
+LeWM (LeWorldModel), trained from scratch for three epochs on 700 recorded
+episodes, learned to predict what the arm's own motion does to the picture: it
+passes three of four held-out checks, and the planner brings the hand to
+within 2.7 cm of its goal on average. It knows too little about where the
+cubes are: its embedding places the hand to 2.1 cm, but a cube that lies on
+the table only to 8 to 10 cm, and the cubes are 4 and 5 cm wide. The planner
+moves a cube to its goal about as often as a random policy does. It never
+placed a cube and never stacked: 0 of 30 trials each, where the scripted
+expert gets 30 of 30. That is in line with what is published for plain LeWM
+on cube stacking (4.0 % against 3.0 % for a random policy, see the README).
+
+**This run is not the paper's training.** It made 4,149 gradient steps on
+210,000 recorded steps. The paper's recipe for its cube task is 10 epochs on
+10,000 episodes of 200 steps, which is about 127,000 gradient steps on
+2,000,000 recorded steps: this run is 3.3 % of that training and 10.5 % of
+that data. So the result says what three epochs on 700 episodes give, not
+what LeWM can do. The section "The cause, as far as it is measured" has the
+evidence.
+
+## The ladder: steering towards a goal picture
+
+Job `plan-eval-run1-20261205-191841`, weights `franka_run1`, epoch 3, held-out
+file `franka_heldout`. 30 trials per rung; every trial was run with all four
+policies from the same start and with the same goal. Successes of 30:
+
+| Rung | random | recorded actions replayed | scripted expert | LeWM with the planner |
+|---|---|---|---|---|
+| reach | 0 | 27 | 30 | **11** |
+| push or lift | 1 | 30 | 28 | **4** |
+| pick and place | 0 | 30 | 30 | **0** |
+| stack | 0 | 30 | 30 | **0** |
+
+The environment's distance to the goal, mean over the 30 trials, in cm: at the
+start, at the closest point of the trial, at the end.
+
+| Rung | random | scripted expert | LeWM with the planner |
+|---|---|---|---|
+| reach (the hand) | 10.5 / 7.9 / 11.8 | 10.5 / 0.4 / 0.4 | 10.5 / 2.7 / 3.7 |
+| push or lift (the cubes) | 7.9 / 6.7 / 7.7 | 7.9 / 1.2 / 1.5 | 7.9 / 6.3 / 7.6 |
+| pick and place (the cubes) | 15.2 / 14.8 / 15.5 | 15.2 / 0.7 / 0.7 | 15.2 / 14.8 / 16.3 |
+| stack | 17.8 / 17.2 / 18.3 | 17.8 / 0.3 / 0.3 | 17.8 / 17.2 / 18.1 |
+
+How to read it:
+
+- **Reach.** The planner moves the hand towards the goal (10.5 cm to 2.7 cm
+  at the closest), a random policy does not. It counts as a success only when
+  the hand stays within 2 cm for 10 control steps in a row, which happened in
+  11 of 30 trials. Three of the replayed recordings do not meet that rule
+  either (27 of 30).
+- **Push or lift.** 4 of 30 against 1 of 30 for the random policy; with 30
+  trials that is too few to call a difference, and the cubes' mean distance
+  to the goal is the same as with the random policy.
+- **Pick and place, stack.** The cubes end where they started.
+- The scripted expert reads the cubes' positions from the simulator, which the
+  model does not get. It shows that every rung can be done within its budget.
+- The library's answer "success" and the environment's own record of the
+  trial agreed in all 480 trials (the job stops when they differ).
+- A plan (300 action sequences, 30 rounds, 5 model steps ahead) took 1.5 to
+  1.6 s. A LeWM trial took 6.0 s (reach), 12.2 s (push or lift), 39.6 s (pick
+  and place) and 39.8 s (stack) on average.
+- Videos of the first two trials of every rung and policy are in the run's
+  folder `videos/`.
+
+### Beside CaP-X on the same scene
+
+From `../franka-capx-gap/RESULTS.md` (that workshop is on the branch
+`franka-capx-gap`), cube stacking, 10 trials per setup:
+
+| Who decides the motion | What finds the cubes | Stacked |
+|---|---|---|
+| CaP-X's reference program | the simulator's own values | 10 of 10 |
+| CaP-X's reference program | SAM 3 | 8 of 10 |
+| GPT-OSS-20B writes the program | the simulator's own values | 9 of 10 |
+| GPT-OSS-20B writes the program | SAM 3 | 2 of 10 |
+| Gemini writes the program, with the position check | SAM 3 | 9 of 10 |
+| This workshop's scripted expert | the simulator's own values | 30 of 30 |
+| LeWM with the planner | the picture only | 0 of 30 |
+
+The trials are not the same: CaP-X starts from fresh scenes and is given a
+sentence; here a trial starts from a state of a held-out episode at least 60
+control steps before its stack and is given the picture of the stack.
+
+## The four held-out checks of the trained model
+
+Job `model-checks-franka_run1-20261205-205248` (epoch 3): 560 clips of 13
+model steps from the 70 held-out episodes; the positions fit is made on 27,300
+pictures of the 700 training episodes (`--fit-on franka_train`) and measured
+on the 7,280 held-out pictures. Report `model_checks.json` in the run's
+folder.
+
+| Check | Result | Measured |
+|---|---|---|
+| one step | passed | error of the prediction 0.0355 against 0.2547 for "the picture does not change"; the ratio is 0.15, 0.12 and 0.14 with 1, 2 and 3 context pictures |
+| rollout | passed | after 5 model steps the prediction with the true actions is closer to the truth than with another clip's actions in 545 of 560 clips (error 0.124 against 1.210); after 10 steps in 97.7 % (0.236 against 1.573) |
+| rank | passed | the true action sequence is among the best 30 of 300 in 530 of 560 cases (by chance 10 %); median rank 1 |
+| positions | **not passed** | a straight-line fit on the embedding explains 0.96 of the spread of the hand's position (2.1 cm mean error; always answering the mean position: 12.6 cm), 0.47 of the red cube's (8.4 cm; 12.7 cm) and 0.55 of the green cube's (7.3 cm; 11.8 cm). The rule asks for more than 0.5 for all three. |
+
+The plan allows the second, long training run (10 epochs, about 8 hours) only
+when the first run passes the checks. It does not, so **Run 2 was not
+started**. The ladder was run on the weights of Run 1.
+
+**Correction.** The first version of this file gave 0.26 and 0.25 for the
+cubes (job `model-checks-franka_run1-20261205-191228`) and said that the model
+ignores the cubes. Those figures came from a fit on 47 held-out episodes,
+which is too few: a cube lies still in most pictures of an episode, so the fit
+saw about as many cube positions as episodes, for 193 fitted numbers per
+coordinate. The fit on the 700 training episodes gives the figures above. The
+conclusion changes from "ignores the cubes" to "places the cubes too coarsely
+to grasp them".
+
+### The same checks after every epoch
+
+Jobs `model-checks-franka_run1-20261205-205627` (epoch 1), `-205941`
+(epoch 2), `-205248` (epoch 3), all with the fit on the training episodes:
+
+| | Epoch 1 | Epoch 2 | Epoch 3 |
+|---|---|---|---|
+| one step: prediction error / "no change" | 0.1314 / 0.1703 | 0.0604 / 0.2688 | 0.0355 / 0.2547 |
+| rollout, 5 steps: true actions closer in | 484 of 560 | 542 of 560 | 545 of 560 |
+| rank: true sequence among the best 30 of 300 | 272 of 560 | 509 of 560 | 530 of 560 |
+| hand: explained, mean error | 0.95, 2.4 cm | 0.96, 2.2 cm | 0.96, 2.1 cm |
+| red cube: explained, mean error | 0.47, 8.4 cm | 0.47, 8.5 cm | 0.47, 8.4 cm |
+| green cube: explained, mean error | 0.54, 7.5 cm | 0.55, 7.3 cm | 0.55, 7.3 cm |
+
+The predictions got better with every epoch. What the embedding holds about
+the cubes did not change from the first epoch to the third. (The weights of
+epoch 1 are measured with batch-normalisation averages that lag behind, see
+below; that makes its first three rows look worse than the weights are.)
+
+### Where the cubes' half comes from
+
+Job `probe-cube-source-20261205-210447` (`runs/probes/probe_cube_source.py`,
+epoch 3, the check's own fit and embeddings):
+
+| | Red cube (the one that is carried) | Green cube |
+|---|---|---|
+| all pictures, fit on the embedding | 0.47 explained, 8.4 cm | 0.55, 7.3 cm |
+| all pictures, fit on the hand's position alone (3 numbers) | 0.42, 8.9 cm | 0.14, 10.6 cm |
+| the first two pictures of an episode (the cubes lie untouched), fit on all training pictures | 0.19, 10.5 cm | 0.54, 7.6 cm |
+| the same pictures, fit on the first two pictures of the training episodes | 0.23, 10.1 cm | 0.50, 7.7 cm |
+| the same pictures, always answering the mean start position | 12.2 cm | 11.2 cm |
+
+So most of what the embedding holds about the red cube is where the hand is
+(a carried cube is at the hand). Where the red cube lies before it is touched,
+the embedding tells to 10 cm, hardly better than the 12 cm of a guess. It
+places the larger green cube to 7.6 cm. To grasp a cube 4 cm wide the planner
+would need about 1 cm.
+
+## The cause, as far as it is measured
+
+**Was LeWM trained?** With the library's own training script, model and
+settings, with two differences: the LayerNorm replacement (README, fault 1)
+and the amount. In amount it is far from the paper (arXiv 2603.19312 v3,
+appendices D and E, read again on 5 December 2026; the gradient steps are
+computed from the paper's figures, not printed in it):
+
+| | The paper's cube task | This run |
+|---|---|---|
+| Episodes x steps | 10,000 x 200 = 2,000,000 | 700 x 300 = 210,000 (10.5 %) |
+| Epochs | 10 (the library's settings file says 100) | 3 |
+| Gradient steps of 128 clips | about 127,000 | 4,149 (3.3 %) |
+| Cubes in the scene | 1 | 2 |
+| A cube's position read from the embedding | r = 0.997 (table 4 of the paper) | 0.47 and 0.55 of the spread explained |
+
+**Was it the right data?** The right kind: pictures of 224 pixels and actions
+only, from a scripted policy, 5 control steps per model step, as in the
+paper's cube task. Not the right amount: a tenth of the paper's. The paper
+says that the method "relies on offline datasets with sufficient coverage" and
+gives no smallest amount. The published data ablation of the related DINO-WM
+on PushT goes from 0.08 success with 200 episodes over 0.48 with 1,000 to
+0.92 with 18,500.
+
+**Did the training converge, and was it stable?** Stable: the loss fell in
+every epoch, SIGReg settled between 2.1 and 2.5, no loss was "not a number",
+and after the last epoch training and validation agree. Not converged: the
+prediction error was still falling (validation 0.119, 0.055, 0.032) when the
+run ended, and it ended because its learning-rate schedule ended. The
+schedule is warm-up over 1 % of the steps and then a cosine down to zero at
+the last step of the last epoch (`scripts/train/lewm.py` lines 152 to 163 of
+the library; `stable_pretraining/module.py` lines 588 to 590 step it after
+every optimizer step). The weights of epoch 3 can therefore not simply be
+trained on; a longer training is a new run.
+
+**What that leaves open.** Two causes fit the measurements, and the
+measurements made here do not separate them:
+
+1. Too little training and data, by a factor of 31 and of 10. With its full
+   recipe the paper reads a cube's position almost exactly.
+2. A known weakness of plain LeWM when little of the picture moves. Three
+   follow-up papers of 2026 name it: the prediction loss costs little when
+   the model ignores a small object (arXiv 2610.03137), the class token
+   changes little during pick and place (arXiv 2610.09940), and plain LeWM
+   stacks three cubes in 4.0 % of the trials. That the cubes' figures did not
+   move from epoch 1 to epoch 3 while the predictions improved fits this
+   cause; three epochs are too few to rule out the first.
+
+**What others did about it** (read on 5 December 2026; none of it was run
+here):
+
+| Remedy | Published effect | Needs here |
+|---|---|---|
+| Two extra training losses on the embedding: read the hand's and the objects' positions from it, and read the action from two neighbouring embeddings (arXiv 2609.03565, code `zsibot/gawm`, built on the same library) | OGBench-Cube 74 % to 87 % | the positions the dataset already stores; a change of the training script; not tried on this graphics processor |
+| The second loss alone (arXiv 2610.03137) | pushing several objects 0.003 to 0.35; no gain on the single-cube task | a change of the training script |
+| More epochs on more episodes (the paper's own recipe) | r = 0.997 for the cube's position | recording 1.39 s per episode; 2.06 s per gradient step |
+| Patch features of a frozen DINOv2 in the place of LeWM's encoder (`prejepa.py` of the same library, DINO-WM) | OGBench-Cube 86 % against 72 to 74 %; 0.00 on robosuite Stack in another paper's table | a download of DINOv2; planning about 48 times slower |
+| Goal pictures of the steps in between (sub-goals) | 0.16 to 0.55 and 30 % to 76 % in two papers | the held-out episodes already hold them |
+
+No published work stacks cubes in robosuite from one goal picture by planning
+alone. The figures of this table and of the three follow-up papers come from
+a literature survey made with a helper agent on 5 December 2026; they were
+not checked against the papers a second time.
+
+## Training (Run 1)
+
+Job `train-franka_run1-20261205-164553`: 3 epochs of 1,383 steps of 128 clips
+on `franka_train`, 8,533 s in all, exit status 0. The three launch gates
+passed. 1.93 to 1.95 s per step in the progress lines of the third epoch.
+Weights:
+`data/checkpoints/franka_run1/weights_epoch_{1,2,3}.pt`.
+
+Loss, prediction part, SIGReg part (the regulariser that keeps the embeddings
+spread out):
+
+| Epoch | Mean over the epoch's training steps | Validation after the epoch |
+|---|---|---|
+| 1 | 0.5180 / 0.1162 / 4.464 | 3.7348 / 0.1190 / 40.181 |
+| 2 | 0.2551 / 0.0448 / 2.337 | 0.5391 / 0.0549 / 5.380 |
+| 3 | 0.2277 / 0.0373 / 2.115 | 0.2572 / 0.0316 / 2.507 |
+
+### Why the validation after epoch 1 looks nine times worse than training
+
+LeWM has two batch-normalisation layers (in its projector and in the
+predictor's projector). In training they use the statistics of the batch; in
+evaluation, which is the validation, the checks and the planner, they use
+averages stored during training. While the weights still move fast, the
+stored averages lag behind. An independent reproduction of LeWM describes
+this (arXiv 2608.10145, section 4.3, read on 5 December 2026). Measured here
+with `runs/probes/probe_batchnorm.py` on one batch of 128 training clips
+(jobs `probe-batchnorm-epoch1-20261205-191028` and
+`probe-batchnorm-unit-20261205-190856`):
+
+| | Epoch 1 | Epoch 3 |
+|---|---|---|
+| Stored mean of the projector's layer against the batch's mean, in batch spreads (median unit; 95 % unit) | 0.69; 1.85 | 0.056; 0.15 |
+| SIGReg with the batch's statistics | 2.82 | 2.20 |
+| SIGReg with the stored averages | 42.90 | 2.75 |
+| Prediction error with the batch's statistics | 0.048 | 0.030 |
+| Prediction error with the stored averages | 0.110 | 0.027 |
+
+So the weights of epoch 3 are calibrated and were used as trained; nothing
+was recalibrated. Weights taken from the middle of a run would have to be
+checked this way before any planning with them. The same probe shows that the
+graphics processor computes the layer like the processor does (relative
+difference of the layer's output in 32-bit: at most 4 in 10 million).
+
+## Measured times and the limits derived from them
+
+Every job got a time limit of twice its projection, a bound for its first
+progress line and one between two progress lines.
+
+| Job | Took | Limits given (whole job / first line / between lines) |
+|---|---|---|
+| Training, 3 epochs | 8,533 s | 18,920 / 12 / 256 s |
+| Batch-normalisation probe, 2 batches | 71 s and 67 s | 490 / 22 / 120 s, then 142 / 22 / 30 s |
+| Model checks, 70 clips (run first to time them) | 25 s | 82 / 22 / 30 s |
+| Model checks, 560 clips | 79 s | 162 / 22 / 16 s |
+| Model checks, 560 clips, with the positions fit on the 700 training episodes | 202 s (epoch 3), 196 s (epoch 2) | 766 / 22 / 20 s, then 404 / 22 / 20 s |
+| Probe of where the cubes' figures come from | 167 s | 392 / 22 / 20 s |
+| Ladder, 2 trials per rung with videos (run first to time it) | 236 s | 542 / 22 / 60 s |
+| Ladder, 30 trials per rung | 3,154 s (projected 3,316 s) | 6,632 / 22 / 80 s |
+
+## Decisions taken while the user was away
+
+The user had said not to stop for questions. Each of these is open to change:
+
+- What counts as passed in the four checks (function `verdicts` in
+  `src/franka_lewm/model_checks.py`), and that the plan's condition for Run 2
+  means all four.
+- The four rungs, their success conditions and step budgets
+  (`src/franka_lewm/plan_eval.py`), and running four policies per trial.
+- 30 trials per rung drawn evenly over the held-out episodes with seed 0.
+- The driver switch `radeonsi_sync_compile=true` for equal pictures.
+- The gradients gate with 128 clips.
+- Starting Run 1 and the full ladder (55 minutes) without asking.
+- Reading the stored averages of the weights files once with the Python
+  environment of the workshop `so101-smolvla` (reading only).
+
+## Not done, and open
+
+- Run 2 (10 epochs). Whether more epochs or more episodes make the cubes
+  readable is not known. Projected from this run (2,844 s per epoch of 1,383
+  steps; recording 974 s and checking 830 s per 700 episodes): 10 epochs on
+  the present data take 7.9 hours; 3,000 episodes take 70 minutes to record,
+  59 minutes to check, 138 GB of disk and 3.4 hours per epoch; the paper's
+  amount of gradient steps takes about 73 hours.
+- None of the remedies of the table above, and none of the helpers the README
+  lists (sub-goal pictures, hard-coded opening and closing of the gripper, a
+  prediction loss over several steps, a closer camera).
+- The size of the embedding that is in use (its effective rank) was not
+  measured.
+- The LayerNorm fault, the memory fault and the first-pictures fault are
+  written up as drafts in `reports/`; nothing was sent.

@@ -1,0 +1,11 @@
+# Recorded datasets and trained weights (tens of gigabytes). The leading slash
+# means this folder only: tests/data/ holds a small stored state a test needs.
+/data/
+
+# Logs, exit files and reports of runs. The probe programs that README.md and
+# RESULTS.md name stay in the repository.
+/runs/*
+!/runs/probes/
+
+# What Python leaves behind.
+__pycache__/

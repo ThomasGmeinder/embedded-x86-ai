@@ -1,0 +1,19 @@
+# The Franka cube dataset for stable-worldmodel's training script (scripts/train/lewm.py),
+# in the shape of the script's own config/data/ogb.yaml.
+#
+# frameskip 5: one model step is 5 control steps (0.25 s); the model's action input is the
+# 5 x 4 = 20 numbers of those steps; a clip is num_steps = 4 model steps (1 s): 3 pictures
+# of context and 1 to predict.
+# The model gets the pictures and the actions only. The other columns of the file (hand
+# and cube positions, simulator state, labels) are for the checks and the evaluation.
+#
+# name: a file in STABLEWM_HOME/datasets; a run sets it with data.dataset.name=<name>.h5
+dataset:
+  name: franka_train.h5
+  num_steps: ${eval:'${wm.num_preds} + ${wm.history_size}'}
+  frameskip: 5
+  keys_to_load:
+    - pixels
+    - action
+  keys_to_cache:
+    - action
