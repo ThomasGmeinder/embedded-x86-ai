@@ -464,15 +464,34 @@ of the run of 4 December.
   lines import numpy at the end of the program, and the writer then
   leaves the import out at the top.
 - The one failed trial (2): nine programs, three of them stopped by an
-  error. The first program that picked and placed without an error left
-  the red cube lying against the side of the green cube (check line:
-  centers 0.061 m apart, red center 0.008 m lower). Three more programs
-  picked and placed again
-  and left it 0.060 to 0.075 m away. Every check line said NOT STACKED,
-  the writer never answered "finish", and the trial ended at the
-  simulator's step limit. A sheet of every tenth frame of the trial's
-  video shows the same course. Why the placing misses was not
-  determined.
+  error, the last one cut off by the simulator's step limit. Every
+  check line said NOT STACKED (centers 0.060 to 0.166 m apart) and the
+  writer never answered "finish". All 301 frames of the trial's video
+  were looked at on 5 December; the programs are numbered 1 to 9:
+  - Programs 4 and 6 carried the red cube to the green cube and lost it
+    there. In program 4 the red cube sat off-center on the green cube
+    with the gripper open for four frames and came off in the frame in
+    which the arm left for its home pose; SAM 3's position of the green
+    cube was 0.046 m further on afterwards. In program 6 the red cube
+    came off while the gripper opened.
+  - Programs 7 and 8 closed the gripper without taking the red cube
+    along. The cube stayed on the table against the green cube (its
+    measured position changed by less than 0.01 m) while the empty
+    gripper went to the green cube and opened.
+  - Program 8 measured the green cube after the grasp, with the arm in
+    the camera's view: 0.040 to 0.043 m away from the readings before
+    and after.
+  - What the writer's programs do differently from CaP-X's reference
+    program: they place with the fixed orientation "gripper straight
+    down" and not with the grasp's orientation, so the hand turns with
+    the cube in it (by 63 and 46 degrees in programs 4 and 6, of which
+    24 and 10 degrees are tilt, computed from the printed grasp
+    orientations); they do not lift the cube after the grasp; they do
+    not move up after opening the gripper. Whether these three
+    differences cause the losses was not tested.
+  An earlier version of this file said that four programs "picked and
+  placed"; that was read from the check lines and from every tenth
+  frame, and is wrong for programs 7 and 8.
 - Before the ten trials a single trial was run and timed: stacked on its
   fourth program, 150.99 seconds, 5 requests to Google.
 
@@ -500,8 +519,9 @@ gone. The logs are in `runs/capx-position-check-20261205-090739/` and
   in 15 of 15 trials. In its one run with a program writer 9 of 10
   trials stacked and no trial was finished wrongly.
 - **What now limits the count is the programs, not the stop decision.**
-  A third of the writer's programs stopped with an error, and the one
-  failed trial placed the red cube beside the green one four times.
+  A third of the writer's programs stopped with an error. In the one
+  failed trial the red cube came off the green cube twice at the
+  release, and twice the gripper closed without taking it along.
 - **GaP stays in this workshop as a measured baseline.** If it is used
   further, its strengths point to packing and sorting jobs, to steering
   a VLA, and to producing training episodes, not to stacking.
@@ -549,8 +569,10 @@ gone. The logs are in `runs/capx-position-check-20261205-090739/` and
     runs as well.
   - Whether the four `np` errors come from the place of the numpy
     import in the check lines.
-  - Why the placing in the failed trial 2 left the red cube beside the
-    green one each time.
+  - In the failed trial 2: whether placing with the grasp's
+    orientation, a lift after the grasp and a move up after opening
+    would have kept the red cube on the green one; and why two grasps
+    closed without taking the cube along.
   - What the check prints while the gripper still holds the red cube
     above the green cube. That case was not measured; by its numbers
     the check could call it STACKED.
@@ -563,5 +585,6 @@ gone. The logs are in `runs/capx-position-check-20261205-090739/` and
 
 - The run with the position check has been made once. A repeat was not
   run (the user's decision of 5 December 2026).
-- The errors in the writer's programs and the misplacing in trial 2 of
-  that run were counted, not investigated.
+- The errors in the writer's programs of that run were counted, not
+  investigated. Trial 2's video was looked at frame by frame; no change
+  to the prompt or the programs was tested.
