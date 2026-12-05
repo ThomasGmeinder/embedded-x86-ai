@@ -9,7 +9,11 @@ under `~/.cache/stack-memory-agent-test/logs/`.
 CaP-X commit `53e9966`, Ryzers commit `1c7893b`, image `ryzerdocker:latest`.
 "Stacked" is the line "Task completed" of CaP-X's own `summaries.txt`.
 
-### Not run: these shipped settings need a model from a hosted service
+### Shipped settings that need a model from a hosted service
+
+Not run with the local models of the tables below. The first settings file
+was run later with a hosted program writer; see
+[Several turns with picture comparison](#several-turns-with-picture-comparison-4-and-5-december-2026).
 
 - `franka_robosuite_cube_stack_multiturn_vdm.yaml`,
   `franka_robosuite_cube_stack_multiturn_vdm_reduced_api.yaml`,
@@ -78,6 +82,71 @@ verified.
 | GPT-OSS-20B | SAM 3 | 1 of 10 | 2 of 10 |
 | GPT-OSS-20B | OWLv2 and SAM 2 | 3 of 10 | 1 of 10 |
 | GPT-OSS-20B | SAM 3, several turns | 2 of 10 | 2 of 10 |
+
+### Several turns with picture comparison, 4 and 5 December 2026
+
+Settings file `franka_robosuite_cube_stack_multiturn_vdm.yaml`; SAM 3 finds
+the cubes. What these runs mean is in [RESEARCH.md](RESEARCH.md), Finding 6.
+
+- The programs are written by `gemini-3.1-flash-lite` on Google's free tier.
+  The requests go through the relay `scripts/picture_request_relay.py`, which
+  holds the key.
+- The picture comparison is answered by Gemma 4 E4B on this computer
+  (llama.cpp, thinking off). CaP-X accepts only a name from its fixed list
+  for that model, so the option names `google/gemini-3.1-pro-preview` and
+  gives the local server's address. CaP-X's `summaries.txt` therefore shows
+  that name; the run's `record.txt` names the server that answered.
+- Scripts: `scripts/capx_cubes_gemini_writer_gemma_pictures.sh` on the
+  computer, `scripts/capx_cubes_gemini_writer_in_ryzers.sh` in the container.
+  The logs of these runs are in `runs/<run folder>/` on this computer, not in
+  the repository and not under `~/.cache/stack-memory-agent-test/logs/`.
+
+| Run | Settings | Stacked | Average reward | Time | Run folder |
+|---|---|---|---|---|---|
+| 4 December, 20:10 | CaP-X's file unchanged; Gemma with 121 tokens per picture | 3 of 10 | 0.316 | 567.44 s | `capx-gemini-writer-gemma-pictures-20261204-201031` |
+| 5 December, 09:05 | With the position check; Gemma with 576 tokens per picture; one trial, run first to time it | 1 of 1 | 1.000 | 150.99 s | `capx-position-check-20261205-090500` |
+| 5 December, 09:07 | The same, ten trials | 9 of 10 | 0.911 | 859.23 s | `capx-position-check-20261205-090739` |
+
+The position check (`scripts/capx_stack_check_config.py`, kind
+`position-check`) writes a settings file from CaP-X's own when a run starts;
+CaP-X is not edited. It adds seven lines to the first prompt that every
+program must end with: they move the arm home, measure both cubes with
+`get_object_pose` and print the height of the red cube's center above the
+green cube's, their horizontal distance and the verdict STACKED (at least
+0.02 m above and at most 0.04 m apart) or NOT STACKED. The prompt after each
+turn tells the writer to answer "finish" only on the verdict STACKED.
+
+In the ten trials of 5 December:
+
+- CaP-X reports 3.7 programs per trial on average (3.9 on 4 December) and a
+  "finish" answer in 9 trials (also 9 on 4 December, 6 of them with the cubes
+  not stacked).
+- 36 of the 37 programs end with the check lines unchanged. 12 programs
+  stopped with an error: 6 "too many values to unpack", 4 "name 'np' is not
+  defined", 2 "attempt to get argmax of an empty sequence" from the grasp
+  sampler.
+- Trial 2 failed: nine programs, no "finish", ended at the simulator's step
+  limit.
+- The relay logged 46 answered requests to Google and no refusal (4 December:
+  48 answered, 3 refused and sent again).
+
+The same check lines at the end of a fixed program, with no model asked
+(`--use-oracle-code True`, kinds `measure` and `measure-beside`), 4 December
+2026:
+
+| Program | Stacked | Time | Run folder |
+|---|---|---|---|
+| CaP-X's reference program | 6 of 10 | 211.11 s | `capx-position-measure-20261204-222302` |
+| CaP-X's reference program | 9 of 10 | 218.88 s | `capx-position-measure-20261204-223325` |
+| The reference program changed to set the red cube down beside the green cube | 0 of 5 | 127.75 s | `capx-position-measure-beside-20261204-222656` |
+| The same | 0 of 5 | 124.64 s | `capx-position-measure-beside-20261204-223712` |
+
+The first and the third run of this table, with one further single trial of
+the reference program (not stacked, `capx-position-measure-20261204-222147`),
+gave the 16 trials from which the two limits were set. The second and the
+fourth run, 15 trials, were made after that: the check's verdict was the same
+as CaP-X's "task completed" in every one. What the check printed is in
+RESEARCH.md.
 
 ## GaP (Graph-as-Policy)
 

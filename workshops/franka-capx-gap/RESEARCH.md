@@ -1,6 +1,7 @@
 # Research: what CaP-X and GaP can add to controlling a Franka arm
 
-Written on 4 December 2026. The measured figures of this workshop are in
+Written on 4 December 2026; the run of 5 December 2026 in
+[Finding 6](#finding-6) was added that day. The measured figures of this workshop are in
 [RESULTS.md](RESULTS.md); this file sets them beside what the two methods'
 own papers and documents say, and beside what other papers report.
 
@@ -33,7 +34,9 @@ Three facts carry this:
    come from the small local model that writes the program and from the
    models that find the cubes, not from the method. With a hosted writer
    over several turns the count was 3 of 10; there the decision when to
-   stop failed ([Finding 6](#finding-6)).
+   stop failed. With that decision taken from a measurement of the two
+   cubes instead of a picture model's description, the count was 9 of 10
+   in one run ([Finding 6](#finding-6)).
 
 On 4 December 2026 the user reported that a parallel agent session had
 concluded that GaP adds no value for stacking, and decided that cube
@@ -162,6 +165,7 @@ Cube stacking in robosuite, the task of this workshop:
 | RoboAuto paper, Table 11, 100 test scenes | RoboAuto / ASPIRE / CaP-Agent0 / RHO | 98 / 99 / 98 / 98 % |
 | This workshop, 10 trials, SAM 3 finds the cubes | CaP-X's reference program / GPT-OSS-20B local | 8 of 10 / 2 of 10 |
 | This workshop, 10 trials, SAM 3 finds the cubes, several turns ([Finding 6](#finding-6)) | Gemini 3.1 Flash-Lite, with Gemma 4 E4B local describing the pictures | 3 of 10 |
+| The same, with the position check of this workshop deciding "finished" ([Finding 6](#finding-6)) | Gemini 3.1 Flash-Lite | 9 of 10 |
 
 CaP-Agent0 is CaP-X's own agent with several turns, a skill library and
 several hosted models in parallel. RoboAuto's Table 11 comes from a
@@ -424,16 +428,62 @@ own "task completed", which it takes from the simulator.
 - A trial of a fixed program took about 17 seconds (the first of a run
   27 to 28), ten trials 211 and 219 seconds.
 
-The check is not yet proven where it is needed. For a run with a
-program writer, the script `scripts/capx_stack_check_config.py` writes a
-settings file from CaP-X's own: the first prompt tells the writer to end
-every program with the check lines, and the prompt after each turn tells
-it to answer "finish" only on the verdict STACKED. The picture
-description still reaches the writer, because CaP-X builds that part of
-the question itself. No run with a writer has been made with these
-settings. The runs' logs are kept on this computer in
+The logs of these runs are kept on this computer in
 `runs/capx-position-measure-20261204-*` and
 `runs/capx-position-measure-beside-20261204-*`, not in the repository.
+
+**The run with the position check and a program writer, 5 December
+2026.** For such a run the script `scripts/capx_stack_check_config.py`
+writes a settings file from CaP-X's own: the first prompt tells the
+writer to end every program with the check lines, and the prompt after
+each turn tells it to answer "finish" only on the verdict STACKED. The
+picture description still reaches the writer, because CaP-X builds that
+part of the question itself. Writer, picture model and task were those
+of the run of 4 December.
+
+| | 4 December, CaP-X's settings unchanged | 5 December, with the position check |
+|---|---|---|
+| Stacked (CaP-X's "task completed") | 3 of 10 | 9 of 10 |
+| Average reward | 0.316 | 0.911 |
+| "Finish" answers while the cubes were not stacked | 6 | 0 |
+| Programs per trial, average | 3.9 | 3.7 |
+| Time for the ten trials | 567.44 s | 859.23 s |
+| Requests to Google that were answered | 48 | 46 |
+
+- Each of the nine "finish" answers followed a check line with the
+  verdict STACKED, and CaP-X counted each of these trials as completed.
+- In trials 3, 4 and 7 the first program stacked the cubes. The six
+  other successful trials needed two to six programs.
+- The writer kept the check lines: 36 of the 37 programs end with them
+  unchanged.
+- 12 of the 37 programs stopped with an error and printed no check line:
+  6 took a wrong number of values from a robot function ("too many
+  values to unpack"; 8 such errors on 4 December), 4 used `np` without
+  importing numpy, and in 2 the grasp sampler returned no grasp. The
+  four `np` errors are new. A likely reason, not tested: the check
+  lines import numpy at the end of the program, and the writer then
+  leaves the import out at the top.
+- The one failed trial (2): nine programs, three of them stopped by an
+  error. The first program that picked and placed without an error left
+  the red cube lying against the side of the green cube (check line:
+  centers 0.061 m apart, red center 0.008 m lower). Three more programs
+  picked and placed again
+  and left it 0.060 to 0.075 m away. Every check line said NOT STACKED,
+  the writer never answered "finish", and the trial ended at the
+  simulator's step limit. A sheet of every tenth frame of the trial's
+  video shows the same course. Why the placing misses was not
+  determined.
+- Before the ten trials a single trial was run and timed: stacked on its
+  fourth program, 150.99 seconds, 5 requests to Google.
+
+What the comparison of the two days does not separate: besides the
+position check, Gemma's token budget per picture differed (121 on 4
+December, 560 on 5 December), and whether the two runs start from the
+same ten cube layouts is not verified. It is one run of ten trials;
+CaP-X's fixed reference program alone ranged from 6 to 9 of 10 between
+runs. What the run does show is that the wrong "finish" answers are
+gone. The logs are in `runs/capx-position-check-20261205-090739/` and
+`runs/timed-start/position-check-20261205/` on this computer.
 
 ## What follows for this workshop
 
@@ -441,13 +491,17 @@ settings. The runs' logs are kept on this computer in
   published 98 % have and this workshop's 2 of 10 lacks is a stronger
   program writer and a search over programs before the test.
 - **The decision "finished" should rest on a measurement, not on a
-  picture model's description** ([Finding 6](#finding-6)). The planned
+  picture model's description** ([Finding 6](#finding-6)). The
   replacement: every program ends by moving the arm out of the camera's
   view and printing how far the red cube's center is above the green
   cube's center, as SAM 3 and the depth camera measure it, and the
   writer may finish only on that figure. It is built and has unit
   tests. On fixed programs its verdict agreed with CaP-X's own result
-  in 15 of 15 trials. It has not run with a program writer yet.
+  in 15 of 15 trials. In its one run with a program writer 9 of 10
+  trials stacked and no trial was finished wrongly.
+- **What now limits the count is the programs, not the stop decision.**
+  A third of the writer's programs stopped with an error, and the one
+  failed trial placed the red cube beside the green one four times.
 - **GaP stays in this workshop as a measured baseline.** If it is used
   further, its strengths point to packing and sorting jobs, to steering
   a VLA, and to producing training episodes, not to stacking.
@@ -488,9 +542,15 @@ settings. The runs' logs are kept on this computer in
   - Why the first program of a trial misses the grasp.
   - The answers were read by one reader. A second judge with a written
     rubric did not grade them.
-  - For the position check: whether a program writer keeps the check
-    lines unchanged at the end of its programs and follows the rule to
-    finish only on the verdict STACKED.
+  - How much the 9 of 10 with the position check varies from run to
+    run. It was run once.
+  - How much of the step from 3 to 9 of 10 is due to the position check
+    alone. Gemma's token budget per picture changed between the two
+    runs as well.
+  - Whether the four `np` errors come from the place of the numpy
+    import in the check lines.
+  - Why the placing in the failed trial 2 left the red cube beside the
+    green one each time.
   - What the check prints while the gripper still holds the red cube
     above the green cube. That case was not measured; by its numbers
     the check could call it STACKED.
@@ -501,14 +561,7 @@ settings. The runs' logs are kept on this computer in
 
 ## Unfinished
 
-- The run of [Finding 6](#finding-6) (3 of 10) is not written up in
-  [RESULTS.md](RESULTS.md) yet, and that file's paragraph "Not run: these
-  shipped settings need a model from a hosted service" is overtaken by
-  it.
-- The position check of [Finding 6](#finding-6) has been measured on
-  fixed programs only. The run that matters, ten trials with Gemini 3.1
-  Flash-Lite writing the programs under the position-check settings, has
-  not been made. It needs Google's daily request limit, which was used
-  up on 4 December 2026.
-- The measurements of the position check are not in
-  [RESULTS.md](RESULTS.md).
+- The run with the position check has been made once. A repeat was not
+  run (the user's decision of 5 December 2026).
+- The errors in the writer's programs and the misplacing in trial 2 of
+  that run were counted, not investigated.
