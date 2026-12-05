@@ -186,15 +186,17 @@ much to grasp a cube 4 or 5 cm wide.
 ## The cause, as far as it is measured
 
 **Was LeWM trained?** With the library's own training script, model and
-settings, with two differences: the LayerNorm replacement (README, fault 1)
-and the amount. In amount it is far from the paper (arXiv 2603.19312 v3,
+settings, with three differences: the LayerNorm replacement (README, fault
+1), the amount, and the course of the learning rate (the row "Epochs" below;
+found on 5 December 2026 at 22:16, after the work had stopped, and not
+tested). In amount it is far from the paper (arXiv 2603.19312 v3,
 appendices D and E, read again on 5 December 2026; the gradient steps are
 computed from the paper's figures, not printed in it):
 
 | | The paper's cube task | This run |
 |---|---|---|
 | Episodes x steps | 10,000 x 200 = 2,000,000 | 700 x 300 = 210,000 (10.5 %) |
-| Epochs | 10 (the library's settings file says 100) | 3 |
+| Epochs | 10, stopped early on a learning-rate schedule laid out for the 100 epochs of the library's settings file (an author of LeWM in issue 52 of `lucas-maes/le-wm`: "we did setup training for 100 epoch but stop after 10 epoch"). By the schedule's formula the learning rate was still at about 98 % of its peak when they stopped | 3, on a schedule laid out for 3, so the learning rate fell to zero over the run |
 | Gradient steps of 128 clips | about 127,000 | 4,149 (3.3 %) |
 | Cubes in the scene | 1 | 2 |
 | A cube's position read from the embedding | r = 0.997 (table 4 of the paper) | 0.47 and 0.55 of the spread explained |

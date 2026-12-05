@@ -5,6 +5,14 @@ Found while training LeWM here with stable-worldmodel at commit
 Status: draft of 5 December 2026. Nothing was sent. Each point can become an
 issue; points 1, 2 and 5 can also become a small pull request.
 
+**Checked on 5 December 2026 at 22:16 against the repositories' issues:
+points 1 and 2 are already reported and closed, so they are not to be sent.**
+Point 1 is issue 280 of `galilai-group/stable-worldmodel` (its reporter
+measured that the two settings give the same learning-rate curve). Point 2
+is issue 52 of `lucas-maes/le-wm`; the author's answer there: "we did setup
+training for 100 epoch but stop after 10 epoch". Points 3 to 5 have no issue
+of their own (by the issues' titles).
+
 1. **The scheduler's `'interval': 'epoch'` has no effect.**
    `scripts/train/lewm.py` (lines 152 to 163) builds
    `LinearWarmupCosineAnnealingLR` with its lengths in optimizer steps and
