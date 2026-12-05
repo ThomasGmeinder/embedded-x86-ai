@@ -9,7 +9,9 @@ machine's graphics and must not.
 its own; the graphics stays with SmolVLA and SAM 3.
 
 Either way ``start`` returns when the server has logged its readiness line
-(one bounded wait, no retry loop) and answers at its health address.
+(one bounded wait, no retry loop) and answers at its health address. A port
+something already answers on is refused, and the refusal names the process
+that listens there and its parent (``port_holder``), read from /proc.
 """
 
 from __future__ import annotations
@@ -54,6 +56,69 @@ def server_answers(host: str, port: int, timeout_s: float = 0.5, path: str = "/h
         return requests.get(f"http://{host}:{port}{path}", timeout=timeout_s).status_code == 200
     except requests.RequestException:
         return False
+
+
+_LISTENING = "0A"  # the state column of /proc/net/tcp for a socket that accepts connections
+
+
+def _open_files(pid: int) -> set[str]:
+    """What the process's open files are, as /proc names them; empty for another user's process."""
+    directory = f"/proc/{pid}/fd"
+    found = set()
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return found
+    for name in names:
+        try:
+            found.add(os.readlink(f"{directory}/{name}"))
+        except OSError:  # closed since it was listed
+            pass
+    return found
+
+
+def _command_line(pid: int) -> str:
+    try:
+        words = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return "no longer running"
+    return " ".join(word.decode(errors="replace") for word in words if word) or "no command line"
+
+
+def _parent(pid: int) -> int | None:
+    try:
+        lines = Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    return next((int(line.split()[1]) for line in lines if line.startswith("PPid:")), None)
+
+
+def port_holder(port: int) -> str | None:
+    """Who listens on a local TCP port, for a person to read: each process's number and command
+    line, and its parent's. None when /proc shows no such process (nothing listens, the process is
+    another user's, or this is not Linux).
+
+    Read once from the kernel's own tables: the listening sockets of /proc/net/tcp and tcp6, then
+    the processes whose open files hold one of them."""
+    sockets = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text(encoding="ascii").splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()  # number, local address:port, remote, state, ..., the socket's inode as the tenth
+            if len(fields) > 9 and fields[3] == _LISTENING and int(fields[1].rsplit(":", 1)[1], 16) == port:
+                sockets.add(f"socket:[{fields[9]}]")
+    if not sockets:
+        return None
+    holders = []
+    for pid in sorted(int(name) for name in os.listdir("/proc") if name.isdigit()):
+        if sockets & _open_files(pid):
+            parent = _parent(pid)
+            child_of = f", a child of process {parent} ({_command_line(parent)})" if parent else ""
+            holders.append(f"process {pid} ({_command_line(pid)}){child_of}")
+    return "; ".join(holders) or None
 
 
 class GemmaServer:
@@ -128,9 +193,14 @@ class GemmaServer:
         return environment
 
     def start(self) -> "GemmaServer":
-        """Start the server and return when it listens. Refuses a port something already answers on."""
+        """Start the server and return when it listens. Refuses a port something already answers on,
+        and names the process that holds it."""
         if self.answers():
-            raise SetupFailure(f"something already answers at {self.base}; its settings are unknown")
+            holder = port_holder(self.port) or "a process /proc does not show (it may be another user's)"
+            raise SetupFailure(
+                f"something already answers at {self.base}; its settings are unknown. It is {holder}. "
+                "Stop it before starting again."
+            )
         command = self.command()
         name = self.runtime.name
         self.log_path.parent.mkdir(parents=True, exist_ok=True)

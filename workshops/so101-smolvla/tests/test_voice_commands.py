@@ -34,7 +34,7 @@ from so101_smolvla.voice.intents import (
     response_format,
 )
 from so101_smolvla.voice.microphone import Listener, OffsetRemover, at_level, dbfs
-from so101_smolvla.voice.server import RUNTIMES, GemmaServer
+from so101_smolvla.voice.server import RUNTIMES, GemmaServer, port_holder
 from so101_smolvla.voice.settings import BACKENDS, SetupFailure, check_ready, load_settings
 from so101_smolvla.voice.speech import SyntheticVoice
 
@@ -215,12 +215,21 @@ def test_the_server_refuses_a_port_something_already_answers_on(tmp_path, backen
     other = HTTPServer(("127.0.0.1", 0), Health)
     thread = threading.Thread(target=other.serve_forever, daemon=True)
     thread.start()
+    port = other.server_address[1]
     try:
-        with pytest.raises(SetupFailure, match="already answers"):
-            GemmaServer(tmp_path, port=other.server_address[1], backend=backend).start()
+        with pytest.raises(SetupFailure, match="already answers") as refused:
+            GemmaServer(tmp_path, port=port, backend=backend).start()
+        # The message names who holds the port: this process (the other server runs in it) and its parent.
+        message = str(refused.value)
+        assert message.startswith(f"SETUP FAILURE: something already answers at http://127.0.0.1:{port}; ")
+        assert f"It is process {os.getpid()} (" in message
+        assert f"), a child of process {os.getppid()} (" in message
+        assert port_holder(port) in message
     finally:
         other.shutdown()
         thread.join()
+        other.server_close()
+    assert port_holder(port) is None  # nothing listens there any more
     assert not (tmp_path / RUNTIMES[backend].log_name).exists()
 
 
