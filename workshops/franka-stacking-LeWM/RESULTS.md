@@ -209,6 +209,11 @@ measurements made here do not separate them:
    move from epoch 1 to epoch 3 while the predictions improved fits this
    cause; three epochs are too few to rule out the first.
 
+The section "What others measured with LeWM on cubes" below was added
+afterwards. It makes the first cause the better supported one: on this same
+simulated scene, plain LeWM trained on 20,000 demonstrations knows where the
+cubes are to 1 to 2 cm.
+
 **What others did about it** (read on 5 December 2026; none of it was run
 here):
 
@@ -224,6 +229,41 @@ No published work stacks cubes in robosuite from one goal picture by planning
 alone. The figures of this table and of the three follow-up papers come from
 a literature survey made with a helper agent on 5 December 2026; they were
 not checked against the papers a second time.
+
+## What others measured with LeWM on cubes
+
+Read first-hand on 5 December 2026 after 21:24: the LeWM paper in full, and
+the pages named below. "Position error" means: the position of the hand or of
+a cube is estimated from the embedding with a straight-line fit and compared
+with the true position.
+
+| Who | Trained on | Test | Result |
+|---|---|---|---|
+| The LeWM paper (arXiv 2603.19312 v3, appendices D to F) | one cube (OGBench-Cube), 10,000 episodes of 200 steps, 10 epochs | start at a state of a recorded episode; the goal is the picture 25 steps later; 50 steps allowed; success when the cube is within 4 cm | 74 %. No stacking, and no goal further away than 25 steps. Its own limitation: "Planning remains restricted to short horizons" |
+| Users of the LeWM code (issues 23, 89 and 113 of `lucas-maes/le-wm`) | the published weights | the same, but started before the cube was moved | "close to ~5 %" (issue 23): the 74 % counts trials whose cube is already within 4 cm of its goal at the start. The author's answer: "We are aware of this" |
+| arXiv 2610.01224, on the paper's cube task | the paper's data | the paper's test, 2,000 trials | 745 trials are solved at their start; of the 1,255 in which the cube has to move, 49.7 % |
+| arXiv 2610.01224, on **robosuite's Stack task** (the scene of this workshop) | 20,000 demonstrations made with MimicGen, 2,196,344 pictures of 224 pixels, 10 epochs | goal 25 steps ahead, 50 steps allowed; success when the cubes are within 4 cm and the hand within 2 cm; 2,000 trials | 30.1 % overall; 44.8 % of the 980 trials in which only the hand has to move; 16.1 % of the 1,020 trials in which a cube has to be moved by 4 cm or more. Position error (median): hand 3.15 cm, carried cube 1.82 cm, resting cube 0.96 cm; always answering the same position gives 8.93, 7.56 and 6.96 cm |
+| Sigma-LeWM (arXiv 2611.12732, section 5.5 and table 3) | cube stacking in IsaacSim, 1,000 demonstrations | the goal is the first picture of the finished stack | the figures are in its figure 6, which was not read as text this time (the README's 4.0 % is from the earlier reading). Its table 3: a fully trained LeWM on OGBench-Cube explains 0.93 of the spread of the cube's position and 0.84 of the hand's |
+| PyTorch World's LeWM example page (a small model, 96-pixel pictures, a UR10e arm with one cube) | a scripted policy's play data | reach, and pick and place, 16 trials each | reach 75 %, pick and place 0 %. Its explanation: carrying the cube needs a detour (go down, grasp, lift, carry) that a short planning horizon never finds attractive, and the cube is a small part of the picture |
+
+What this says about the run of this workshop:
+
+- **Plain LeWM can learn where the cubes are in this scene.** With 20,000
+  demonstrations and 10 epochs its position error for a cube is 1 to 2 cm
+  (median). Here, with 700 episodes and 3 epochs, it is 7 to 10 cm (mean; the
+  two figures are not the same statistic). This run had 29 times fewer
+  episodes and a tenth of the pictures.
+- **More episodes are the likelier remedy than more epochs.** Here the cubes'
+  figures did not move from epoch 1 to epoch 3. 700 episodes are 700
+  arrangements of the cubes at the start; 20,000 demonstrations are 20,000.
+  This is a conclusion from the two sources set side by side, not a
+  measurement.
+- **Even fully trained, plain LeWM is far from stacking.** The published test
+  asks for a goal 25 steps ahead, which is the "push or lift" rung of this
+  workshop's ladder; there plain LeWM gets 16 % on robosuite Stack when a cube
+  has to move. The rungs "pick and place" (goal 150 steps ahead) and "stack"
+  (goal: the finished stack) ask for more than any of these sources shows for
+  plain LeWM.
 
 ## Training (Run 1)
 
