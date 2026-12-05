@@ -1,7 +1,8 @@
 # Research: what CaP-X and GaP can add to controlling a Franka arm
 
-Written on 4 December 2026; the run of 5 December 2026 in
-[Finding 6](#finding-6) was added that day. The measured figures of this workshop are in
+Written on 4 December 2026; the runs of 5 December 2026 and the
+comparison of the two picture models in [Finding 6](#finding-6) were
+added that day. The measured figures of this workshop are in
 [RESULTS.md](RESULTS.md); this file sets them beside what the two methods'
 own papers and documents say, and beside what other papers report.
 
@@ -504,6 +505,127 @@ runs. What the run does show is that the wrong "finish" answers are
 gone. The logs are in `runs/capx-position-check-20261205-090739/` and
 `runs/timed-start/position-check-20261205/` on this computer.
 
+**Three rules for moving the cube in the first prompt, one trial, 5
+December 2026.** The kind of run `position-check-rules` of the same
+script adds three rules to the first prompt, the three steps named
+above for the failed trial 2: lift the cube 0.2 m after the grasp, place
+with the grasp's orientation, move the gripper 0.1 m up after opening
+it. All else is the run with the position check.
+
+- The trial stacked on its third program (CaP-X: 127.87 seconds; 4
+  requests to Google).
+- All three programs hold the three steps.
+- Programs 1 and 2 lost the red cube during the lift. In the trial's
+  video the cube is in the closed gripper above the table in frames 20
+  and 74 and on the table in frames 21 and 76. The arm then went to the
+  green cube with an empty gripper (check lines: centers 0.152 and
+  0.115 m apart). In the frames before the loss the cube sits turned
+  between the fingers. Why it fell was not determined.
+- Program 3 carried the cube over, set it down and moved up; the check
+  read 0.058 m above and 0.026 m apart.
+
+Set beside the 11 trials without the rules (the single timed trial and
+the ten trials), counted per program:
+
+| | Without the rules | With the rules |
+|---|---|---|
+| Trials stacked | 10 of 11 | 1 of 1 |
+| Programs | 41 | 3 |
+| Stopped with an error or by the step limit | 13 | 0 |
+| Ran to the check line | 28 | 3 |
+| Of these, verdict STACKED | 10 | 1 |
+
+- One trial decides nothing: three programs stand against 41.
+- The three steps are not what the successful programs have in common.
+  Of the ten programs that stacked without the rules, seven did not
+  lift the cube after the grasp.
+- Four programs without the rules already held all three steps (trial 1
+  of the ten-trial run, programs 2 to 5; the lift was 0.2 m once and
+  0.1 m three times). One stopped with an error, two left the centers
+  0.095 and 0.085 m apart, one stacked. Together with the rules trial
+  that is two stacks in six such programs that ran to the check; the
+  other programs stacked in 9 of 25.
+- So the results so far show no gain from the rules. They show that the
+  writer follows them, and a loss the rules do not address: the cube
+  falling out of the gripper during the lift.
+
+Which program holds which step was read from its `goto_pose` calls by
+the agent that wrote this finding. A run of ten trials with the rules
+was not made (the user's decision of 5 December 2026). The video and
+the frame sheets are in `runs/capx-position-check-rules-20261205-105607/`
+on this computer.
+
+**The two picture models compared on one question, 5 December 2026.**
+"Is the red cube on the green cube?" was asked of both models on 38
+pictures whose truth is known:
+
+- the last picture of each of the ten trials of 4 December (truth:
+  CaP-X's "task completed"; 3 stacked, 7 not);
+- every picture that a program of the 11 trials of 5 December without
+  the rules left after printing a check line (28 pictures; truth: the
+  check's verdict; 10 stacked, 18 not).
+
+All 38 were also looked at on one sheet, and each picture shows what its
+truth says. Each picture was asked three times, which makes 114 answers
+per model. The request was the picture followed by the question of our
+own described above (is the top face of the green cube covered, does
+the red cube rest on the table or on the green cube, and a last line
+"STACKED" or "NOT STACKED"). Gemma 4 E4B ran on this computer as the
+host script starts it: llama.cpp, thinking off, token budget 560.
+Gemini 3.1 Flash-Lite was asked through Google's API with no setting of
+its own changed. Both got temperature 1.0, as CaP-X sends it.
+
+| Pictures | Answers | Gemma 4 E4B right | Gemini 3.1 Flash-Lite right |
+|---|---|---|---|
+| Stacked | 39 | 39 | 39 |
+| Not stacked, 4 December (five beside, two apart) | 21 | 4 | 21 |
+| Not stacked, 5 December, centers up to 0.10 m apart | 42 | 11 | 42 |
+| Not stacked, 5 December, centers further apart | 12 | 11 | 12 |
+| All | 114 | 65 | 114 |
+
+- Gemma wrote STACKED in 88 of its 114 answers; 39 were due. It is
+  right where the cubes are stacked or far apart. In 45 of its 49 wrong
+  answers it wrote both that the top face of the green cube is visible
+  and that the red cube rests on the green cube.
+- Gemma answered right three times out of three for 19 of the 38
+  pictures and never for 13; Gemini answered right three times for all
+  38.
+- Seven of Gemma's answers put the verdict at the end of a sentence's
+  line and not on a line of its own. They are counted here by their
+  last words. Counted strictly by the last line Gemma has 61 right, 46
+  wrong and 7 without a verdict.
+- The same question on the ten pictures of 4 December gave Gemma 17 of
+  30 the day before and 13 of 30 this time.
+- Seconds per answer, median and longest: Gemma 0.7 and 2.2, Gemini 1.3
+  and 35.9. Over the 144 requests of this test Google refused 49 tries
+  with "too many requests" (HTTP 429) and left one without an answer
+  for 30 seconds. The relay sent each again and all 144 were answered.
+
+CaP-X's own request, which is what a run sends (the first prompt, the
+question, the picture before, the picture after), was put to Gemini on
+the last pair of pictures of each trial of 4 December, three times
+each. The 30 descriptions were read as for the table of the first test,
+by the same reader:
+
+| Model | Says "on top" for a cube lying beside (of 15) | Says "on top" for cubes apart (of 6) | Recognises a real stack (of 9) | Right answers (of 30) |
+|---|---|---|---|---|
+| Gemini 3.1 Flash-Lite, CaP-X's request | 9 | 0 | 9 | 21 |
+| Gemma 4 E4B, CaP-X's request, 576 tokens per picture (from the first test) | 13 | 0 | 7 | 15 |
+
+- Gemini's nine wrong answers are all three answers for each of the
+  beside trials 4, 5 and 9 ("placed on top of the green cube"). For the
+  beside trials 8 and 10 it wrote "next to" or "adjacent" in all six.
+- The last pictures of trials 4, 5 and 9 are among the 38 pictures.
+  Asked the direct question about that one picture, Gemini answered
+  NOT STACKED in 9 of 9. With Gemini the request decides the answer,
+  not the picture.
+
+What this comparison does not cover: one camera view, one wording of
+the direct question, one compressed version of Gemma (`Q4_0`), Gemini
+with its default settings, and no second judge for the 30 descriptions.
+The scripts and all answers are in `runs/picture-compare-20261205/` on
+this computer, not in the repository.
+
 ## What follows for this workshop
 
 - **Cube stacking goes on with CaP-X** (the user's decision). What the
@@ -518,10 +640,20 @@ gone. The logs are in `runs/capx-position-check-20261205-090739/` and
   tests. On fixed programs its verdict agreed with CaP-X's own result
   in 15 of 15 trials. In its one run with a program writer 9 of 10
   trials stacked and no trial was finished wrongly.
+- **Of the two picture models only Gemini tells a stack from a cube
+  lying beside, and only when asked directly.** On 38 pictures Gemini
+  3.1 Flash-Lite answered a direct question right in 114 of 114
+  answers, Gemma 4 E4B in 65. To CaP-X's own request, the one a run
+  sends, Gemini still said "on top" for three of the five beside
+  trials. So the position check stays the basis of "finished" with
+  either model.
 - **What now limits the count is the programs, not the stop decision.**
   A third of the writer's programs stopped with an error. In the one
   failed trial the red cube came off the green cube twice at the
-  release, and twice the gripper closed without taking it along.
+  release, and twice the gripper closed without taking it along. Three
+  rules for moving the cube, added to the prompt, were followed by the
+  writer in one trial; the results so far show no gain from them, and
+  in that trial the cube fell out of the gripper twice during the lift.
 - **GaP stays in this workshop as a measured baseline.** If it is used
   further, its strengths point to packing and sorting jobs, to steering
   a VLA, and to producing training episodes, not to stacking.
@@ -554,8 +686,10 @@ gone. The logs are in `runs/capx-position-check-20261205-090739/` and
     Gemma's answers. Only the enlarged 512 by 512 picture was tested.
   - The budget 1120: the server aborted with its default batch size, and
     no larger one was tried.
-  - Gemini's answers for the beside trials 8, 9 and 10, and at which
-    resolution Gemini reads a picture.
+  - At which resolution Gemini reads a picture.
+  - Google's limit of requests per minute for Gemini 3.1 Flash-Lite on
+    the free tier. Its page names none; in the comparison of the two
+    picture models 49 tries were refused.
   - Three requests left untested: thinking with CaP-X's order unchanged,
     the question of our own with thinking, and the guide's detection
     format ("detect red cube and green cube", answered with boxes).
@@ -573,6 +707,10 @@ gone. The logs are in `runs/capx-position-check-20261205-090739/` and
     orientation, a lift after the grasp and a move up after opening
     would have kept the red cube on the green one; and why two grasps
     closed without taking the cube along.
+  - Whether the three rules for moving the cube change the share of
+    stacked trials. One trial was run with them.
+  - Why the red cube fell out of the gripper during the lift in two
+    programs of that trial, and whether the lift itself causes it.
   - What the check prints while the gripper still holds the red cube
     above the green cube. That case was not measured; by its numbers
     the check could call it STACKED.
@@ -586,5 +724,6 @@ gone. The logs are in `runs/capx-position-check-20261205-090739/` and
 - The run with the position check has been made once. A repeat was not
   run (the user's decision of 5 December 2026).
 - The errors in the writer's programs of that run were counted, not
-  investigated. Trial 2's video was looked at frame by frame; no change
-  to the prompt or the programs was tested.
+  investigated. Trial 2's video was looked at frame by frame. One change
+  to the prompt, three rules for moving the cube, was tested in a single
+  trial; a run of ten trials with it was not made.
