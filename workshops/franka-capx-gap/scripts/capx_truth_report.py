@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reads the log of a cube stacking run of a kind with truth lines
-(measure-truth, measure-truth-base-box) and prints, for every trial, how far
+(measure-truth, measure-truth-base-box, measure-truth-top-grasp) and prints, for every trial, how far
 the measured cube positions and the grasp were off and at which step the red
 cube was lost.
 
@@ -17,7 +17,9 @@ measure-truth-base-box it is this workshop's function, which takes the box
 along the robot base's axes around the same points and prints the same lines.
 "Measured" below means what that function returned. CaP-X prints the grasp it
 chose ("Grasp sample position ...", "Grasp sample quaternion wxyz ...";
-capx/integrations/franka/control.py:271-277 and :411-415). This script sets
+capx/integrations/franka/control.py:271-277 and :411-415); in the kind
+measure-truth-top-grasp the grasp is this workshop's, straight down at the
+measured cube center, printed in the same two lines. This script sets
 the two beside each other. It measures nothing itself and decides nothing:
 every figure is a difference of two printed positions, in millimeters, and
 "task completed" is the simulator's and CaP-X's own.

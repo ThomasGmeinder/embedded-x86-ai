@@ -502,6 +502,98 @@ reference program's failed trials. Those are lost at the grasp (9 of 14 here,
 3 of 6 on 5 December), which comes from CaP-X's grasp planner, and at the
 hand's last move after the cube is set down (4 of 14 here). Not measured:
 the reference program with another grasp, and with another last move.
+(Another grasp was measured later on 6 December, next section: 31 of 31.)
+
+### The reference program with a straight-down grasp instead of CaP-X's grasp planner, 6 December 2026
+
+Question: does CaP-X's reference program complete the task when the grasp no
+longer comes from CaP-X's grasp planner?
+
+What was changed. A new kind of run, `measure-truth-top-grasp`
+(`scripts/capx_stack_check_config.py`), is the program of
+`measure-truth-base-box` with one line replaced: where the reference program
+asks CaP-X's grasp planner (`sample_grasp_pose("red cube")`,
+`capx/envs/tasks/franka/franka_pick_place.py:24`), it calls a function of
+this workshop, `top_grasp_pose("red cube")`. That function
+
+1. renews the camera picture, so that the cube is seen where it rests and not
+   12 mm higher (the first picture of a trial is from before the cubes
+   settled, sections above);
+2. asks SAM 3 once and takes the center of the box along the base's axes
+   around the cube's points as the grasp point (the cube position of the
+   section above);
+3. finds how far the cube is turned about the vertical: seen from above, the
+   rectangle of smallest area around the cube's points, tried at every whole
+   degree from 0 to 89; the hand is turned by that angle (between -44 and 45
+   degrees), so that the two fingers close on two opposite faces;
+4. returns that point with the gripper pointing straight down.
+
+Every other line of the reference program is CaP-X's, its last move included.
+Nothing of CaP-X is edited and no model is asked. The grasp is the kind
+CaP-X's own setup with the simulator's values uses, the one that completes
+10 of 10: the cube's center with the gripper straight down
+(`capx/integrations/franka/control_privileged.py:79-88`). The difference is
+that here the center comes from the camera.
+
+| Run, 6 December | Trials | Completed | CaP-X's elapsed time | Run folder |
+|---|---|---|---|---|
+| 10:57:32 to 10:58:28 | 1, run first to time it | 1 of 1 | 49.44 s | `capx-position-measure-truth-top-grasp-20261206-105732` |
+| 10:59:04 to 11:02:19 | 10 | 10 of 10 | 189.20 s | `capx-position-measure-truth-top-grasp-20261206-105904` |
+| 11:02:25 to 11:05:42 | 10 | 10 of 10 | 191.53 s | `capx-position-measure-truth-top-grasp-20261206-110225` |
+| 11:05:55 to 11:09:10 | 10 | 10 of 10 | 190.03 s | `capx-position-measure-truth-top-grasp-20261206-110555` |
+
+All four ended with exit status 0, and every program ran without an error.
+The figures are from `scripts/capx_truth_report.py` on each run's
+`container.log` (saved as `truth-report.txt` in each run folder) and from the
+line the new function prints for each grasp; distances are millimeters,
+"sideways" is the horizontal distance.
+
+**Answer: yes.** The reference program completed 31 of 31 trials: the
+simulator said "task completed" at the end of every one. With CaP-X's grasp
+planner it completed 17 of 31 on the same morning with the same cube position
+(5, 6 and 6 of 10), and 4 to 9 of 10 in the six ten-trial runs before that.
+
+| | CaP-X's grasp planner | Straight-down grasp, 31 trials |
+|---|---|---|
+| Grasp point from the red cube's true center | 2 to 19 sideways in nine trials, 35 in one (ten trials of 5 December) | 0 to 2 sideways, 1 to 2 above |
+| Grasp tilted against straight down | 6 to 31 degrees in nine trials, 66 in one (the same ten trials) | 0.0 degrees in all 31 |
+| Gripper from the point it was sent to, on arrival at the grasp | 3 to 20 sideways, 15 below to 22 above (the same ten trials) | 0 to 2 sideways, 1 to 7 above |
+| Gripper turned away from the direction it was sent in, on arrival | 0.0 to 2.6 degrees in the 17 completed trials of this morning, 13.7 and 23.9 in two failed ones | 0.0 to 0.3 degrees |
+| First finger after closing (1 open, 0 shut) | 0.35 to 0.99 in the 17 completed trials of this morning | 0.49 to 0.51 |
+| Red cube's rise at the lift (the program lifts 200) | 1 in the 9 trials of this morning that were lost at the grasp | 174 to 196 |
+| Red cube from the green cube's center when the gripper had opened | 1 to 25 sideways, 44 to 50 above (the 21 cubes of this morning that were set down) | 0 to 4 sideways, 45 above in all 31 |
+| Cube still on the green cube after the hand's last move | 17 of 21 | 31 of 31 |
+
+More from the 31 trials:
+
+- The red cube seen from above measured 38 to 40 by 38 to 40 (true 40 by 40).
+- The gripper did not push the red cube before it closed (0 in 30 trials, 1
+  in one) and the arm did not push the green cube (0 in all 31).
+- The measured green cube center with the red cube in the hand was 0 to 2
+  sideways and 1 above the true one; the placing height the program set was
+  46 above the green cube's center in all 31 (the red cube rests at 45).
+- The verdict of the check lines at the end was the same as the simulator's
+  "task completed" in all 31 trials.
+
+**What this shows and what it does not.**
+
+- The trials the reference program lost were lost to CaP-X's grasp planner
+  and to what follows from its tilted grasps. With a grasp at the measured
+  center, straight down, none was lost at the grasp, none while carrying and
+  none at the hand's last move.
+- The reference program's last move was not changed. It turns the hand to
+  "straight down, not turned" while lifting 0.1 m. After a tilted grasp that
+  turn swept the fingers past the cube (4 cubes knocked off this morning).
+  After a straight-down grasp it only turns the hand about the vertical, by
+  up to 45 degrees here, and no cube fell.
+- The new function differs from the planner's line in three things at once:
+  the grasp point, the tilt, and the renewed picture. Which of the three
+  matters most was not taken apart.
+- It holds for these two cubes: an object that stands flat, is narrower than
+  the open gripper and can be reached from above. It is not a replacement for
+  a grasp planner on other shapes.
+- Not measured: a program written by a model with this grasp (the model would
+  have to be given the function), and the setup with OWLv2 and SAM 2.
 
 ## GaP (Graph-as-Policy)
 

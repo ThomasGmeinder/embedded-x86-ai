@@ -17,7 +17,8 @@
 #   position-check-rules
 #                    The same as position-check, and the first prompt also
 #                    holds three rules for moving the cube. Same models.
-#   measure, measure-beside, measure-truth, measure-sam3, measure-truth-base-box
+#   measure, measure-beside, measure-truth, measure-sam3, measure-truth-base-box,
+#   measure-truth-top-grasp
 #                    Settings from the same generator that run a fixed program
 #                    ending with the same measurement, with CaP-X's option
 #                    --use-oracle-code. No model is named on the command line
@@ -28,6 +29,9 @@
 #                    with. measure-truth-base-box takes the cube position
 #                    from the box along the robot base's axes in place of
 #                    CaP-X's fitted box; SAM 3 is asked as before.
+#                    measure-truth-top-grasp does the same and also takes the
+#                    grasp straight down at that position in place of CaP-X's
+#                    grasp planner (CaP-X still starts the planner's server).
 #
 # This script does not hold the Google key. The host script
 # (capx_cubes_gemini_writer_gemma_pictures.sh) starts a relay on this computer
@@ -58,7 +62,7 @@
 #   script's run record names the server that really answered.
 set -u
 
-usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp, default capx]"
 trials="${1:-}"
 run="${2:-}"
 expected_results_name="${3:-}"
@@ -71,7 +75,7 @@ if [ "$trials" -lt 1 ] || [ "$trials" -gt 10 ] || [ -z "$run" ] || [ -z "$expect
 fi
 case "$kind" in
     capx|position-check|position-check-rules) asks_models=yes ;;
-    measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box) asks_models=no ;;
+    measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp) asks_models=no ;;
     *) echo "$usage"; exit 2 ;;
 esac
 

@@ -20,10 +20,15 @@ settings file and task file that has the same shape. They prove:
   writes a record the report understands is proved in
   test_capx_sam3_probe_report.py);
 - the "base box" program is the truth program with nothing changed or moved,
-  with the two functions before it and the two lines that point the name
+  with the helper's functions before it and the two lines that point the name
   get_object_pose at this workshop's function, and its settings end like the
   truth settings (what the function returns is proved in
   test_capx_base_box_pose.py);
+- the "top grasp" program is the base box program with the grasp function
+  before the truth program and with exactly one line changed: the line that
+  asks CaP-X's grasp planner calls this workshop's function instead; a
+  program without that line or with it twice is refused (what the function
+  returns is proved in test_capx_top_grasp_pose.py);
 - the position-check settings keep CaP-X's texts and add the check lines and
   the finish rule, and CaP-X can still fill the text it sends after a turn;
 - the position-check-rules settings are the position-check settings plus the
@@ -132,7 +137,9 @@ class CheckLinesTest(unittest.TestCase):
         for text in (check.CHECK_LINES, check.FIRST_PROMPT_ADDITION, check.TURN_PROMPT_ADDITION, check.MOTION_RULES,
                      check.TRUTH_HELPER, check.truth_code_of(ORACLE),
                      check.SAM3_PROBE_HELPER, check.sam3_probe_code_of(ORACLE),
-                     check.BASE_BOX_HELPER, check.base_box_code_of(check.truth_code_of(ORACLE))):
+                     check.BASE_BOX_HELPER, check.base_box_code_of(check.truth_code_of(ORACLE)),
+                     check.TOP_GRASP_HELPER,
+                     check.base_box_code_of(check.top_grasp_code_of(check.truth_code_of(ORACLE)))):
             for forbidden in ("{", "}", "${"):
                 self.assertNotIn(forbidden, text)
 
@@ -282,7 +289,7 @@ class Sam3ProbeProgramTest(unittest.TestCase):
 
 
 class BaseBoxProgramTest(unittest.TestCase):
-    def test_the_base_box_program_is_the_truth_program_with_the_two_functions_and_the_new_name_before_it(self):
+    def test_the_base_box_program_is_the_truth_program_with_the_helper_and_the_new_name_before_it(self):
         truth = check.truth_code_of(ORACLE)
         program = check.base_box_code_of(truth)
         compile(program, "program", "exec")
@@ -320,6 +327,65 @@ class BaseBoxProgramTest(unittest.TestCase):
         for mode, code in (("measure", ORACLE), ("measure-truth", check.truth_code_of(ORACLE)),
                            ("measure-sam3", check.sam3_probe_code_of(ORACLE))):
             self.assertNotIn("base_box", check.fixed_program_config(BASE, code, mode)["env"]["cfg"]["oracle_code"])
+
+
+class TopGraspProgramTest(unittest.TestCase):
+    def test_the_top_grasp_program_is_the_base_box_program_with_the_function_and_one_line_changed(self):
+        truth = check.truth_code_of(ORACLE)
+        program = check.base_box_code_of(check.top_grasp_code_of(truth))
+        compile(program, "program", "exec")
+        # The base box helper first (the grasp function uses its functions), then the grasp function.
+        comment, rest = program.split("\n", 1)
+        self.assertTrue(comment.startswith("# Cube position without the box fit (added by this workshop)"))
+        self.assertTrue(rest.startswith(check.BASE_BOX_HELPER))
+        comment, rest = rest[len(check.BASE_BOX_HELPER):].split("\n", 1)
+        self.assertTrue(comment.startswith("# Straight-down grasp at the measured cube center (added by this workshop)"))
+        self.assertTrue(rest.startswith(check.TOP_GRASP_HELPER))
+        # What follows is the truth program with exactly one line changed: the one that asks CaP-X's grasp planner.
+        after, before = rest[len(check.TOP_GRASP_HELPER):].split("\n"), truth.split("\n")
+        self.assertEqual(len(after), len(before))
+        changed = [(old, new) for old, new in zip(before, after) if old != new]
+        self.assertEqual(changed, [('pick_pos, pick_quat = sample_grasp_pose("red cube")',
+                                    'pick_pos, pick_quat = top_grasp_pose("red cube")')])
+        self.assertEqual(changed, [(check.ORACLE_GRASP_LINE, check.TOP_GRASP_LINE)])
+        # CaP-X's grasp planner is not asked anywhere in the program.
+        self.assertNotIn("sample_grasp_pose", program)
+        # The truth line of the step "grasp-chosen" still follows the changed line.
+        self.assertEqual(after[after.index(check.TOP_GRASP_LINE) + 1], check.truth_line("grasp-chosen"))
+
+    def test_a_program_without_the_grasp_line_or_with_it_twice_is_refused(self):
+        with self.assertRaises(ValueError):
+            check.top_grasp_code_of(ORACLE.replace(check.ORACLE_GRASP_LINE, "pass"))
+        with self.assertRaises(ValueError):
+            check.top_grasp_code_of(ORACLE + check.ORACLE_GRASP_LINE + "\n")
+
+    def test_the_helper_renews_the_picture_first_and_prints_its_mark(self):
+        lines = check.TOP_GRASP_HELPER.split("\n")
+        self.assertEqual(lines[0], "def top_grasp_pose(object_name):")
+        # The renewal is the line the SAM 3 records use, and it comes before the mask is asked for.
+        self.assertEqual(check.SAM3_PROBE_RENEW, "env.robosuite_env._update_observables(force=True)")
+        self.assertLess(lines.index("    " + check.SAM3_PROBE_RENEW),
+                        [i for i, line in enumerate(lines) if "base_box_best_mask(" in line][0])
+        self.assertIn(f'print("{check.TOP_GRASP_MARK}"', check.TOP_GRASP_HELPER)
+
+    def test_the_top_grasp_settings_end_with_the_check_and_one_more_truth_line(self):
+        program_in = check.base_box_code_of(check.top_grasp_code_of(check.truth_code_of(ORACLE)))
+        config = check.fixed_program_config(BASE, program_in, "measure-truth-top-grasp")
+        program = config["env"]["cfg"]["oracle_code"]
+        compile(program, "program", "exec")
+        self.assertTrue(program.endswith(check.CHECK_LINES + check.truth_line(check.TRUTH_END_STAGE) + "\n"))
+        self.assertEqual(program.count("truth("), 1 + 8 + 1)
+        self.assertNotIn("multi_turn_prompt", config["env"]["cfg"])
+        self.assertIs(config["use_img_differencing"], False)
+        self.assertIs(config["use_visual_feedback"], False)
+        self.assertEqual(config["output_dir"], "./outputs/franka_cube_stack_position_measure_truth_top_grasp")
+        # The other fixed programs keep CaP-X's grasp planner.
+        for mode, code in (("measure", ORACLE), ("measure-truth", check.truth_code_of(ORACLE)),
+                           ("measure-sam3", check.sam3_probe_code_of(ORACLE)),
+                           ("measure-truth-base-box", check.base_box_code_of(check.truth_code_of(ORACLE)))):
+            other = check.fixed_program_config(BASE, code, mode)["env"]["cfg"]["oracle_code"]
+            self.assertNotIn("top_grasp", other)
+            self.assertIn(check.ORACLE_GRASP_LINE, other)
 
 
 class PositionCheckConfigTest(unittest.TestCase):
@@ -394,7 +460,7 @@ class PositionCheckConfigTest(unittest.TestCase):
 
     def test_a_kind_without_a_program_writer_is_refused(self):
         for mode in ("measure", "measure-beside", "measure-truth", "measure-sam3", "measure-truth-base-box",
-                     "no-such-kind"):
+                     "measure-truth-top-grasp", "no-such-kind"):
             with self.assertRaises(ValueError):
                 check.position_check_config(BASE, mode)
 
@@ -447,7 +513,7 @@ class CommandTest(unittest.TestCase):
 
     def test_the_written_file_loads_and_names_its_results_folder_as_the_container_script_reads_it(self):
         for mode in ("measure", "measure-beside", "measure-truth", "measure-sam3", "measure-truth-base-box",
-                     "position-check", "position-check-rules"):
+                     "measure-truth-top-grasp", "position-check", "position-check-rules"):
             status, _ = self._run(mode, self.base, self.task, self.out)
             self.assertEqual(status, 0)
             text = Path(self.out).read_text()
@@ -473,6 +539,10 @@ class CommandTest(unittest.TestCase):
                     self.assertEqual(written, check.fixed_program_config(
                         BASE, check.base_box_code_of(check.truth_code_of(ORACLE)), mode))
                     self.assertTrue(program.endswith(check.CHECK_LINES + check.truth_line(check.TRUTH_END_STAGE) + "\n"))
+                elif mode == "measure-truth-top-grasp":
+                    self.assertEqual(written, check.fixed_program_config(
+                        BASE, check.base_box_code_of(check.top_grasp_code_of(check.truth_code_of(ORACLE))), mode))
+                    self.assertTrue(program.endswith(check.CHECK_LINES + check.truth_line(check.TRUTH_END_STAGE) + "\n"))
                 else:
                     self.assertTrue(program.endswith(check.CHECK_LINES))
                 self.assertNotRegex(text, re.compile(r"^use_img_differencing: *true|multi_turn_prompt:", re.MULTILINE))
@@ -484,6 +554,8 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(self._run("results-name", "measure-sam3"), (0, "franka_cube_stack_position_measure_sam3\n"))
         self.assertEqual(self._run("results-name", "measure-truth-base-box"),
                          (0, "franka_cube_stack_position_measure_truth_base_box\n"))
+        self.assertEqual(self._run("results-name", "measure-truth-top-grasp"),
+                         (0, "franka_cube_stack_position_measure_truth_top_grasp\n"))
         self.assertEqual(self._run("results-name", "position-check"), (0, "franka_cube_stack_position_check\n"))
         self.assertEqual(self._run("results-name", "position-check-rules"),
                          (0, "franka_cube_stack_position_check_rules\n"))

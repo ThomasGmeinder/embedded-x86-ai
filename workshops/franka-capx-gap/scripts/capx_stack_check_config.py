@@ -54,6 +54,18 @@ The settings files it can write (the first word of the command):
   reference program uses the cube position only for where and how high the
   red cube is set down; the grasp still comes from CaP-X's grasp planner.
   The check lines at the program's end measure with the same function.
+- measure-truth-top-grasp: the program of measure-truth-base-box with one
+  more change. The one line that asks CaP-X's grasp planner,
+  pick_pos, pick_quat = sample_grasp_pose("red cube"), is replaced by a call
+  of this workshop's top_grasp_pose. That function renews the camera picture
+  (the one CaP-X has at the program's start is from before the cubes settled
+  and shows them 12 mm too high), asks SAM 3 once, and returns the center of
+  the box along the base's axes as the grasp point and "straight down" as the
+  gripper's direction, turned about the vertical so that the fingers close on
+  two opposite faces of the cube. Why: 9 of the 14 failed trials of 6
+  December 2026 were lost at the grasp (RESULTS.md, "The reference program
+  with the cube position taken without the box fit"). Every other line of
+  the reference program is unchanged.
 - position-check: CaP-X's settings for several turns with picture comparison
   (franka_robosuite_cube_stack_multiturn_vdm.yaml), with two additions to its
   texts: the first prompt tells the writer to begin every program with the
@@ -67,8 +79,8 @@ The settings files it can write (the first word of the command):
   line was added to both.)
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
-  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|position-check|position-check-rules>
+  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
+  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules>
       prints the name of the results folder the settings of that kind name
 """
 
@@ -224,10 +236,12 @@ def truth(stage):
           "| stored red", *truth_show(truth_stored["primary"][:3]),
           "| stored green", *truth_show(truth_stored["secondary"][:3]))
 """
+# The one line of CaP-X's reference program that asks its grasp planner.
+ORACLE_GRASP_LINE = 'pick_pos, pick_quat = sample_grasp_pose("red cube")'
 # The lines of CaP-X's reference program after which a truth line is printed,
 # in the program's order, and the name of the step each one ends.
 TRUTH_STAGES = (
-    ('pick_pos, pick_quat = sample_grasp_pose("red cube")', "grasp-chosen"),
+    (ORACLE_GRASP_LINE, "grasp-chosen"),
     ("goto_pose(pick_pos, pick_quat, z_approach=0.1)", "at-grasp"),
     ("close_gripper()", "closed"),
     ("goto_pose(post_pick_pos, pick_quat)", "lifted"),
@@ -340,8 +354,10 @@ SAM3_PROBE_STAGES = ("start-stored", "start-fresh", "red-in-hand", "end")
 # them from here.
 OUTLIER_NEIGHBORS, OUTLIER_RATIO = 20, 2.0
 
-# What measure-truth-base-box adds: two functions and two lines that point the
-# name get_object_pose at the second function for the rest of the program.
+# What measure-truth-base-box adds: four functions and two lines that point
+# the name get_object_pose at the last function for the rest of the program.
+# (The work is split into four so that top_grasp_pose below takes the mask and
+# the points from the same two functions; each step exists once.)
 # CaP-X binds its own functions into the program's names again before every
 # program it runs (capx/envs/tasks/base.py:159-162 and :201-204), so the
 # change does not outlast the program.
@@ -363,7 +379,7 @@ OUTLIER_NEIGHBORS, OUTLIER_RATIO = 20, 2.0
 # The helper holds no braces and no "${" (see CHECK_LINES).
 BASE_BOX_MARK = "BASEBOX"
 BASE_BOX_HELPER = f"""\
-def base_box_of_mask(box_camera, box_rgb, box_mask):
+def base_points_of_mask(box_camera, box_rgb, box_mask):
     import numpy as box_np
     import open3d as box_o3d
     from capx.utils.depth_utils import depth_color_to_pointcloud as box_pointcloud
@@ -378,12 +394,16 @@ def base_box_of_mask(box_camera, box_rgb, box_mask):
     box_turn = box_np.array([[1 - 2*(box_y*box_y + box_z*box_z), 2*(box_x*box_y - box_w*box_z), 2*(box_x*box_z + box_w*box_y)],
                              [2*(box_x*box_y + box_w*box_z), 1 - 2*(box_x*box_x + box_z*box_z), 2*(box_y*box_z - box_w*box_x)],
                              [2*(box_x*box_z - box_w*box_y), 2*(box_y*box_z + box_w*box_x), 1 - 2*(box_x*box_x + box_y*box_y)]])
-    box_in_base = box_kept @ box_turn.T + box_np.asarray(box_camera["pose"][:3], dtype=float)
+    return box_kept @ box_turn.T + box_np.asarray(box_camera["pose"][:3], dtype=float), len(box_chosen[0])
+
+
+def base_box_of_mask(box_camera, box_rgb, box_mask):
+    box_in_base, box_all = base_points_of_mask(box_camera, box_rgb, box_mask)
     box_low, box_high = box_in_base.min(axis=0), box_in_base.max(axis=0)
-    return (box_low + box_high) / 2, box_high - box_low, len(box_kept), len(box_chosen[0])
+    return (box_low + box_high) / 2, box_high - box_low, len(box_in_base), box_all
 
 
-def base_box_object_pose(object_name, return_bbox_extent=False):
+def base_box_best_mask(object_name):
     import numpy as box_np
     from capx.utils.camera_utils import obs_get_rgb as box_obs_get_rgb
     box_api = capx_get_object_pose.__self__
@@ -393,8 +413,13 @@ def base_box_object_pose(object_name, return_bbox_extent=False):
     if len(box_results) == 0:
         raise ValueError("No sam3 detections")
     box_scores = [float(box_result["score"]) for box_result in box_results]
-    box_mask = box_results[int(box_np.argmax(box_scores))]["mask"]
-    box_center, box_sides, box_kept, box_all = base_box_of_mask(box_obs["robot0_robotview"], box_rgb, box_mask)
+    return box_obs["robot0_robotview"], box_rgb, box_results[int(box_np.argmax(box_scores))]["mask"], box_scores
+
+
+def base_box_object_pose(object_name, return_bbox_extent=False):
+    import numpy as box_np
+    box_camera, box_rgb, box_mask, box_scores = base_box_best_mask(object_name)
+    box_center, box_sides, box_kept, box_all = base_box_of_mask(box_camera, box_rgb, box_mask)
     box_quat = box_np.array([1.0, 0.0, 0.0, 0.0])
     print("{BASE_BOX_MARK}", object_name, "| best score", round(max(box_scores), 3), "of", len(box_scores), "masks |",
           box_kept, "of", box_all, "points kept")
@@ -410,19 +435,90 @@ capx_get_object_pose = get_object_pose
 get_object_pose = base_box_object_pose
 """
 
+# What measure-truth-top-grasp adds to the program of measure-truth-base-box:
+# one function, and its call in place of the line ORACLE_GRASP_LINE.
+#
+# What the function returns goes to CaP-X's goto_pose as the reference
+# program's pick_pos and pick_quat. Read in CaP-X and robosuite for it:
+# - goto_pose moves the link "panda_hand" (capx/serving/
+#   launch_pyroki_server.py:269-271 and :383) to the orientation it is given
+#   and puts it 0.107 m behind the position it is given, along the hand's own
+#   z axis (capx/integrations/franka/control.py:56 and :433-440). The
+#   quaternion (0, 0, 1, 0) is "gripper straight down" (control.py:143; the
+#   reference program's place_quat).
+# - The fingers slide along the hand's own y axis: robosuite mounts the
+#   gripper on the hand turned a quarter about z, and the two finger bodies
+#   are turned a quarter back and slide along their own y
+#   (robosuite/models/assets/grippers/panda_gripper.xml:14, :28-30 and
+#   :38-40). So with the quaternion of "straight down, then turned by the
+#   angle a about the vertical", (0, -sin(a/2), cos(a/2), 0), the fingers
+#   close along the direction (-sin a, cos a) of the base. The run checks
+#   this: the truth line after closing shows the first finger at 0.5 when the
+#   fingers hold the 40 mm cube face to face, and at 0.7 when they hold it by
+#   two edges.
+# - The picture CaP-X has when a program starts is from before the cubes
+#   settled: its reset() lets them fall the 1 cm with 50 raw simulator steps
+#   that renew nothing (capx/envs/simulators/robosuite_cubes.py:112 and
+#   :133-136). The grasp height comes from this picture, so the function
+#   renews it first (SAM3_PROBE_RENEW above; no simulator step).
+#
+# The function takes the mask and the points from the two functions of
+# BASE_BOX_HELPER, so the grasp point is the same box center that
+# get_object_pose returns in this kind of run. For the turn it looks at the
+# points from above and takes, of the rectangles turned by 0 to 89 degrees
+# against the base's axes, the one with the smallest area: for the cube that
+# is the one along its faces (a 40 mm square has 1600 mm2 along its faces and
+# 3200 mm2 at 45 degrees to them). A turn above 45 degrees is taken as the
+# same faces reached with a turn of 90 degrees less, so the hand turns by at
+# most 45 degrees. It prints its own line and then the grasp in the form of
+# CaP-X's two lines (control.py:411-414), which capx_truth_report.py reads.
+# The helper holds no braces and no "${" (see CHECK_LINES).
+TOP_GRASP_MARK = "TOPGRASP"
+TOP_GRASP_LINE = 'pick_pos, pick_quat = top_grasp_pose("red cube")'
+TOP_GRASP_HELPER = f"""\
+def top_grasp_pose(object_name):
+    import numpy as grasp_np
+    {SAM3_PROBE_RENEW}
+    grasp_camera, grasp_rgb, grasp_mask, _ = base_box_best_mask(object_name)
+    grasp_center, _, _, _ = base_box_of_mask(grasp_camera, grasp_rgb, grasp_mask)
+    grasp_points, _ = base_points_of_mask(grasp_camera, grasp_rgb, grasp_mask)
+    grasp_spans = []
+    for grasp_degree in range(90):
+        grasp_angle = grasp_np.radians(grasp_degree)
+        grasp_axes = grasp_np.array([[grasp_np.cos(grasp_angle), 0.0 - grasp_np.sin(grasp_angle)],
+                                     [grasp_np.sin(grasp_angle), grasp_np.cos(grasp_angle)]])
+        grasp_along = grasp_points[:, :2] @ grasp_axes
+        grasp_spans.append(grasp_along.max(axis=0) - grasp_along.min(axis=0))
+    grasp_degree = int(grasp_np.argmin([grasp_span[0] * grasp_span[1] for grasp_span in grasp_spans]))
+    grasp_footprint = grasp_spans[grasp_degree]
+    if grasp_degree > 45:
+        grasp_degree -= 90
+    grasp_half = grasp_np.radians(grasp_degree) / 2
+    grasp_quat = grasp_np.array([0.0, 0.0 - grasp_np.sin(grasp_half), grasp_np.cos(grasp_half), 0.0])
+    print("{TOP_GRASP_MARK}", object_name, "| picture renewed | hand turned", grasp_degree,
+          "degrees about the vertical | cube seen from above", round(1000 * float(grasp_footprint[0])), "x",
+          round(1000 * float(grasp_footprint[1])), "mm")
+    print("Grasp sample position for " + object_name + ": " + str(grasp_center))
+    print("Grasp sample quaternion wxyz for " + object_name + ": " + str(grasp_quat))
+    return grasp_center, grasp_quat
+
+
+"""
+
 RESULTS_NAME = {
     "measure": "franka_cube_stack_position_measure",
     "measure-beside": "franka_cube_stack_position_measure_beside",
     "measure-truth": "franka_cube_stack_position_measure_truth",
     "measure-sam3": "franka_cube_stack_position_measure_sam3",
     "measure-truth-base-box": "franka_cube_stack_position_measure_truth_base_box",
+    "measure-truth-top-grasp": "franka_cube_stack_position_measure_truth_top_grasp",
     "position-check": "franka_cube_stack_position_check",
     "position-check-rules": "franka_cube_stack_position_check_rules",
 }
 # The kinds whose settings ask a program writer; the others run a fixed program.
 WRITER_KINDS = ("position-check", "position-check-rules")
 # The kinds whose program prints truth lines; one more follows the check lines.
-TRUTH_KINDS = ("measure-truth", "measure-truth-base-box")
+TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-grasp")
 
 
 def oracle_code_of(task_file_text: str) -> str:
@@ -498,11 +594,27 @@ def sam3_probe_code_of(oracle_code: str) -> str:
 
 
 def base_box_code_of(program: str) -> str:
-    """A program with the two functions of BASE_BOX_HELPER defined before it
-    and the name get_object_pose pointed at base_box_object_pose. No line of
-    the program itself is changed or moved."""
+    """A program with the functions of BASE_BOX_HELPER defined before it and
+    the name get_object_pose pointed at base_box_object_pose. No line of the
+    program itself is changed or moved."""
     return ("# Cube position without the box fit (added by this workshop): the box along the robot base's axes\n"
             + BASE_BOX_HELPER + program)
+
+
+def top_grasp_code_of(program: str) -> str:
+    """A program with the function of TOP_GRASP_HELPER defined before it and
+    the one line that asks CaP-X's grasp planner replaced by a call of that
+    function. No other line is changed or moved. The function uses those of
+    BASE_BOX_HELPER, so the result is run only with them before it."""
+    lines = program.split("\n")
+    found = sum(line.strip() == ORACLE_GRASP_LINE for line in lines)
+    if found != 1:
+        raise ValueError(f"the program holds the line '{ORACLE_GRASP_LINE}' {found} times, not once; "
+                         "the grasp cannot be replaced")
+    out = [line.replace(ORACLE_GRASP_LINE, TOP_GRASP_LINE) if line.strip() == ORACLE_GRASP_LINE else line
+           for line in lines]
+    return ("# Straight-down grasp at the measured cube center (added by this workshop), in place of CaP-X's grasp planner\n"
+            + TOP_GRASP_HELPER + "\n".join(out))
 
 
 def with_check(program: str) -> str:
@@ -576,7 +688,9 @@ def main(argv: list[str]) -> int:
                    "measure-beside": beside_code_of,
                    "measure-truth": truth_code_of,
                    "measure-sam3": sam3_probe_code_of,
-                   "measure-truth-base-box": lambda code: base_box_code_of(truth_code_of(code))}[mode](oracle_code)
+                   "measure-truth-base-box": lambda code: base_box_code_of(truth_code_of(code)),
+                   "measure-truth-top-grasp": lambda code: base_box_code_of(top_grasp_code_of(truth_code_of(code))),
+                   }[mode](oracle_code)
         config = fixed_program_config(base, program, mode)
     write_config(config, out_path)
     print(f"wrote {out_path} ({mode}; results folder name {RESULTS_NAME[mode]})")
