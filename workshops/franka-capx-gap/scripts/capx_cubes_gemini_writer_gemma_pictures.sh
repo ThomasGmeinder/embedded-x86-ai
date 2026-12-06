@@ -50,8 +50,9 @@
 #
 # The word solver-patch (the fourth argument; only for the kinds gpt-oss-fixes
 # and measure-truth-top-grasp) makes the run with this workshop's one change
-# to CaP-X itself: goto_pose asks its inverse-kinematics solver again until
-# the answer no longer changes (issues/capx-goto-pose-repeat-solver.patch).
+# to CaP-X itself: goto_pose gives its inverse-kinematics solver the joints
+# the arm holds when it has no previous answer, and asks the solver again
+# until the answer no longer changes (issues/capx-goto-pose-repeat-solver.patch).
 # The container script applies the patch to CaP-X inside the container, which
 # Ryzers removes after the run, so the image stays as built. Such a run has
 # "solver-patch" in its name and a results folder of its own. Every run,
@@ -329,7 +330,7 @@ started: $(date +%Y-%m-%d_%H:%M:%S)
 EOF
 fi
 if [ -n "$change" ]; then
-    capx_state="changed inside the container by issues/${solver_patch##*/}, sha256 $(sha256sum "$solver_patch" | cut -d' ' -f1) (goto_pose asks its solver again until the answer no longer changes)"
+    capx_state="changed inside the container by issues/${solver_patch##*/}, sha256 $(sha256sum "$solver_patch" | cut -d' ' -f1) (goto_pose gives its solver the joints the arm holds when it has no previous answer, and asks again until the answer no longer changes)"
 else
     capx_state="as released (checked in the container before the run)"
 fi

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks that CaP-X's goto_pose is as released in this image and, when asked,
-# applies this workshop's one change to CaP-X itself: goto_pose asks its
-# inverse-kinematics solver again until the answer no longer changes
-# (issues/capx-goto-pose-repeat-solver.patch).
+# applies this workshop's one change to CaP-X itself: when goto_pose has no
+# previous answer of its inverse-kinematics solver, it gives the solver the
+# joints the arm holds, and it asks the solver again until the answer no
+# longer changes (issues/capx-goto-pose-repeat-solver.patch).
 # It runs INSIDE the image that `ryzers build capx llamacpp` makes.
 #
 # The change is made in the running container only. Ryzers starts the

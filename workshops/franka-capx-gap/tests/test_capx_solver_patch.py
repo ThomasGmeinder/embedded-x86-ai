@@ -8,6 +8,9 @@ prove:
 - the patch changes one file, CaP-X's Franka control module, in two places:
   the import from CaP-X's common module gains the repeat function, and
   goto_pose; nothing else;
+- in simulation, when CaP-X has no previous answer, goto_pose begins with
+  the joints its environment holds for the arm and the finger's opening in
+  meters, before either question, and does not read the observation;
 - the lines it adds ask for the point above with the point above's own
   target and for the point with the point's (CaP-X's commented-out loop,
   which the patch removes, asked for the point itself in both places), each
@@ -92,9 +95,25 @@ class PatchFileTest(unittest.TestCase):
                                      "        self._env.move_to_joints_blocking(joints)",
                                      '        self._log_step_update(text="Motion complete.")'])
 
+    def test_without_a_previous_answer_the_solver_is_given_the_joints_the_arm_holds(self):
+        code = [line.strip() for line in added(self.hunks[1]) if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(code[:5], [
+            "if self.cfg is None and not self.real:",
+            "self.cfg = np.append(",
+            "self._env._current_joints,",
+            "self._env._gripper_fraction * self._env.gripper_metric_length,",
+            ")",
+        ])
+        # It stands before both questions: before the branch of the point above.
+        lines = self.hunks[1]
+        self.assertLess(lines.index("+        if self.cfg is None and not self.real:"), lines.index("         if ("))
+        # The three names are the simulator environments' own (robosuite_base.py:74-79); the
+        # observation, which the cube tasks' reset leaves out of date, is not read.
+        self.assertEqual(sum("get_observation" in line for line in added(self.hunks[1])), 0)
+
     def test_each_point_is_asked_for_with_capx_repeat_function_and_its_own_target(self):
-        code = [line.strip() for line in added(self.hunks[1]) if not line.strip().startswith("#")]
-        self.assertEqual(code, [
+        code = [line.strip() for line in added(self.hunks[1]) if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(code[5:], [
             "if self.real:",
             "self.cfg = solve_ik_with_convergence(",
             "self.ik_solve_fn, quat_wxyz, z_offset_pos, self.cfg, max_iters=15",

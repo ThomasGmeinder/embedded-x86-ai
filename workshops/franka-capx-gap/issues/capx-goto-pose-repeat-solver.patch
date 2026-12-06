@@ -1,5 +1,5 @@
 diff --git a/capx/integrations/franka/control.py b/capx/integrations/franka/control.py
-index 5b23012..0565897 100644
+index 5b23012..8b5d5f9 100644
 --- a/capx/integrations/franka/control.py
 +++ b/capx/integrations/franka/control.py
 @@ -31,6 +31,7 @@ from capx.integrations.franka.common import (
@@ -10,7 +10,23 @@ index 5b23012..0565897 100644
  )
  from capx.utils.visualization_utils import (
      draw_oriented_bounding_box,
-@@ -447,55 +448,29 @@ class FrankaControlApi(ApiBase):
+@@ -442,60 +443,45 @@ class FrankaControlApi(ApiBase):
+         if self.real:
+             quat_wxyz = (vtf.SO3(wxyz=quat_wxyz) @ vtf.SO3.from_rpy_radians(0.0, 0.0, np.pi/4+np.pi/2)).wxyz
+ 
++        if self.cfg is None and not self.real:
++            # No previous answer yet: begin with the joints the arm holds, as
++            # FrankaLiberoPrivilegedApi does at its start. Without one the ik
++            # solver starts its search from the middle of every joint's range and
++            # for some targets ends in a posture that misses them. The 8th value
++            # is the finger joint in meters.
++            self.cfg = np.append(
++                self._env._current_joints,
++                self._env._gripper_fraction * self._env.gripper_metric_length,
++            )
++
+         if (
+             z_approach != 0.0
          ):  # If z_approach is not 0.0, approach the object from above by z_approach meters
              z_offset_pos = offset_pos + rot.apply(np.array([0, 0, -z_approach]))
  

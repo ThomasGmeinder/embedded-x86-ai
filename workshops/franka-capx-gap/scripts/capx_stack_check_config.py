@@ -630,7 +630,8 @@ IK_MARK = "IK"
 STAND_MARK = "STAND"
 # The kinds whose program prints truth lines; one more follows the check lines.
 TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-grasp")
-# The one change to CaP-X itself that a run can be made with: goto_pose asks
+# The one change to CaP-X itself that a run can be made with: goto_pose gives
+# its solver the joints the arm holds when it has no previous answer, and asks
 # its solver again until the answer no longer changes, with CaP-X's own
 # function for that (issues/capx-goto-pose-repeat-solver.patch). The run
 # applies that file to CaP-X inside its container

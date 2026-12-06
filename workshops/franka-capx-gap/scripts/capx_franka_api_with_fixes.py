@@ -94,7 +94,10 @@ The IK line is printed once per point. CaP-X as released asks once per
 point, and the line is as described. With this workshop's change to CaP-X
 (issues/capx-goto-pose-repeat-solver.patch; a run started with the word
 solver-patch) goto_pose itself asks again until the answer no longer
-changes. The questions for one point then share one line of another form:
+changes, and when it has no previous answer (the first goto_pose of a run)
+it gives the solver the joints the arm is told to hold, so "previous" is
+never "-" in such a run. The questions for one point then share one line of
+another form:
 previous is what the first question was given, "questions" is how many
 CaP-X asked and whether the last answer was within CaP-X's 0.001 of the one
 before, "first answers off" is the hand against the point for each of the

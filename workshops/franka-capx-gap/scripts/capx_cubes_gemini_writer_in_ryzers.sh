@@ -62,7 +62,8 @@
 # (capx_solver_patch_in_ryzers.sh check). With the word solver-patch (only
 # for gpt-oss-fixes and measure-truth-top-grasp) that script then applies
 # issues/capx-goto-pose-repeat-solver.patch to CaP-X in this container:
-# goto_pose asks its solver again until the answer no longer changes. That
+# goto_pose gives its solver the joints the arm holds when it has no previous
+# answer, and asks its solver again until the answer no longer changes. That
 # is the one case in which something of CaP-X is changed, and only until the
 # container ends.
 #
