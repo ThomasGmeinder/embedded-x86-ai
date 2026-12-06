@@ -1,7 +1,10 @@
 # Issue for capgym/cap-x: `goto_pose` asks the joint solver once and never tells it where the arm stands
 
-Status: draft, written on 6 December 2026. Not filed; nothing was posted. It
-is filed only on the user's word.
+Status: filed on 6 December 2026, 17:30, on the user's word, as
+https://github.com/capgym/cap-x/issues/41 by `ThomasGmeinder`. The text
+below the line is the text as filed (read back from GitHub and compared). No
+pull request was opened, on the user's word; the issue carries the whole
+change as a diff.
 
 The proposed change is the file next to this one,
 `capx-goto-pose-repeat-solver.patch` (one file of CaP-X,
@@ -96,7 +99,7 @@ none of them in the files named above (a longer wait in
 settings file). GPT-OSS-20B writes one program per trial. To keep other
 causes out, the cube position and the grasp are ours (the center of the
 points under the SAM 3 mask, grasped straight down), and the prompt has the
-one added rule of issue 40. The four motion functions are CaP-X's.
+one added rule of #40. The four motion functions are CaP-X's.
 
 For every question `goto_pose` asked, we worked out where the simulator's
 own model of the robot has the gripper with the arm at the solution's joint
@@ -185,6 +188,8 @@ from the joints the environment holds for the arm; then ask through
 branch for the real robot is unchanged. The two commented-out loops go.
 
 ```diff
+diff --git a/capx/integrations/franka/control.py b/capx/integrations/franka/control.py
+index 5b23012..8b5d5f9 100644
 --- a/capx/integrations/franka/control.py
 +++ b/capx/integrations/franka/control.py
 @@ -31,6 +31,7 @@ from capx.integrations.franka.common import (
@@ -229,12 +234,56 @@ branch for the real robot is unchanged. The two commented-out loops go.
 +                self.cfg = solve_ik_with_convergence(
 +                    self.ik_solve_fn, quat_wxyz, z_offset_pos, self.cfg, max_iters=15
                  )
+-                # prev_cfg = self.cfg
+-
+-                # for i in range(15): # run w/ multiple iterations when using vel_cost ik solver
+-                #     self.cfg = self.ik_solve_fn(
+-                #         target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+-                #         prev_cfg = prev_cfg,
+-                #     )
+-                #     if prev_cfg is not None:
+-                #         # print(f"Error: {np.linalg.norm(self.cfg - prev_cfg)}", np.allclose(self.cfg, prev_cfg, atol=1e-3))
+-                #         if np.allclose(self.cfg, prev_cfg, atol=1e-3):
+-                #             break
+-                #         else:
+-                #             prev_cfg = self.cfg
+ 
+             joints_z_offset = np.asarray(self.cfg[:-1], dtype=np.float64).reshape(7)
+ 
+             self._env.move_to_joints_blocking(joints_z_offset)
+ 
+-        if self.cfg is None or self.real:
++        if self.real:
+             self.cfg = self.ik_solve_fn(
+                 target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+             )
+         else:
+-            self.cfg = self.ik_solve_fn(
+-                target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+-                prev_cfg=self.cfg,
++            self.cfg = solve_ik_with_convergence(
++                self.ik_solve_fn, quat_wxyz, offset_pos, self.cfg, max_iters=15
+             )
+-            # prev_cfg = self.cfg
+-
+-            # for i in range(15): # run w/ multiple iterations when using vel_cost ik solver
+-            #     self.cfg = self.ik_solve_fn(
+-            #         target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+-            #         prev_cfg = prev_cfg,
+-            #     )
+-            #     if prev_cfg is not None:
+-            #         # print(f"Error: {np.linalg.norm(self.cfg - prev_cfg)}", np.allclose(self.cfg, prev_cfg, atol=1e-3))
+-            #         if np.allclose(self.cfg, prev_cfg, atol=1e-3):
+-            #             break
+-            #         else:
+-            #             prev_cfg = self.cfg
+         joints = np.asarray(self.cfg[:-1], dtype=np.float64).reshape(7)
+         self._env.move_to_joints_blocking(joints)
+         self._log_step_update(text="Motion complete.")
 ```
 
-The second site, for the point itself, changes the same way with
-`offset_pos`; the full diff, with the two commented-out loops removed, is
-the patch file. It applies cleanly (`git apply --check`) to `main` at
-`acac62f` and to `53e9966`.
+It applies cleanly (`git apply --check`) to `main` at `acac62f` and to
+`53e9966`.
 
 Why the environment's `_current_joints` and not the observation, as
 `FrankaLiberoPrivilegedApi` uses: the cube tasks' reset turns the arm's last
@@ -244,7 +293,7 @@ robot0_joint_pos" (`robosuite_cubes.py:127` and `:138-141`).
 
 ## Related
 
-A comment on issue 29 reports that the API objects keep the last IK solution
+A comment on #29 reports that the API objects keep the last IK solution
 across trials (`capx/envs/tasks/base.py:98`) and that clearing it at every
 reset took Peg Insertion with the simulator's positions from 31 to 100 of
 100. That is the same stored solution seen from the other side: with one

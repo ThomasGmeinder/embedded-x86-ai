@@ -302,7 +302,8 @@ each kind are in [RESULTS.md](RESULTS.md)):
 - **Solver question:** the change to `goto_pose` described under the diagram.
   With it the solver's answer put the hand on the target for 122 of 122
   targets, against 45 of 60 before. Ten trials cannot show a gain in stacked
-  trials against 9 and 10 of 10, and none is claimed.
+  trials against 9 and 10 of 10, and none is claimed. Filed as
+  [CaP-X issue 41](https://github.com/capgym/cap-x/issues/41).
 
 GaP, its two shipped graphs:
 
@@ -376,7 +377,8 @@ no success percentage for these graphs. Its own bar for claiming one is
   [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40);
   `tests/test_capx_prompt_patch.py` fails when the patch and the rule the
   runs sent differ. And `capx-goto-pose-repeat-solver.md` and `.patch`, the
-  change to `goto_pose`; a draft, not filed.
+  change to `goto_pose`, filed as
+  [CaP-X issue 41](https://github.com/capgym/cap-x/issues/41).
 - `third_party/Ryzers` (not in git): the Ryzers clone, with the results under
   `packages/robotics/capx/outputs` and `packages/robotics/gap/outputs`.
 - `.venv-ryzers` (not in git): the Python environment with the `ryzers`

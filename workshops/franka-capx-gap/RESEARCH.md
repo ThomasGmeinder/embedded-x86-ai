@@ -933,9 +933,9 @@ the paper's PDF (version 2), read as named in "How this file was made".
   to 54 of 100 against 49. This workshop's change does not clear the
   answer between trials. In its 20 trials the first target of every
   trial was reached all the same.
-- The report for CaP-X's authors is written, with the change as a diff
-  (`issues/capx-goto-pose-repeat-solver.md`). It is a draft and is not
-  filed.
+- Reported to CaP-X as
+  [issue 41](https://github.com/capgym/cap-x/issues/41), with the change
+  as a diff (`issues/capx-goto-pose-repeat-solver.md`).
 
 **How the published 73 % for the human program holds up elsewhere.** The
 same comment on issue 29 reports, for the cube stacking reference
@@ -993,10 +993,11 @@ of the list below:
   two of them itself (straight-down grasps are more reliable; the solver
   loop of its low-level functions), and other people have reported
   related faults on CaP-X's repository.
-- **Open:** the report on the solver is a draft; the other faults found
-  on the way (the box fit, the stale first picture, the cube orientation
-  read in the wrong order) have no report yet; and every count is ten
-  trials per run on one task.
+- **Open:** the prompt rule and the solver change are reported to CaP-X
+  (issues 40 and 41) and not answered yet; the other faults found on the
+  way (the box fit, the stale first picture, the cube orientation read in
+  the wrong order) have no report yet; and every count is ten trials per
+  run on one task.
 
 The list as written on 4 and 5 December 2026:
 
@@ -1121,6 +1122,6 @@ The list as written on 4 and 5 December 2026:
   is not known for the grasp planner's grasps. With the straight-down
   grasp at the measured center (6 December 2026) the reference program
   completed 31 of 31 trials.
-- Of [Finding 7](#finding-7): the report on the joint solver is a draft
-  and is not filed; the runs with several turns were not repeated with
-  the four repairs; no task other than cube stacking was run with them.
+- Of [Finding 7](#finding-7): the runs with several turns were not
+  repeated with the four repairs; no task other than cube stacking was
+  run with them.
