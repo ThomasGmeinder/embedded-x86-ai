@@ -273,10 +273,11 @@ no success percentage for these graphs. Its own bar for claiming one is
 - `scripts/gap_generate_graph_in_ryzers.sh`: has the local model write a graph
   with `gap generate` and validates it.
 - `scripts/ryzers_base_with_company_certificates.Dockerfile`: the base image.
-- `issues/`: drafts of reports to the methods' own repositories, each with
-  the proposed change as a patch file. None has been sent. So far:
-  `capx-task-prompt-retract-after-release.md` and `.patch`, the one key rule
-  of 6 December as a change to CaP-X's own task file;
+- `issues/`: reports to the methods' own repositories, each with the proposed
+  change as a patch file; each file says at its top whether it was filed. So
+  far: `capx-task-prompt-retract-after-release.md` and `.patch`, the one key
+  rule of 6 December as a change to CaP-X's own task file, filed as
+  [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40);
   `tests/test_capx_prompt_patch.py` fails when the patch and the rule the
   runs sent differ.
 - `third_party/Ryzers` (not in git): the Ryzers clone, with the results under

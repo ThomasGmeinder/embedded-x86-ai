@@ -1,7 +1,10 @@
-# Draft of an issue for capgym/cap-x: the cube stacking prompt has no rule for the step after the release
+# Issue for capgym/cap-x: the cube stacking prompt has no rule for the step after the release
 
-Status: draft, written on 6 December 2026. Not sent. To be filed at
-https://github.com/capgym/cap-x/issues only on the user's word.
+Status: filed on 6 December 2026, 13:49, on the user's word, as
+https://github.com/capgym/cap-x/issues/40 by `ThomasGmeinder`. The text
+below the line is the text as filed (read back from GitHub and compared). No
+pull request was opened, on the user's word; the issue carries the change as
+a diff.
 
 The proposed change is the file next to this one,
 `capx-task-prompt-retract-after-release.patch` (one added line).
@@ -75,11 +78,16 @@ All paths and lines at `main` (`acac62f`); the same at `53e9966`.
 ## What the written programs do
 
 Program writer: GPT-OSS-20B (`gpt-oss-20b`, run locally with llama.cpp), one
-program per trial, robosuite `Stack`, CaP-X at `53e9966`. "Stacked" is CaP-X's
-own "task completed". Counted from the saved `code.py` of every trial: what
-the program calls after its last `open_gripper()`.
+program per trial, robosuite `Stack`, CaP-X at `53e9966` as built by the
+AMDResearch/Ryzers package. That build differs from `53e9966` in four places,
+none of them in the files named above: a longer wait for the perception
+servers in `capx/envs/runner.py`, one added function-set registration in
+`capx/integrations/__init__.py`, an added Molmo server launcher, and the
+added settings file of the third row below. "Stacked" is CaP-X's own "task
+completed". Counted from the saved `code.py` of every trial: what the program
+calls after its last `open_gripper()`.
 
-CaP-X as released, nothing changed:
+CaP-X's prompt, functions and settings as released:
 
 | Settings file | `home_pose` offered | Programs | `home_pose()` straight after the release | Another move first, then `home_pose()` | Stacked |
 |---|---|---|---|---|---|
@@ -157,10 +165,15 @@ the height the reference program uses:
  """
 ```
 
+The diff applies cleanly (`git apply --check`) to `main` at `acac62f` and to
+`53e9966`.
+
 The task file is the place `capx/envs/tasks/base.py:107-108` names as "the
 single source of truth for the default task prompt". We measured the rule
 through the settings' `prompt` override, with nothing of CaP-X edited; the
-text the model received is the same as with this patch.
+text the model received is the same as with this patch. Until the task file
+is changed, the same works for anyone without touching CaP-X: set `prompt` in
+a copy of the settings file to the task prompt with this line added.
 
 ## What this does not show
 
@@ -171,8 +184,9 @@ text the model received is the same as with this patch.
   separate this step from them.
 - One model (GPT-OSS-20B), 22 programs with the rule, 10 trials per run and
   different cube layouts in every run.
-- The patch changes the prompt of the four settings files that use the task
-  file's prompt (`franka_robosuite_cube_stack.yaml`, `..._privileged.yaml`,
+- The patch changes the prompt of the four settings files in
+  `env_configs/cube_stack/` that have no prompt of their own
+  (`franka_robosuite_cube_stack.yaml`, `..._privileged.yaml`,
   `..._reduced_api.yaml`, `..._reduced_api_exampleless.yaml`). We ran it with
   `FrankaControlApi` only.
 - The multi-turn settings files of this task set a prompt of their own that
@@ -183,5 +197,3 @@ text the model received is the same as with this patch.
   Not measured.
 - Which part of the hand touches the cube during `home_pose()` is not
   measured.
-
-We can open a pull request with the one line if that is welcome.
