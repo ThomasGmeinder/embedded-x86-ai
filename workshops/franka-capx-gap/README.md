@@ -17,7 +17,97 @@ Both drive a simulated Franka Panda arm, which is why this is not part of the
 
 The results are in [RESULTS.md](RESULTS.md). What the two methods' papers and
 documents say beside them, and what GaP can add on a Franka arm, is in
-[RESEARCH.md](RESEARCH.md).
+[RESEARCH.md](RESEARCH.md). Examples of CaP-X programs, written by a human and
+written by a language model, are in [PROGRAM_EXAMPLES.md](PROGRAM_EXAMPLES.md).
+
+## The CaP-X robot stack
+
+How a sentence becomes a motion of the arm in CaP-X's cube stacking task, as
+read in CaP-X's code at commit `53e9966`. Everything in the diagram runs in
+one container on this computer.
+
+```mermaid
+flowchart TD
+    PROMPT["Prompt<br/>goal and key rules from CaP-X's task file,<br/>then the descriptions of the six functions"]
+    HUMAN["Human<br/>CaP-X's reference program in the task file"]
+    LLM["Language model<br/>GPT-OSS-20B on llama.cpp, port 11434"]
+    PROGRAM["Python program"]
+    EXEC["CaP-X runs the program<br/>with the six functions in scope"]
+
+    PROMPT --> LLM
+    LLM --> PROGRAM
+    HUMAN --> PROGRAM
+    PROGRAM --> EXEC
+    EXEC -.->|"settings with several turns:<br/>printed output and errors go back"| LLM
+
+    subgraph API["CaP-X's function set FrankaControlApi"]
+        POSE["get_object_pose"]
+        GRASP["sample_grasp_pose"]
+        GOTO["goto_pose"]
+        GRIP["open_gripper, close_gripper"]
+        HOME["home_pose"]
+    end
+    EXEC --> API
+
+    SAM["SAM 3 server, port 8114<br/>mask of the named object"]
+    BOX["CaP-X: depth points under the mask,<br/>outlying points dropped, box fitted with open3d<br/>gives the object's center and side lengths"]
+    CGN["Contact-GraspNet server, port 8115<br/>grasp candidates, the best one is taken"]
+    IK["PyRoKI server, port 8116<br/>inverse kinematics: gripper pose to seven joint angles"]
+
+    POSE --> SAM
+    GRASP --> SAM
+    SAM -->|"for get_object_pose"| BOX
+    SAM -->|"for sample_grasp_pose"| CGN
+    GOTO --> IK
+
+    subgraph SIM["Simulator: robosuite's task Stack on MuJoCo, Franka Panda arm"]
+        CTRL["Arm: joint position controller<br/>Gripper: open or close command"]
+        CAM["Camera robot0_robotview<br/>512 x 512 colour and depth picture"]
+        CHECK["robosuite's success check and reward"]
+    end
+
+    IK -->|"seven joint angles"| CTRL
+    HOME -->|"seven fixed joint angles"| CTRL
+    GRIP --> CTRL
+    CAM --> POSE
+    CAM --> GRASP
+    CHECK --> RESULT["CaP-X's result for the trial:<br/>task completed, reward, video"]
+
+    classDef repaired stroke-width:4px
+    class PROMPT,BOX,CGN repaired
+```
+
+Where each part is in CaP-X's code:
+
+- **Prompt:** the task's text (`capx/envs/tasks/franka/franka_pick_place.py:3-16`)
+  followed by each function's signature and description
+  (`capx/envs/tasks/base.py:139-151`). A settings file may replace the task's
+  text (`base.py:106-110`).
+- **Who writes the program:** a language model behind an OpenAI-style address
+  (`--model`, `--server-url`), or nobody: with `--use-oracle-code True` CaP-X
+  runs the human-written program of the task file (`capx/envs/trial.py:721-722`).
+- **Running it:** Python's `exec` inside CaP-X's own process, with the
+  functions put into the program's namespace (`base.py:153-185`).
+- **The three servers:** started from the settings file
+  (`env_configs/cube_stack/franka_robosuite_cube_stack.yaml:13-27`).
+- **The functions:** `capx/integrations/franka/control.py`:
+  `get_object_pose` `:139-277`, `sample_grasp_pose` `:279-415`, `goto_pose`
+  `:417-501`, `home_pose` `:503-526`.
+- **Moving the arm:** there is no motion planner. `goto_pose` asks for one
+  inverse-kinematics solution and hands the seven joint angles to the
+  simulator's joint position controller, which is stepped until the joints
+  are together within 0.02 rad of them or 100 steps have passed
+  (`capx/envs/simulators/robosuite_base.py:174-208`).
+- **Simulator and verdict:** robosuite's `Stack`
+  (`capx/envs/simulators/robosuite_cubes.py:87-100`); "task completed" is
+  robosuite's own success check (`:195-197`).
+
+The baseline runs of this README use this stack unchanged. The repair runs of
+6 December 2026 (see [RESULTS.md](RESULTS.md)) replace the three parts drawn
+with a thick border, with nothing of CaP-X edited: one key rule is added to
+the prompt; the cube's center and sides come from a box along the robot
+base's axes instead of the open3d box; and the grasp is straight down at that
+box's center instead of Contact-GraspNet's.
 
 ## What the Ryzen AI APU does here
 
