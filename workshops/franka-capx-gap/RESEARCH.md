@@ -65,6 +65,13 @@ this file can show for it.
   harness design ([arXiv 2611.34778](https://arxiv.org/abs/2611.34778)).
   Only the passages and tables quoted below were read, not the whole
   papers. Charts were not read.
+- Read again on 6 December 2026, this time with its charts: the CaP-X
+  paper, version 2 of 2 July 2026, 58 pages. Read in full: the main
+  text, appendices A to E, F.1, H.4, H.5, I.3 and K. Read in parts or
+  searched only: appendices F.2, G, H.1 to H.3, I.1, I.2 and J. Its
+  Figure 17 (page 27) gives the result of every model in every test
+  setting; see "The CaP-X paper's own figures for cube stacking" in
+  [Finding 4](#finding-4).
 - Read on 4 December 2026 for [Finding 6](#finding-6): Google's pages for
   Gemma 4 on [best practices](https://gemma.ai/get-started/best-practices/),
   [prompt formatting](https://gemma.ai/get-started/prompt-formatting/) and
@@ -176,6 +183,84 @@ test (its Table 2). Under which setting it ran CaP-Agent0 was not read.
 Ten trials place a method only roughly. CaP-X's reference program, the
 same program each time, stacked 8 of 10 in the run of this table and 6
 of 10 and 9 of 10 in two later runs ([Finding 6](#finding-6)).
+
+### The CaP-X paper's own figures for cube stacking (read on 6 December 2026)
+
+The paper's Figure 17 (page 27, "Complete Evaluation Matrix") gives the
+share of stacked trials for every model in every test setting, 100
+trials per cell. The numbers are text in the PDF
+(`pdftotext -layout -f 27 -l 27`); each row holds 49 values, seven tasks
+times seven settings, and the columns below follow that order. The human
+row agrees with the paper's Table 4 (Cube Lift 93 %, Cube Stack 73 %,
+Spill Wipe 100 %).
+
+| Who writes the program | S1 | S2 | S3 | S4 | M1 | M2 | M3 |
+|---|---|---|---|---|---|---|---|
+| Human expert (the paper's authors) | 98 | 73 | 73 | 73 | – | – | – |
+| Gemini-3-Pro | 97 | 37 | 47 | 41 | 67 | 58 | 87 |
+| Claude Opus 4.5 | 99 | 25 | 39 | 18 | 37 | 15 | 75 |
+| GPT-5.2 | 95 | 45 | 22 | 29 | 69 | 34 | 73 |
+| GPT-5.1 | 97 | 48 | 8 | 5 | 40 | 31 | 66 |
+| o1 | 90 | 48 | 21 | 9 | 53 | 47 | 75 |
+| o4-mini | 98 | 58 | 19 | 17 | 50 | 44 | 75 |
+| Claude Haiku 4.5 | 95 | 10 | 0 | 10 | 41 | 34 | 60 |
+| GPT-OSS-120B | 98 | 48 | 28 | 9 | 51 | – | 83 |
+| **GPT-OSS-20B** | **83** | **29** | 9 | 4 | 30 | – | 51 |
+| Qwen3 235B | 95 | 15 | 9 | 0 | 31 | – | 63 |
+| Kimi K2 | 60 | 30 | 2 | 5 | 31 | – | 64 |
+| DeepSeek V3.1 | 77 | 33 | 7 | 13 | 44 | – | 74 |
+
+The settings (the paper's Table 1):
+
+- **S1**: one program per trial, CaP-X's high-level functions, cube
+  positions taken from the simulator.
+- **S2**: the same with the cubes found by perception models. This is
+  the setting of this workshop's runs with one program per trial.
+- **S3, S4**: low-level functions, with and without usage examples.
+- **M1 to M3**: several programs per trial. After each program the
+  writer gets the printed output and errors (M1), also the camera
+  picture (M2), or a picture model's description of what changed (M3).
+- CaP-Agent0 (low-level functions, several turns, a skill library, nine
+  parallel requests to three hosted models) reaches 98 % on cube
+  stacking (the paper's Table 5).
+
+Set beside this workshop's counts (ten trials per run, from
+[PROGRAM_EXAMPLES.md](PROGRAM_EXAMPLES.md)):
+
+| Setting | Paper, human program | Here, CaP-X's reference program | Paper, GPT-OSS-20B | Here, GPT-OSS-20B |
+|---|---|---|---|---|
+| Cube positions from the simulator (S1) | 98 % | 10 of 10 | 83 % | 9 of 10 |
+| Cubes found with SAM 3, CaP-X as shipped (S2) | 73 % | 4 to 9 of 10 in six runs | 29 % | 1 and 2 of 10 |
+| The same with this workshop's cube position and grasp | – | 31 of 31 | – | 6 and 3 of 10 |
+| The same with the rule "move up after the release" in the prompt | – | – | – | 9 of 10, one run |
+
+What the paper says, and does not say, about these figures:
+
+- The human programs are not first attempts. Seven of the authors wrote
+  one program per task and setting and repeated "normal trial-and-error
+  … until the program achieved high reliability" (appendix K.1); cube
+  stacking took "a few hours".
+- For the step from S1 to S2 the paper names "compounding perception
+  and control errors" that "can cause otherwise correct programs to fail
+  during execution" (section 5). It does not break them down.
+- The words "retract" and "home_pose" are nowhere in the paper. Its one
+  printed program for this task (appendix E, a model after the paper's
+  training, in setting S1) ends at `open_gripper()`.
+- Under future work the paper names "relying solely on inverse
+  kinematics solutions that may be suboptimal when directly interpolated
+  to in joint space" (appendix A).
+- The low-level `solve_ik` functions printed in appendix G ask the
+  solver up to 15 times; the listing for the second arm shows the loop
+  ending when two answers agree to 0.001. In
+  the released code that loop stands commented out in `goto_pose`
+  (`capx/integrations/franka/control.py:461-471` and `:488-498`), which
+  asks once. Whether this is why the hand stops beside the point it is
+  sent to for far cubes ([RESULTS.md](RESULTS.md)) is not measured.
+
+So CaP-X as shipped behaves here as the paper reports it, for the human
+program and for GPT-OSS-20B, within what ten trials can show. The 9 of
+10 with the three repairs is one run of ten trials; the paper's cells
+are 100 trials.
 
 GaP against other methods, the GaP paper's Table 1 (simulation, 100 task
 instances per cell; the numbers were read from the text version of the
