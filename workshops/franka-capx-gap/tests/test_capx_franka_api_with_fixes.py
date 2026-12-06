@@ -15,13 +15,18 @@ They prove:
   CaP-X's class, found by the function CaP-X finds it with;
 - the text CaP-X would print into the writer's prompt is the same, character
   for character, for the class with the fixes and for CaP-X's class;
-- a program gets CaP-X's six function names; the two replaced ones are this
-  workshop's, the other four are CaP-X's;
+- a program gets CaP-X's six function names, each a wrapper of CaP-X's
+  function of that name;
 - get_object_pose renews the picture before SAM 3 is asked, asks SAM 3 once
   and returns the box center and sides worked out by hand in
   test_capx_base_box_pose.py; sample_grasp_pose renews the picture, asks
   SAM 3 once and returns that center with the gripper straight down;
   neither calls CaP-X's get_object_pose or its grasp planner;
+- goto_pose, open_gripper, close_gripper and home_pose call CaP-X's function
+  with what they were given, return what it returns, and print afterwards
+  the ARM line (the point sent, each joint's distance from where CaP-X sent
+  it, CaP-X's tolerance read from its function) and the truth line of the
+  made-up world of test_capx_truth_report.py as it stands after the call;
 - prompt_differences names a changed signature, a changed description, a
   function that is not replaced and a changed list of functions.
 
@@ -44,9 +49,11 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import capx_stack_check_config as check  # noqa: E402
+import capx_truth_report as truth_report  # noqa: E402
 import test_capx_base_box_pose as base_box  # noqa: E402
 import test_capx_stack_check_config as config_test  # noqa: E402
 import test_capx_top_grasp_pose as top_grasp  # noqa: E402
+import test_capx_truth_report as truth_world  # noqa: E402
 
 FUNCTION_NAMES = ["get_object_pose", "sample_grasp_pose", "goto_pose", "open_gripper", "close_gripper", "home_pose"]
 
@@ -105,21 +112,73 @@ class CapxApi:
         """
         self.capx_calls.append(("sample_grasp_pose", object_name))
 
+    # The four motion functions note the call and, in a made-up world that
+    # has the function, let that world move.
     def goto_pose(self, position: np.ndarray, quaternion_wxyz: np.ndarray, z_approach: float = 0.0) -> None:
         """Go to pose using Inverse Kinematics."""
+        self.capx_calls.append(("goto_pose", position, quaternion_wxyz, z_approach))
+        if hasattr(self._env, "goto_pose"):
+            self._env.goto_pose(position, quaternion_wxyz, z_approach)
 
     def open_gripper(self) -> None:
         """Open gripper fully."""
+        self.capx_calls.append(("open_gripper",))
+        if hasattr(self._env, "open_gripper"):
+            self._env.open_gripper()
 
     def close_gripper(self) -> None:
         """Close gripper fully."""
+        self.capx_calls.append(("close_gripper",))
+        if hasattr(self._env, "close_gripper"):
+            self._env.close_gripper()
 
     def home_pose(self) -> None:
         """Move the robot to a safe home pose."""
+        self.capx_calls.append(("home_pose",))
+        if hasattr(self._env, "home_pose"):
+            self._env.home_pose()
 
 
 class CapxEnv:
     """Stand-in for CaP-X's FrankaPickPlaceCodeEnv."""
+
+
+GRASP_JOINTS, HOME_JOINTS = np.full(7, 0.5), np.full(7, 0.1)
+
+
+class ArmWorld(truth_world.World):
+    """The made-up world of test_capx_truth_report.py as CaP-X's low-level
+    environment, with an arm of seven joints: CaP-X's record of where it sent
+    the arm (_current_joints), its motion function with its tolerance, and
+    the simulator's joint values under the indexes robosuite's robot names.
+    After a motion each joint stands `lag` away from where it was sent."""
+
+    sam3_seg_fn = None
+
+    def __init__(self):
+        super().__init__()
+        self._current_joints, self.arm, self.lag = np.zeros(7), np.zeros(7), np.zeros(7)
+        world = self
+
+        class Data(type(self.robosuite_env.sim.data)):
+            @property
+            def qpos(self):
+                return np.concatenate([world.arm, [world.opening * 0.04] * 2])
+
+        self.robosuite_env.sim.data = Data()
+        self.robosuite_env.robots[0]._ref_joint_pos_indexes = list(range(7))
+
+    def move_to_joints_blocking(self, joints, *, tolerance=0.02, max_steps=100):
+        self._current_joints = np.asarray(joints, dtype=float)
+        self.arm = self._current_joints + self.lag
+
+    def goto_pose(self, position, quaternion_wxyz, z_approach=0.0):
+        super().goto_pose(position, quaternion_wxyz, z_approach)
+        self.move_to_joints_blocking(GRASP_JOINTS)
+
+    def home_pose(self):
+        super().home_pose()
+        self.move_to_joints_blocking(HOME_JOINTS)
 
 
 def stand_ins():
@@ -184,7 +243,7 @@ class PromptTest(WithModule):
         self.assertIn("    Do use the grasp sample quaternion from sample_grasp_pose.\n", capx)
         self.assertEqual(self.module.prompt_differences(), [])
 
-    def test_a_program_gets_capx_six_names_two_of_them_this_workshops(self):
+    def test_a_program_gets_capx_six_names_each_a_wrapper_of_capx_function(self):
         api = self.module.FrankaControlApiWithFixes(scene())
         functions = api.functions()
         self.assertEqual(list(functions), FUNCTION_NAMES)
@@ -192,30 +251,34 @@ class PromptTest(WithModule):
             ours = getattr(self.module.FrankaControlApiWithFixes, name)
             self.assertIs(functions[name].__func__, ours)
             self.assertIs(functions[name].__self__, api)
-            if name in self.module.REPLACED:
-                self.assertIsNot(ours, getattr(CapxApi, name))
-            else:
-                self.assertIs(ours, getattr(CapxApi, name))
+            self.assertIsNot(ours, getattr(CapxApi, name))
+            self.assertIs(ours.__wrapped__, getattr(CapxApi, name))
         self.assertEqual(self.module.REPLACED, ("get_object_pose", "sample_grasp_pose"))
+        self.assertEqual(self.module.MEASURED, ("goto_pose", "open_gripper", "close_gripper", "home_pose"))
+        self.assertEqual(sorted(self.module.REPLACED + self.module.MEASURED), sorted(FUNCTION_NAMES))
 
     def test_prompt_differences_names_what_would_change_the_prompt(self):
-        class OtherSignature(CapxApi):
+        class OtherSignature(self.module.FrankaControlApiWithFixes):
             def get_object_pose(self, name):
                 """Another text."""
 
-            sample_grasp_pose = self.module.FrankaControlApiWithFixes.sample_grasp_pose
+            def goto_pose(self, position, quaternion_wxyz, z_approach=0.0):
+                """Go to pose using Inverse Kinematics."""
 
         class OtherFunctions(self.module.FrankaControlApiWithFixes):
             def functions(self):
                 return {}
 
         found = self.module.prompt_differences(OtherSignature, CapxApi)
-        self.assertEqual(len(found), 2)
+        self.assertEqual(len(found), 3)
         self.assertTrue(found[0].startswith("get_object_pose: signature (self, name) instead of (self, object_name: str"))
         self.assertEqual(found[1], "get_object_pose: its description is not CaP-X's")
+        # The same description, but the signature without CaP-X's annotations.
+        self.assertTrue(found[2].startswith("goto_pose: signature (self, position, quaternion_wxyz, z_approach=0.0) instead of "))
         self.assertEqual(self.module.prompt_differences(OtherFunctions, CapxApi), ["functions() is not CaP-X's own"])
         self.assertEqual(self.module.prompt_differences(CapxApi, CapxApi),
-                         ["get_object_pose is not replaced", "sample_grasp_pose is not replaced"])
+                         [name + " is not replaced" for name in ("get_object_pose", "sample_grasp_pose", "goto_pose",
+                                                                 "open_gripper", "close_gripper", "home_pose")])
 
 
 class AnswersTest(WithModule):
@@ -264,6 +327,82 @@ class AnswersTest(WithModule):
         # Before each of the three SAM 3 calls the picture was renewed.
         self.assertEqual(env.robosuite_env.calls, [(True, 0), (True, 1), (True, 2)])
         self.assertEqual([name for name, _ in env.asked], ["green cube", "red cube", "red cube"])
+
+
+class MotionLinesTest(WithModule):
+    """The made-up world: the red cube's center is at (0.50, 0.10, -0.08), the
+    green cube's at (0.60, -0.05, -0.075); the gripper carries the red cube
+    when it closes within 30 mm of it."""
+
+    GRASP = np.array([0.498, 0.101, -0.09])
+
+    def _lines(self, env, call):
+        api = self.module.FrankaControlApiWithFixes(env)
+        with self.silent as printed:
+            result = call(api.functions())
+        return api, result, printed.getvalue().splitlines()
+
+    def test_goto_pose_calls_capx_function_and_prints_the_joints_and_the_truth_after_it(self):
+        env = ArmWorld()
+        env.lag = np.array([0.0, 0.01, 0.0, 0.0, 0.0, 0.0, -0.03])
+        api, result, lines = self._lines(env, lambda f: f["goto_pose"](self.GRASP, truth_world.DOWN, z_approach=0.1))
+        self.assertIsNone(result)
+        self.assertEqual(len(api.capx_calls), 1)
+        name, position, quaternion, z_approach = api.capx_calls[0]
+        self.assertEqual((name, z_approach), ("goto_pose", 0.1))
+        self.assertIs(position, self.GRASP)
+        self.assertIs(quaternion, truth_world.DOWN)
+        # The distance over all joints is the root of 0.01 squared plus 0.03 squared, 0.0316; the tolerance is
+        # the default of the made-up world's motion function, as CaP-X's is of its own.
+        self.assertEqual(lines, [
+            "ARM goto_pose | sent 0.4980 0.1010 -0.0900 | z_approach 0.1000 "
+            "| joints off target 0.0000 0.0100 0.0000 0.0000 0.0000 0.0000 -0.0300 | together 0.0316 "
+            "| CaP-X stops moving below 0.02",
+            lines[1]])
+        self.assertRegex(lines[1], truth_report.TRUTH_LINE)
+        # The truth line is of the world after the move: the gripper body is at the point sent.
+        self.assertTrue(lines[1].startswith(
+            "TRUTH goto_pose | red 0.5 0.1 -0.08 | green 0.6 -0.05 -0.075 | gripper 0.498 0.101 -0.09 | axis"), lines[1])
+        self.assertIn("| opening 1.0 | completed 0 |", lines[1])
+
+    def test_the_gripper_functions_and_home_pose_print_both_lines_without_a_point_sent(self):
+        env = ArmWorld()
+        env.lag = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.004])
+        env.gripper = self.GRASP.copy()
+
+        def calls(functions):
+            functions["close_gripper"]()
+            functions["open_gripper"]()
+            return functions["home_pose"]()
+
+        api, result, lines = self._lines(env, calls)
+        self.assertIsNone(result)
+        self.assertEqual(api.capx_calls, [("close_gripper",), ("open_gripper",), ("home_pose",)])
+        self.assertEqual([line.split(" | ")[0] for line in lines],
+                         ["ARM close_gripper", "TRUTH close_gripper", "ARM open_gripper", "TRUTH open_gripper",
+                          "ARM home_pose", "TRUTH home_pose"])
+        # Before the first motion the arm stands where it was sent (both are the made-up world's start).
+        self.assertEqual(lines[0], "ARM close_gripper | sent - | z_approach - "
+                                   "| joints off target 0.0000 0.0000 0.0000 0.0000 0.0000 0.0000 0.0000 | together 0.0000 "
+                                   "| CaP-X stops moving below 0.02")
+        self.assertIn("| opening 0.5 |", lines[1])        # closed on the red cube, 10 mm from its center
+        self.assertIn("| opening 1.0 |", lines[3])
+        self.assertEqual(lines[4], "ARM home_pose | sent - | z_approach - "
+                                   "| joints off target 0.0000 0.0000 0.0000 0.0000 0.0000 0.0000 0.0040 | together 0.0040 "
+                                   "| CaP-X stops moving below 0.02")
+        for line in lines[1::2]:
+            self.assertRegex(line, truth_report.TRUTH_LINE)
+        # After home_pose the gripper body is at the made-up world's home.
+        at_home = truth_report.numbers(truth_report.TRUTH_LINE.match(lines[5]).group(4), 3)
+        np.testing.assert_allclose(at_home, truth_world.HOME, atol=1e-9)
+
+    def test_an_error_of_capx_function_passes_through_and_nothing_is_printed(self):
+        env = ArmWorld()
+        env.goto_pose = mock.Mock(side_effect=RuntimeError("no solution"))
+        api = self.module.FrankaControlApiWithFixes(env)
+        with self.silent as printed, self.assertRaisesRegex(RuntimeError, "no solution"):
+            api.functions()["goto_pose"](self.GRASP, truth_world.DOWN)
+        self.assertEqual(printed.getvalue(), "")
 
 
 if __name__ == "__main__":

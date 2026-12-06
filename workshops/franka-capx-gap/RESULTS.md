@@ -594,8 +594,8 @@ More from the 31 trials:
   a grasp planner on other shapes.
 - Not measured: a program written by a model with this grasp (the model would
   have to be given the function), and the setup with OWLv2 and SAM 2. (A
-  model-written program was measured later on 6 December, next section: 1 of
-  1 and 6 of 10.)
+  model-written program was measured later on 6 December, next two sections:
+  6 of 10 and 3 of 10 in the two ten-trial runs.)
 
 ### Programs written by GPT-OSS-20B with both repairs, 6 December 2026
 
@@ -679,6 +679,152 @@ stops moving after 100 simulator steps whether or not the arm has arrived
 (`capx/envs/simulators/robosuite_base.py:174-208`). The cause of trial 4's
 loss is also not determined. Simulator values at the moment the gripper
 closes would settle the first; these runs do not print them.
+
+Added later on 6 December, after the runs of the next section, which print
+those values:
+
+- The three grasp losses did not occur again, so their cause is still not
+  determined.
+- The paragraph "The eleven programs do the same thing" holds for the three
+  trials lost at the grasp. It missed what the next section measured: a
+  program that goes home right after the gripper has opened can knock the
+  cube off again. In this run the three programs that first moved the hand
+  up (trials 1, 7 and 10) all stacked; all four lost trials went home at
+  once, as did the stacked trials 3, 5 and 8.
+- Trial 4 was probably lost that way and not at placing: its program goes
+  home right after the gripper opens, and the video's frames show the red
+  cube on the green cube until the hand leaves. This run printed no
+  simulator values, so it is not measured.
+
+### What the hand and the cube do at each move of a GPT-OSS-20B program, 6 December 2026
+
+Question: why do the fingers end too high on a cube that lies far from the
+robot and is turned (the three trials lost at the grasp in the section
+above)?
+
+What was changed. The same kind of run, `gpt-oss-fixes`, with two printed
+lines after each call of CaP-X's four motion functions (`goto_pose`,
+`open_gripper`, `close_gripper`, `home_pose`):
+
+- how far each of the arm's seven joints is from where CaP-X sent it, and
+  the point the hand was sent to;
+- where the simulator itself has both cubes and the gripper, how far the
+  gripper is open and whether the simulator says "task completed" (the truth
+  line of the sections above).
+
+The four functions are CaP-X's, called unchanged. The lines only read values;
+no simulator step is made for them
+(`capx/envs/simulators/robosuite_cubes.py:195-219`,
+`robosuite/environments/base.py:392-406`). The writer's prompt is still
+CaP-X's byte for byte in both runs (`cmp` exit status 0, 3,434 bytes).
+`scripts/capx_call_report.py` reads a run's log and prints one row per call
+(saved as `call-report.txt` in each run folder). Distances are millimeters,
+"sideways" is the horizontal distance.
+
+| Run, 6 December | Trials | Stacked | Average reward | CaP-X's elapsed time | Run folder |
+|---|---|---|---|---|---|
+| 12:09:33 to 12:10:54 | 1, run first to time it | 1 of 1 | 1.000 | 71.56 s | `capx-gpt-oss-fixes-20261206-120933` |
+| 12:11:14 to 12:18:34 | 10 | 3 of 10 | 0.302 | 430.85 s | `capx-gpt-oss-fixes-20261206-121114` |
+
+Both ended with exit status 0. All eleven programs ran without an error.
+
+**How often this kind of run stacks the cube.** In its two ten-trial runs 6
+of 10 and 3 of 10; in its two one-trial runs 1 of 1 each.
+
+**The question is not answered: no grasp was lost in these eleven trials.**
+No cube lay both as far away and as turned as the three lost ones (0.722 to
+0.739 m forward of the robot's base, hand turned 26 to 41 degrees). The
+nearest were a cube at 0.739 m with the hand turned 18 degrees and one at
+0.674 m with -29 degrees; both were grasped. What the ten trials show about
+the grasp:
+
+| | Ten trials of 12:11 |
+|---|---|
+| Grasp point from the red cube's true center | 1 to 2 sideways, 0 to 1 above |
+| Joints from their target when CaP-X's motion to the grasp ended, all seven together | 0.017 to 0.020 rad (CaP-X stops moving below 0.02) |
+| Gripper from the point it was sent to at that moment | 0 to 2 sideways, 1 to 7 above |
+| Joints from their target when the gripper had closed | 0.000 to 0.001 rad |
+| Gripper from the red cube's true center when it had closed | 0 to 2 sideways, 1 to 3 above |
+| First finger after closing (1 open, 0 shut) | 0.49 to 0.51 |
+| Red cube's rise at the lift (the programs lift 200) | 171 to 195 |
+
+So in these trials the grasp point was right and the arm reached it. One
+thing the lines show that could matter for a far cube: CaP-X's motion ends as
+soon as the joints are together within 0.02 rad of their target
+(`capx/envs/simulators/robosuite_base.py:192-194`), with the hand still up to
+7 mm above the point; the arm covers the rest while the gripper closes
+(`_step_once` keeps sending the same target, `robosuite_base.py:122-129` and
+`:140-143`). The gripper therefore starts to close while the hand is still
+coming down. It cost no grasp here. Whether it cost the three of the section
+above is not determined.
+
+**What lost the seven trials: the program's last move, `home_pose()` right
+after `open_gripper()`.** In all ten trials the red cube was grasped, lifted
+and carried, and in all ten the simulator said "task completed" when the
+gripper had opened. What followed:
+
+| What the program does after the gripper has opened | Trials | Red cube when the gripper had opened, from the green cube's center | Still on the green cube at the end |
+|---|---|---|---|
+| Moves the hand 0.2 m straight up, then goes home | 4, 7 | 0 to 1 sideways, 45 above | 2 of 2 |
+| Goes home at once | 1, 2, 3, 5, 8, 9, 10 | 1 to 7 sideways, 45 above | 1 of 7 (trial 2) |
+| Goes home at once | 6 | 37 sideways, 41 above: already tipping | 0 of 1 |
+
+- The six cubes that were set down well and then lost lay on the table at
+  the end, 64 to 97 mm from the green cube's center. Each had been moved 65
+  to 108 mm sideways, in a direction 2 to 61 degrees from the one the hand
+  left in (2, 2, 15, 28, 40 and 61 degrees). The hand left 71 to 282 mm
+  sideways while it rose 146 to 148 mm.
+- When the gripper has opened, the gripper body is at the height of the red
+  cube's center (1 mm below to 2 mm above it in the nine trials with a
+  well-placed cube), so the fingers stand on both sides of the cube.
+  `home_pose()` sends all seven joints to fixed values at once
+  (`capx/integrations/franka/control.py:503-526`); the hand does not rise
+  first. Which part of the hand touches the cube is not measured.
+- In the one-trial run the program also went home at once. The cube stayed
+  on the green cube but was pushed from 3 to 12 mm off its center.
+- CaP-X's prompt neither asks for this move nor warns against it. Its goal
+  ends with "then release it"; its rules name the lift after the grasp but
+  nothing for after the release; `home_pose` is described as "Move the robot
+  to a safe home pose". CaP-X's own reference program moves the hand 0.1 m
+  up after the gripper opens and never calls `home_pose`
+  (`capx/envs/tasks/franka/franka_pick_place.py:42-47`).
+- The same was seen on 5 December in a program written by Gemini ("the arm
+  left for its home pose from the placing height"; the third rule of
+  `MOTION_RULES` in `scripts/capx_stack_check_config.py` was written for
+  it). That rule is not part of this kind of run, which adds no text to
+  CaP-X's prompt.
+
+**Trial 6 was lost at placing, by a wrong position of the green cube.** The
+program measured the green cube with the red cube in the hand. SAM 3's best
+mask scored 0.441 and held 788 points (0.898 to 0.953 and 2,872 to 5,269
+points in the run's ten other measurements of the green cube), and the box
+around its points was 12 mm wide in the forward direction, so only a strip
+of the cube was under the mask. The
+measured center lay 24 mm from the true one, the red cube was let go 25 mm
+off the green cube's center and had slid to 37 mm when the gripper had
+opened. What hid the cube from the camera is not determined.
+
+**Over all four runs of this kind** (the moves from each program's text; the
+two runs of the section above printed no simulator values):
+
+| What the program does after the gripper has opened | Programs | Stacked |
+|---|---|---|
+| Moves the hand up first | 5 (three at 11:46, two at 12:11) | 5 of 5 |
+| Goes home at once | 17 | 6 of 17 |
+
+Of the 11 lost programs that went home at once, 6 are measured as knocked
+off by that move (12:11), 1 was lost at placing (12:11, trial 6), 3 were lost
+at the grasp (11:46) and 1 probably by that move (11:46, trial 4).
+
+**What this does not show.**
+
+- Why the three far, turned cubes of 11:46 were not grasped.
+- Why the move knocked off 6 of 7 well-placed cubes at 12:11 and at most 1 of
+  5 in the two runs before (11:44 and 11:46: four stacked, trial 4 lost).
+  The printed lines read values only and the cubes lie elsewhere in every
+  run; with so few trials the difference may be chance. Not determined.
+- How a program that moves the hand up first fares over more trials: five
+  programs did so, all five stacked.
 
 ## GaP (Graph-as-Policy)
 

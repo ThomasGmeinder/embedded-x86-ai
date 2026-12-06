@@ -87,7 +87,10 @@ The settings files it can write (the first word of the command):
   capx_franka_api_with_fixes.py, which registers that interface when CaP-X
   loads it. The class is CaP-X's own, and the prompt the writer reads is
   CaP-X's word for word (see that module). No text is added: no position
-  check, no rules.
+  check, no rules. After each of CaP-X's other four functions (goto_pose,
+  open_gripper, close_gripper, home_pose) the module prints two lines: how
+  far the arm's joints are from where CaP-X sent them, and the truth line of
+  measure-truth (scripts/capx_call_report.py reads the run's log).
 
 Usage:
   capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> <CaP-X settings file> <CaP-X task file> <new settings file>
@@ -540,6 +543,11 @@ CAPX_STACK_ENV = "capx.envs.tasks.franka.franka_pick_place.FrankaPickPlaceCodeEn
 CAPX_STACK_API = "FrankaControlApi"
 FIXES_MODULE = "capx_franka_api_with_fixes"
 FIXES_API = "FrankaControlApiWithFixes"
+# The first word of the line that module prints after each of CaP-X's four
+# motion functions, before the truth line: the point the hand was sent to (for
+# goto_pose), how far each arm joint is from where CaP-X sent it, and the
+# limit below which CaP-X stops moving. capx_call_report.py reads it.
+ARM_MARK = "ARM"
 # The kinds whose program prints truth lines; one more follows the check lines.
 TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-grasp")
 
