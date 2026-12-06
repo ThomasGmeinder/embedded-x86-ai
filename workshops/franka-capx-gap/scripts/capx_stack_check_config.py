@@ -202,7 +202,9 @@ Rules for moving the cube:
 # rules" as where the constraints for the model go
 # (docs/adding-environments.md:68-70). In CaP-X itself the fix is this one
 # line in the task file; this workshop edits nothing of CaP-X, so the
-# settings file carries CaP-X's prompt with the line added.
+# settings file carries CaP-X's prompt with the line added. The same line as
+# a change to CaP-X's task file is issues/capx-task-prompt-retract-after-
+# release.patch; tests/test_capx_prompt_patch.py fails when the two differ.
 #
 # The wording follows CaP-X's rule for the lift ("After grasping, lift the
 # cube to a safe height (at least +0.2m in Z) before moving laterally to the

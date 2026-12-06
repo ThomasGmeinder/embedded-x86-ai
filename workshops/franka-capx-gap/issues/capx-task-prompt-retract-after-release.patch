@@ -1,0 +1,12 @@
+diff --git a/capx/envs/tasks/franka/franka_pick_place.py b/capx/envs/tasks/franka/franka_pick_place.py
+index f498c0d..3de7d25 100644
+--- a/capx/envs/tasks/franka/franka_pick_place.py
++++ b/capx/envs/tasks/franka/franka_pick_place.py
+@@ -11,6 +11,7 @@ Key rules:
+ - After grasping, lift the cube to a safe height (at least +0.2m in Z) before moving laterally to the placement location.
+ - The stacking height formula is: place_z = green_center_z + green_extent[2]/2 + red_extent[2]/2
+ - Nothing should be dropped from a height. Always approach with z_approach for controlled descent.
++- After releasing the cube, retract the gripper straight up (at least +0.1m in Z) before any other motion.
+ 
+ Write ONLY executable Python code (no code fences). Import numpy if needed.
+ """
