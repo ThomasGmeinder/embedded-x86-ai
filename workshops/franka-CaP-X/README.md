@@ -235,19 +235,9 @@ of that kind (the single trials run first to time each kind are in
 | GPT-OSS-20B on this computer | cube position, grasp, prompt rule | 9 and 10 of 10 |
 | GPT-OSS-20B on this computer | cube position, grasp, prompt rule, solver question | 10 and 10 of 10 |
 
-How to read it:
-
-- Twenty trials stacked out of twenty is two runs, not a success rate. The
-  runs are too few to say how often a trial fails.
-- The solver repair made every answer of the solver put the hand on its
-  point (0 of 122 points off, against 15 of 60 before). No gain in stacked
-  trials is claimed for it: ten trials cannot show one against 9 and 10 of
-  10.
-- Published beside it: the CaP-X paper
-  ([arXiv 2603.22435](https://arxiv.org/abs/2603.22435), simulation, 100
-  trials per figure) gives GPT-OSS-20B 29 % for Cube Stack with the cubes
-  found by perception models and 83 % with the simulator's own values, and
-  the human-written program 73 % and 98 % (its Figure 17, page 27).
+What these counts can and cannot show, and the CaP-X paper's own figures for
+the same task, are in `RESEARCH.md`,
+[How to read the counts of stacked trials](RESEARCH.md#reading-the-counts).
 
 To run it, from this folder, in a terminal (the container needs one). The
 numbers are the trials and the time limit in seconds:
@@ -299,18 +289,8 @@ joint angles. The key fact for each, with its source under
   hands those angles straight to the arm's controller, with no motion
   planner in between.
 
-Limits that this workshop measured:
-
-- One task in one simulator. No other CaP-X task and no real robot was run
-  with the repairs.
-- The straight-down grasp fits an object that stands flat, is narrower than
-  the open gripper and can be reached from above. It does not replace a grasp
-  planner for other shapes.
-- Asked on its own for 490 targets a cube task can need, the solver still
-  misses 6 (the hand turned 45 degrees, 0.60 to 0.70 m from the robot's
-  base). None occurred in the robot runs.
-- With several turns, a picture model's verdict could not decide when the
-  stacking was finished (`RESEARCH.md`, [Finding 6](RESEARCH.md#finding-6)).
+Where these results stop (one task, one simulator, one kind of object) is in
+`RESEARCH.md`, [Limits that this workshop measured](RESEARCH.md#limits).
 
 ## Compute placement
 
@@ -457,9 +437,8 @@ path is a robot run: the commands under
   human and written by a language model, side by side.
 - `media/`: the recording of the ten trials shown above.
 - `issues/`: the two reports written for CaP-X's repository, each with the
-  proposed change as a patch file: the prompt rule (filed as
-  [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40) on 6 December
-  2026 and withdrawn the same evening) and the change to `goto_pose`
+  proposed change as a patch file: the prompt rule (a draft; no report on it
+  is open) and the change to `goto_pose`
   ([CaP-X issue 41](https://github.com/capgym/cap-x/issues/41), open).
 - `scripts/capx_cubes_gemini_writer_gemma_pictures.sh` (on the computer) and
   `scripts/capx_cubes_gemini_writer_in_ryzers.sh` (in the container): the
@@ -589,12 +568,10 @@ papers measured, with the numbers read from their texts, is in
 
 ### Reports to CaP-X from this workshop
 
-- [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40): the task
-  prompt does not say to move the gripper up after the release (repair 3).
-  Filed on 6 December 2026 and withdrawn the same evening.
 - [CaP-X issue 41](https://github.com/capgym/cap-x/issues/41): `goto_pose`
   asks its solver once, and one answer can leave the hand beside the point
   (repair 4).
-- Not reported yet: the box fit behind the cube position (repair 1), the
-  grasp (repair 2), and the faults listed at the end of
+- No report is open on: the box fit behind the cube position (repair 1), the
+  grasp (repair 2), the step missing from the task prompt (repair 3; a draft
+  is in `issues/`), and the faults listed at the end of
   [the four repairs in short](RESULTS.md#repairs).

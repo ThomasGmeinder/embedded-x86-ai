@@ -107,7 +107,8 @@ same writer stacked the cube in 10 of 10 trials, twice.
 - Measured effect: 9 and 10 of 10 with the rule, 6 and 3 of 10 without it.
   All 22 programs of the first four runs with the rule moved the gripper up
   first, and no cube was knocked off.
-- Reported to CaP-X: [issue 40](https://github.com/capgym/cap-x/issues/40).
+- Reported to CaP-X: no report is open. A draft is in
+  `issues/capx-task-prompt-retract-after-release.md`.
 - Measurements: [what the hand does at each move](#cause-home-pose) and
   [the rule](#repair-prompt-rule).
 

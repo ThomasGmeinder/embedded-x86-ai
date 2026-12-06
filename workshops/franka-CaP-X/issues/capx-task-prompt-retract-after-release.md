@@ -1,10 +1,8 @@
 # Issue for capgym/cap-x: the cube stacking prompt has no rule for the step after the release
 
-Status: filed on 6 December 2026, 13:49, on the user's word, as
-https://github.com/capgym/cap-x/issues/40 by `ThomasGmeinder`. The text
-below the line is the text as filed (read back from GitHub and compared). No
-pull request was opened, on the user's word; the issue carries the change as
-a diff.
+Status: a draft, kept in this folder. No report on this is open at
+capgym/cap-x, and no pull request was opened. The text below the line is the
+draft; it carries the change as a diff.
 
 The proposed change is the file next to this one,
 `capx-task-prompt-retract-after-release.patch` (one added line).
@@ -26,7 +24,7 @@ Checked before writing, on 6 December 2026:
 - The counts below were made again from the saved program files and trial
   folders, not copied from earlier notes.
 
-What is below the line is the text of the issue.
+What is below the line is the text of the draft.
 
 ---
 

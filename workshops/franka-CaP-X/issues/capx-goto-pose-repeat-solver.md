@@ -98,8 +98,9 @@ none of them in the files named above (a longer wait in
 `capx/integrations/__init__.py`, an added Molmo server launcher, one added
 settings file). GPT-OSS-20B writes one program per trial. To keep other
 causes out, the cube position and the grasp are ours (the center of the
-points under the SAM 3 mask, grasped straight down), and the prompt has the
-one added rule of #40. The four motion functions are CaP-X's.
+points under the SAM 3 mask, grasped straight down), and the task prompt has
+one added line that does not concern the solver. The four motion functions
+are CaP-X's.
 
 For every question `goto_pose` asked, we worked out where the simulator's
 own model of the robot has the gripper with the arm at the solution's joint

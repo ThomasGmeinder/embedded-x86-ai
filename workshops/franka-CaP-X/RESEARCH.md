@@ -10,11 +10,13 @@ they stand. The measured figures of this workshop are in
 [RESULTS.md](RESULTS.md); this file sets them beside what the two methods'
 own papers and documents say, and beside what other papers report.
 
-On the evening of 6 December 2026 three chapters were moved here from the
-workshop's [README](README.md), which now only points to them:
+On the evening of 6 December 2026 three chapters and two lists were moved
+here from the workshop's [README](README.md), which now only points to them:
 [Models evaluated](#models-evaluated),
 [The problems found in CaP-X and in its prompt, and how they were fixed](#problems-and-fixes)
-and [Other measured setups](#other-measured-setups) with the
+with [How to read the counts of stacked trials](#reading-the-counts) and
+[Limits that this workshop measured](#limits), and
+[Other measured setups](#other-measured-setups) with the
 [rules of the baseline](#baseline-rules).
 
 - **CaP-X** (Code-as-Policy): a language model writes a Python program that
@@ -89,6 +91,26 @@ Repairs 1 to 3 edit no file of CaP-X: they reach it through a run's
 settings file. Repair 4 is one patch to one file of CaP-X, applied only
 inside a run's container.
 
+<a id="reading-the-counts"></a>
+### How to read the counts of stacked trials
+
+The count of every ten-trial run is in the README's table under
+[Automated testing](README.md#automated-testing) and in `RESULTS.md`,
+[The four repairs in short](RESULTS.md#repairs).
+
+- Twenty trials stacked out of twenty is two runs, not a success rate. The
+  runs are too few to say how often a trial fails.
+- The solver repair made every answer of the solver put the hand on its
+  point (0 of 122 points off, against 15 of 60 before). No gain in stacked
+  trials is claimed for it: ten trials cannot show one against 9 and 10 of
+  10.
+- Published beside it: the CaP-X paper
+  ([arXiv 2603.22435](https://arxiv.org/abs/2603.22435), simulation, 100
+  trials per figure) gives GPT-OSS-20B 29 % for Cube Stack with the cubes
+  found by perception models and 83 % with the simulator's own values, and
+  the human-written program 73 % and 98 % (its Figure 17, page 27; the
+  whole row is in [Finding 4](#finding-4)).
+
 ### The prompt: what it holds, what it leaves out, and how the rule was added
 
 **What CaP-X sends the program writer** (read from the prompt CaP-X saved
@@ -122,10 +144,9 @@ file's `prompt`, the place CaP-X provides for a task prompt of one's own
 runs with the rule moved the gripper up first, and no cube was knocked
 off.
 
-**Reported?** The rule was filed with CaP-X as
-[issue 40](https://github.com/capgym/cap-x/issues/40) on 6 December 2026
-and withdrawn by its author the same evening. The text and the change to
-CaP-X's task file are kept in this workshop's folder `issues/`.
+**Reported?** No report on the rule is open at CaP-X. A draft of one, with
+the change to CaP-X's task file as a patch, is in this workshop's folder
+`issues/`.
 
 **A second gap in the prompt, read and not fixed.** CaP-X's two settings
 files for cube stacking with its low-level functions
@@ -165,8 +186,22 @@ CaP-X's authors.
 - The solver alone still misses 6 of 490 targets. None occurred in the
   robot runs.
 
-What the four repairs do not show (one task, one simulator, ten trials
-per run) is listed at the end of [Finding 7](#finding-7).
+<a id="limits"></a>
+### Limits that this workshop measured
+
+- One task in one simulator. No other CaP-X task and no real robot was run
+  with the repairs.
+- The straight-down grasp fits an object that stands flat, is narrower than
+  the open gripper and can be reached from above. It does not replace a grasp
+  planner for other shapes.
+- Asked on its own for 490 targets a cube task can need, the solver still
+  misses 6 (the hand turned 45 degrees, 0.60 to 0.70 m from the robot's
+  base). None occurred in the robot runs.
+- With several turns, a picture model's verdict could not decide when the
+  stacking was finished ([Finding 6](#finding-6)).
+
+What else the four repairs do not show is listed at the end of
+[Finding 7](#finding-7).
 
 ## Main conclusion
 
@@ -1047,10 +1082,8 @@ the paper's PDF (version 2), read as named in "How this file was made".
   hand up after the release: "# Move to Post-Place (Lift Up)" (appendix
   I.1, page 51) and "# Move back up" (appendix I.2, page 54). The paper
   does not remark on the step.
-- Filed with CaP-X as
-  [issue 40](https://github.com/capgym/cap-x/issues/40) on 6 December
-  2026, with the one rule as a change to the task file, and withdrawn by
-  its author the same evening
+- No report on this is open at CaP-X. A draft, with the one rule as a
+  change to the task file, is in this workshop's folder `issues/`
   ([the prompt in detail](#problems-and-fixes)).
 
 **4. The joint solver.**
@@ -1289,8 +1322,8 @@ of the list below:
   loop of its low-level functions), and other people have reported
   related faults on CaP-X's repository.
 - **Open:** the solver change is reported to CaP-X (issue 41) and not
-  answered yet; the report on the prompt rule (issue 40) was withdrawn on
-  the evening of 6 December 2026; the other faults found on the way (the
+  answered yet; no report on the prompt rule is open; the other faults
+  found on the way (the
   box fit, the stale first picture, the cube orientation read in the
   wrong order) have no report yet; and every count is ten trials per run
   on one task.

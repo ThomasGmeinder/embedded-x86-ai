@@ -446,8 +446,8 @@ What to notice:
   fills the gap, and the cube is knocked off (L2).
 - The repair that worked was to say the missing step in the prompt, in the
   place CaP-X provides for it (L3): 9 and 10 of 10 against 6 and 3 of 10, two
-  runs of ten trials each. The rule is reported to CaP-X as
-  [issue 40](https://github.com/capgym/cap-x/issues/40).
+  runs of ten trials each. The same rule as a change to CaP-X's own task
+  file is kept as a patch in `issues/`.
 - Other writers make that step unprompted. Two programs by Gemini-3-Pro that
   the CaP-X paper ([arXiv 2603.22435](https://arxiv.org/abs/2603.22435))
   prints in full, for other stacking tasks and with CaP-X's low-level
