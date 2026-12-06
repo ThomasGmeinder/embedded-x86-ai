@@ -43,7 +43,7 @@ the box along the camera's axes around all points. By hand, for the red cube:
   the depth 0.9: center (+5.6, 0, +50) mm, sides 78.75 x 90 x 0 mm;
 - all 81 points of the cube: center (0, 0, +50) mm, sides 90 x 90 x 0 mm.
 
-Run: python3 -m unittest discover -s workshops/franka-capx-gap/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
 """
 
 import contextlib

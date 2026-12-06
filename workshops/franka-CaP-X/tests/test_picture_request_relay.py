@@ -5,7 +5,7 @@ answer), what it hands back unchanged, and that it stops at its deadline. That t
 readiness check of gap_shipped_graph_in_ryzers.sh, which sends a real picture
 request through it.
 
-Run: python3 -m unittest discover -s workshops/franka-capx-gap/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
 """
 
 import json

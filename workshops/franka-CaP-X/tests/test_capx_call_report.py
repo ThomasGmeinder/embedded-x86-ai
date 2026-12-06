@@ -26,7 +26,7 @@ center sideways, the cube comes to rest 45 mm above it. In the first trial
 the arm's last joint stays 0.03 rad short of where it is sent in every
 motion; in the second no joint is off.
 
-Run: python3 -m unittest discover -s workshops/franka-capx-gap/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
 """
 
 import contextlib

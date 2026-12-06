@@ -50,7 +50,7 @@ They prove:
 - prompt_differences names a changed signature, a changed description, a
   function that is not replaced and a changed list of functions.
 
-Run: python3 -m unittest discover -s workshops/franka-capx-gap/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
 """
 
 import contextlib

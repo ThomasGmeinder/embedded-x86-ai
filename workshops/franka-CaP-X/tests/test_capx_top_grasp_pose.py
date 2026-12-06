@@ -15,7 +15,7 @@ scripts/capx_stack_check_config.py). They prove:
 - it prints its own line and then the grasp in CaP-X's two lines, which
   capx_truth_report.py reads as a grasp without tilt.
 
-Run: python3 -m unittest discover -s workshops/franka-capx-gap/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
 """
 
 import contextlib
