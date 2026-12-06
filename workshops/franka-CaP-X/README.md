@@ -9,37 +9,9 @@ asked.
 
 ## Models evaluated
 
-What works and what does not, in short. Every count is in
-[RESULTS.md](RESULTS.md); what the methods' papers say beside it is in
-[RESEARCH.md](RESEARCH.md).
-
-- **GPT-OSS-20B writes the robot program, on this computer.** With CaP-X as
-  shipped its programs stacked the cube in 1 and 2 of 10 trials. With the
-  four repairs they stacked it in 10 of 10, twice
-  ([the four repairs in short](RESULTS.md#repairs)).
-- **SAM 3 (Segment Anything Model 3) finds the cubes, and finds them
-  right.** Its mask lay on the cube and was the same, pixel for pixel, for
-  the same picture. The wrong cube position came from the step after it
-  ([the measurement](RESULTS.md#cause-box-fit)).
-- **Contact-GraspNet, CaP-X's grasp planner, does not fit this task.** Its
-  grasps were off the cube's center and tilted; the reference program lost
-  most of its failed trials there. For the cubes a straight-down grasp takes
-  its place ([the measurement](RESULTS.md#repair-grasp)).
-- **OWLv2 with SAM 2**, the other way CaP-X ships to find the cubes, was
-  measured as shipped only (1 and 3 of 10 with GPT-OSS-20B) and not repaired.
-- **A picture model as the judge of the stacking.** CaP-X's settings with
-  several turns and a picture comparison (Gemini 3.1 Flash-Lite writing the
-  programs, Gemma 4 E4B on this computer comparing the pictures) stacked 3
-  of 10: the picture model's verdict could not decide when the stacking was
-  finished. With a measured position check as the judge: 9 of 10
-  (`RESEARCH.md`, [Finding 6](RESEARCH.md#finding-6)).
-- **No VLA (vision-language-action model) is run here.** The arm is moved by
-  the written program, SAM 3 and a joint solver. VLAs appear only as
-  published figures (`RESEARCH.md`, [Finding 4](RESEARCH.md#finding-4)).
-- **GaP (Graph-as-Policy)**, the second method Ryzers ships for this arm, was
-  measured as shipped: its two shipped graphs succeeded in 15 of 15 runs with
-  a local picture model; writing a new graph with a small local model failed
-  ([Other measured setups](#other-measured-setups)).
+GPT-OSS-20B writes the robot program and SAM 3 finds the cubes; what each
+model and method that was tried did, and which were set aside, is in
+`RESEARCH.md`, [Models evaluated](RESEARCH.md#models-evaluated).
 
 ## Use case: put the red cube on the green cube
 
@@ -54,33 +26,10 @@ simulator's own check says whether the cube is stacked.
 ### Why the four repairs are needed
 
 With CaP-X as shipped, the programs GPT-OSS-20B wrote stacked the cube in 1
-and 2 of 10 trials, and CaP-X's own human-written reference program in 4 to 9
-of 10. Four things in CaP-X lost the trials. Each was measured on its own
-before it was repaired (`RESEARCH.md`, [Finding 7](RESEARCH.md#finding-7)):
-
-1. **The cube's position.** CaP-X lets open3d fit a box around the depth
-   points under SAM 3's mask. The fitted box's center lay 7 to 17 mm from the
-   cube's center and changed when the points were moved by 0.001 mm. A box
-   along the axes of the robot's base around the same points is within 1.5 mm
-   in each direction, the same every time.
-2. **The grasp.** CaP-X's grasp planner gave grasps 2 to 35 mm off the cube's
-   center, tilted 6 to 66 degrees. The repair grasps straight down at the
-   measured center, with the fingers closing on two opposite faces.
-3. **One rule in the prompt.** Nothing in CaP-X's prompt says what to do
-   after the cube is released. The written programs sent the arm to its home
-   pose at once, which knocked the cube off again. One added rule tells the
-   writer to move the gripper straight up first
-   ([CaP-X issue 40](https://github.com/capgym/cap-x/issues/40)).
-4. **The question to the joint solver.** CaP-X asks its inverse-kinematics
-   solver (the program that turns a point for the hand into angles for the
-   arm's seven joints) once per point. One answer could leave the hand up to
-   58 mm beside the point. The repair asks again until the answer no longer
-   changes ([CaP-X issue 41](https://github.com/capgym/cap-x/issues/41)).
-
-What was wrong, what each repair does, where its code is and what it gained
-is in one place: `RESULTS.md`, [The four repairs in short](RESULTS.md#repairs).
-Repairs 1 to 3 edit no file of CaP-X; repair 4 is one patch to one file of
-CaP-X, applied only inside a run's container.
+and 2 of 10 trials; the four things that lost the trials (the cube's
+position, the grasp, a step missing from the prompt, the question to the
+joint solver) and how each was fixed are in `RESEARCH.md`,
+[The problems found in CaP-X and in its prompt, and how they were fixed](RESEARCH.md#problems-and-fixes).
 
 ### Flow diagram
 
@@ -120,7 +69,10 @@ inputs and the output; the plain boxes are what passes between them. A thick
 border and a wrench mark the four stages this workshop repaired. The numbers
 are the stages of the table below. The written program of stage 3 is what
 calls stages 4 to 8, and it works out the points for the hand from the cube
-positions and the grasp.
+positions and the grasp. No VLM (vision-language model, a model that takes a
+picture and a text and answers in text) is in the diagram, because this run
+asks none; where CaP-X can employ one is in
+[The programming phase](#programming-phase).
 
 | Stage | Input | What happens | Model or program |
 |---|---|---|---|
@@ -132,6 +84,119 @@ positions and the grasp.
 | 6. Grasp | The cube's points and center | The grasp point is that center with the gripper pointing straight down. The hand is turned about the vertical so that the two fingers close on two opposite faces of the cube. | `top_grasp_pose` in `scripts/capx_stack_check_config.py`, given to the program as `sample_grasp_pose` |
 | 7. Joint angles | A point for the hand, from `goto_pose` | CaP-X's `goto_pose` asks the solver for the point above (0.1 m higher) and for the point itself. With the repair it asks up to 15 times, each time from the last answer, until the answer no longer changes, and gives the solver the arm's own joints when there is no earlier answer. | PyRoKI, in CaP-X's solver server; CaP-X's `capx/integrations/franka/control.py` with `issues/capx-goto-pose-repeat-solver.patch` |
 | 8. Move and judge | Seven joint angles, or an open or close command for the gripper | The simulator's joint position controller is stepped until the joints are together within 0.02 rad of the angles or 100 steps have passed. At the end robosuite's own success check says whether the task is completed. | robosuite's task `Stack` on MuJoCo, through CaP-X (`capx/envs/simulators/robosuite_base.py:174-208`, `robosuite_cubes.py:195-197`) |
+
+<a id="programming-phase"></a>
+### The programming phase: what the LLM does, and where a VLM would come in
+
+Before the arm moves, a program has to be written. This is stages 1 and 2 of
+the flow diagram. In this use case one model does it, once per trial, from
+text alone.
+
+**The LLM (large language model) writes the program.**
+
+- **What it gets.** CaP-X sends GPT-OSS-20B one system line ("You are a
+  helpful assistant that generates Python code to directly solve the task.")
+  and one text of 870 tokens: the goal, seven "Key rules" (CaP-X's six and
+  the one this workshop adds), the line "Write ONLY executable Python code",
+  and the signature and description of each of the six functions. No picture
+  is in it and no cube position: while it writes, the model does not know
+  where the cubes lie.
+- **What it returns.** One Python program per trial: 906 to 1,967 tokens,
+  written in 14.9 to 39.2 seconds in the two runs with all four repairs. The
+  ten programs of the run shown below are ten different texts of 37 to 49
+  lines.
+- **What it decides.** The order of the steps and the arithmetic between
+  them, for example the height at which the red cube is let go. Seeing and
+  moving are left to the six functions: the cubes are found only when the
+  program runs and calls `get_object_pose`, which asks SAM 3.
+- **No second try.** The first program is the one that runs. The model is not
+  told how the trial ended and writes nothing more for it.
+
+The program GPT-OSS-20B wrote for trial 1 of the run shown below, as CaP-X
+saved it (comments are the model's own):
+
+```python
+import numpy as np
+
+# Move robot to a safe home pose before starting
+home_pose()
+
+# Retrieve positions and extents of the red and green cubes
+red_pos, _, red_extent = get_object_pose('red cube', True)
+green_pos, _, green_extent = get_object_pose('green cube', True)
+
+# Sample a reliable grasp pose for the red cube
+grasp_pos, grasp_quat = sample_grasp_pose('red cube')
+
+# Open the gripper, approach the red cube from above, and grasp it
+open_gripper()
+goto_pose(grasp_pos, grasp_quat, z_approach=0.1)  # controlled descent
+close_gripper()
+
+# Lift the red cube to a safe height (at least +0.2 m in Z)
+lift_pos = grasp_pos + np.array([0, 0, 0.2])
+goto_pose(lift_pos, grasp_quat)
+
+# Compute the placement position on top of the green cube
+place_z = green_pos[2] + green_extent[2] / 2 + red_extent[2] / 2
+place_pos = np.array([green_pos[0], green_pos[1], place_z])
+
+# Approach the placement location from above, using the same grasp orientation
+goto_pose(place_pos, grasp_quat, z_approach=0.1)
+
+# Release the red cube onto the green cube
+open_gripper()
+
+# Retract the gripper straight up at least +0.1 m in Z
+retract_pos = place_pos + np.array([0, 0, 0.1])
+goto_pose(retract_pos, grasp_quat)
+
+# Return robot to safe home pose
+home_pose()
+```
+
+The step "Retract the gripper straight up" is there because of the rule this
+workshop added to the prompt. More programs, written by a human and by
+language models, are side by side in [PROGRAM_EXAMPLES.md](PROGRAM_EXAMPLES.md).
+
+**A VLM (vision-language model: it takes a picture and a text and answers in
+text) is not asked in this use case.** The only model that sees the camera
+picture is SAM 3, and it answers with a mask, the pixels of the cube, not
+with text. That is why the flow diagram shows no VLM. CaP-X can employ one,
+in its settings with several programs per trial:
+
+```mermaid
+flowchart LR
+  P["Prompt, text only:<br/>goal, key rules,<br/>six function descriptions"]:::program
+  L["<b>LLM</b><br/>GPT-OSS-20B<br/>writes the program"]:::model
+  PY["one Python<br/>program"]
+  X["CaP-X runs it:<br/>the arm moves"]:::program
+  V["<b>VLM</b><br/>describes what changed<br/>between the picture before<br/>and the picture after"]:::notused
+  P --> L --> PY --> X
+  X -. "camera pictures" .-> V
+  V -. "description, as text" .-> L
+  classDef model fill:#efdcff,stroke:#7b3fa0,stroke-width:2px,color:#000
+  classDef program fill:#dff0df,stroke:#3b7a3b,stroke-width:2px,color:#000
+  classDef notused fill:#f2f2f2,stroke:#777,stroke-width:2px,stroke-dasharray: 6 4,color:#000
+```
+
+Solid arrows are what this use case runs. The dashed part is CaP-X's own
+loop with a VLM, measured in this workshop and not used.
+
+- **A VLM as the describer.** In CaP-X's settings file
+  `franka_robosuite_cube_stack_multiturn_vdm.yaml` the pictures from before
+  and after each program go to a VLM, and its description goes to the LLM as
+  text. The LLM then answers "finish" or writes another program.
+- **A VLM as the writer.** In `franka_robosuite_cube_stack_multiturn_vf.yaml`
+  the camera picture goes to the program writer itself. CaP-X sends it only
+  to a writer from its fixed list of hosted models, so GPT-OSS-20B would get
+  no picture.
+- **What was measured here.** With Gemini 3.1 Flash-Lite writing and Gemma 4
+  E4B on this computer describing the pictures, 3 of 10 trials stacked: the
+  description could not tell a cube on top from a cube lying beside. With a
+  measured position check in the VLM's place: 9 of 10. With the four repairs
+  and no VLM, one program per trial: 10 of 10, twice. The measurements are
+  in `RESEARCH.md`, [Finding 6](RESEARCH.md#finding-6).
 
 ### Automated testing
 
@@ -334,7 +399,7 @@ Checked on 4 December 2026 against what the Ryzers READMEs ask for:
 | Docker | Docker 29.1.3 on Ubuntu 24.04.5, kernel 7.0.0-38 | Yes |
 | Room for the images | `ryzerdocker:latest` 89.2 GB and `gap:latest` 84.9 GB; 2.3 TB free | Yes |
 | Approved access to `facebook/sam3` and a Hugging Face token | SAM 3 is already in the Hugging Face cache; no token is set while a run is made | Yes |
-| An OpenRouter key (CaP-X "Recommended Setup"; GaP for picture questions and graph writing) | None | Replaced by local model servers, see the rules below |
+| An OpenRouter key (CaP-X "Recommended Setup"; GaP for picture questions and graph writing) | None | Replaced by local model servers ([the rules of the baseline](RESEARCH.md#baseline-rules)) |
 | GPT-OSS-20B, about 12 GB (CaP-X "Local LLM: llama.cpp") | In the Hugging Face cache; 94 GiB of memory shared by processor and graphics | Yes |
 
 What has to be on the computer:
@@ -355,142 +420,16 @@ What has to be on the computer:
 
 ### Rules of the baseline
 
-The workshop began on 4 December 2026 as a baseline: CaP-X and GaP exactly as
-Ryzers ships them. The tables under
-[Other measured setups](#other-measured-setups) were measured under these
-rules:
-
-- Every command comes from the Ryzers README of the package, or from the
-  method's own documentation at the commit Ryzers pins.
-- No file of CaP-X, GaP or Ryzers is edited. No program, prompt, graph or grasp
-  logic is added.
-- A failure is reported as it is. Nothing is retried, tuned or worked around.
-- Every model runs on this computer. No hosted service is used.
-
-Two things differ from the READMEs in every run:
-
-1. The base image carries the company's certificates (see above).
-2. A model server on this computer stands where the READMEs name OpenRouter, a
-   hosted service. For CaP-X this is the README's own section "Local LLM:
-   llama.cpp". For GaP it is GaP's documented settings `GAP_VLM_BASE_URL` and
-   `GAP_VLM_MODEL` for the picture questions and `endpoint:` for the graph
-   writer.
-
-One comparison leaves the rules, on the user's order: GaP's two shipped graphs
-were also run with Gemini as the picture model. Three things differ there:
-
-3. A hosted model is used: `gemini-3.1-flash-lite` at Google's own address
-   with a key of Google's free tier, not OpenRouter as in the README.
-4. The model's name is set, because Google lists GaP's default name
-   `gemini-3.1-flash-lite-preview` as shut down
-   ([Ryzers issue 110](https://github.com/AMDResearch/Ryzers/issues/110)).
-5. A relay of this workshop sends a picture request again when Google refuses
-   it or does not answer. GaP itself is not edited.
-
-The CaP-X runs made since the evening of 4 December 2026 leave the rules too,
-on the user's order. `RESULTS.md` marks each of them, and none changes a
-figure of the baseline tables:
-
-6. CaP-X's settings with several turns and picture comparison were run with
-   `gemini-3.1-flash-lite` on Google's free tier as the program writer,
-   through the same relay; the picture comparison was answered by Gemma 4
-   E4B on this computer.
-7. Things of this workshop are added to CaP-X's runs: lines that measure, a
-   cube position and a grasp under CaP-X's own function names, and one rule
-   in the prompt. They reach CaP-X through a settings file written when a
-   run starts and through a module of this workshop that the settings file
-   names; no file of CaP-X is edited for them.
-8. One file of CaP-X is changed for the runs with the solver repair
-   (`issues/capx-goto-pose-repeat-solver.patch`). The change is applied
-   inside the run's container, which Ryzers removes after the run. The image
-   stays as built, and every run first checks that.
+The workshop began on 4 December 2026 as a baseline, CaP-X and GaP exactly as
+Ryzers ships them; the rules of that baseline and where later runs leave
+them are in `RESEARCH.md`, [Rules of the baseline](RESEARCH.md#baseline-rules).
 
 ## Other measured setups
 
-All details, logs and counting rules are in [RESULTS.md](RESULTS.md).
-
-**CaP-X as shipped**, red cube on green cube, 10 trials per setup, 4 December
-2026 ([the runs](RESULTS.md#runs-of-4-december-2026-from-this-workshop)):
-
-| Who writes the program | What finds the cubes | Stacked |
-|---|---|---:|
-| CaP-X's human-written reference program | The simulator's own values | 10 of 10 |
-| CaP-X's human-written reference program | SAM 3 | 8 of 10 |
-| CaP-X's human-written reference program | OWLv2 and SAM 2 | 5 of 10 |
-| GPT-OSS-20B, local | The simulator's own values | 9 of 10 |
-| GPT-OSS-20B, local | SAM 3 | 2 of 10 |
-| GPT-OSS-20B, local | OWLv2 and SAM 2 | 1 of 10 |
-| GPT-OSS-20B, local | SAM 3, several turns | 2 of 10 |
-| GPT-OSS-20B, local | SAM 3, function set `FrankaControlApiReduced` | 5 of 10 |
-| GPT-OSS-20B, local | SAM 3, function set `FrankaControlApiReducedExampleless` | 1 of 10 |
-
-In those runs GPT-OSS-20B wrote the ten programs of one run at 36 to 57
-tokens per second, and ten trials took 247 to 717 seconds per setup, by
-CaP-X's own count.
-
-**CaP-X with several turns and a picture comparison**, 4 and 5 December
-([the runs](RESULTS.md#several-turns-with-picture-comparison-4-and-5-december-2026)):
-with Gemini 3.1 Flash-Lite writing and Gemma 4 E4B on this computer comparing
-the pictures, 3 of 10; with a measured position check added to every
-program, 9 of 10.
-
-**GaP, its two shipped graphs**, 4 December
-([the runs](RESULTS.md#gap-graph-as-policy)):
-
-| Graph | Picture model | Succeeded |
-|---|---|---:|
-| Soup can into the basket | Gemma 4 E4B, local | 10 of 10 |
-| Grocery packing | Gemma 4 E4B, local | 5 of 5 |
-| Soup can into the basket | Gemini 3.1 Flash-Lite, Google free tier | 9 of 10, twice |
-| Grocery packing | Gemini 3.1 Flash-Lite, Google free tier | 2 of 2 |
-
-- The ten soup-can runs are not ten independent trials: GaP starts every run
-  from the same scene and replays the picture model's answers from the first
-  run that got them. Both failed Gemini runs ended because Google did not
-  answer.
-- Gemma 4 E4B (`ggml-org/gemma-4-E4B-it-GGUF:Q4_0`) on the Radeon answered
-  one picture question in a median of about 7.5 seconds. The same graphs
-  with Gemini from Google's free tier took 1.5 times as long per grocery run
-  (1,910 against 1,243 seconds), because Google refused or left unanswered
-  130 tries in two runs.
-- GaP ships no cube stacking task. Asked to write a graph for LIBERO's task
-  "stack the middle black bowl on the back black bowl" (LIBERO is a published
-  set of simulated robot tasks), Gemma 4 E4B wrote three graphs and GaP
-  rejected all three, so no generated graph was run.
-- GaP's README and documentation at the pinned commit give no success
-  percentage for these graphs. Its own bar for claiming one is
-  `gap benchmark --gate` with a pooled success rate of at least 0.90
-  (`docs/source/benchmarks/benchmarking.md:136`).
-
-How to run these setups:
-
-```bash
-# one of CaP-X's shipped settings files, 10 trials; add the word "reference"
-# to run CaP-X's own human-written program instead of a model's
-cd third_party/Ryzers
-cp ../../scripts/capx_stack_cubes_in_ryzers.sh llamacpp_cache/
-../../.venv-ryzers/bin/ryzers run --name ryzerdocker \
-  "bash /root/.cache/capx_stack_cubes_in_ryzers.sh franka_robosuite_cube_stack_sam2.yaml"
-
-# GaP: the picture model's server, in one terminal (it stays in the foreground)
-cp ../../scripts/gap_model_server_in_ryzers.sh llamacpp_cache/
-../../.venv-ryzers/bin/ryzers run --name ryzerdocker \
-  "bash /root/.cache/gap_model_server_in_ryzers.sh ggml-org/gemma-4-E4B-it-GGUF:Q4_0 8192 1"
-
-# GaP: a shipped graph, in a second terminal ("quickstart" is the soup can,
-# "grocery" the grocery packing; the number is how many runs)
-cp ../../scripts/gap_*.sh ../../scripts/picture_request_relay.py packages/robotics/gap/outputs/
-../../.venv-ryzers/bin/ryzers run --name gap \
-  "bash /ryzers/graph-as-policy/outputs/gap_shipped_graph_in_ryzers.sh local quickstart 10"
-
-# GaP: writing a graph; the server needs four slots (262144 4 in place of 8192 1)
-../../.venv-ryzers/bin/ryzers run --name gap \
-  "bash /ryzers/graph-as-policy/outputs/gap_generate_graph_in_ryzers.sh bowl_stack stack the middle black bowl on the back black bowl"
-```
-
-Measured durations: the soup-can graph takes about 5.5 minutes for the first
-run and 35 seconds for each later one; one grocery run takes 17 to 21
-minutes; writing the graph took 18 minutes and ended without a valid graph.
+CaP-X as shipped, CaP-X with several turns and a picture comparison, and
+GaP's two shipped graphs were measured too; their counts, durations and the
+commands to run them are in `RESEARCH.md`,
+[Other measured setups](RESEARCH.md#other-measured-setups).
 
 ## Tests
 
@@ -511,16 +450,17 @@ path is a robot run: the commands under
 
 - [RESULTS.md](RESULTS.md): every run with its counts, and
   [the four repairs in short](RESULTS.md#repairs).
-- [RESEARCH.md](RESEARCH.md): what the papers and documents of CaP-X and GaP
-  say beside the results.
+- [RESEARCH.md](RESEARCH.md): the models evaluated, the problems found in
+  CaP-X and in its prompt with their fixes, the other measured setups, and
+  what the papers and documents of CaP-X and GaP say beside the results.
 - [PROGRAM_EXAMPLES.md](PROGRAM_EXAMPLES.md): CaP-X programs written by a
   human and written by a language model, side by side.
 - `media/`: the recording of the ten trials shown above.
-- `issues/`: the reports to CaP-X's repository, each with the proposed change
-  as a patch file: the prompt rule
-  ([CaP-X issue 40](https://github.com/capgym/cap-x/issues/40)) and the
-  change to `goto_pose`
-  ([CaP-X issue 41](https://github.com/capgym/cap-x/issues/41)).
+- `issues/`: the two reports written for CaP-X's repository, each with the
+  proposed change as a patch file: the prompt rule (filed as
+  [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40) on 6 December
+  2026 and withdrawn the same evening) and the change to `goto_pose`
+  ([CaP-X issue 41](https://github.com/capgym/cap-x/issues/41), open).
 - `scripts/capx_cubes_gemini_writer_gemma_pictures.sh` (on the computer) and
   `scripts/capx_cubes_gemini_writer_in_ryzers.sh` (in the container): the
   launcher of every CaP-X run since the evening of 4 December, one to ten
@@ -651,6 +591,7 @@ papers measured, with the numbers read from their texts, is in
 
 - [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40): the task
   prompt does not say to move the gripper up after the release (repair 3).
+  Filed on 6 December 2026 and withdrawn the same evening.
 - [CaP-X issue 41](https://github.com/capgym/cap-x/issues/41): `goto_pose`
   asks its solver once, and one answer can leave the hand beside the point
   (repair 4).
