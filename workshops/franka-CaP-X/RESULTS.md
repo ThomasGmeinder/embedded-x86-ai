@@ -9,6 +9,170 @@ under `~/.cache/stack-memory-agent-test/logs/`.
 CaP-X commit `53e9966`, Ryzers commit `1c7893b`, image `ryzerdocker:latest`.
 "Stacked" is the line "Task completed" of CaP-X's own `summaries.txt`.
 
+<a id="repairs"></a>
+### The four repairs in short, 6 December 2026
+
+This section is the overview of what this workshop repaired; it was written
+after the sections below, which hold the measurements. With CaP-X as shipped,
+programs written by GPT-OSS-20B on this computer stacked the cube in 1 and 2
+of 10 trials (SAM 3 finds the cubes). Four things in CaP-X lost the trials.
+Each was measured on its own and then repaired. With all four repaired the
+same writer stacked the cube in 10 of 10 trials, twice.
+
+| Who writes the program | Repairs in place | Stacked, every ten-trial run of that kind |
+|---|---|---|
+| CaP-X's reference program | None | 4, 5, 5, 6, 8 and 9 of 10 |
+| CaP-X's reference program | 1 | 5, 6 and 6 of 10 |
+| CaP-X's reference program | 1 and 2 | 10 of 10, three times |
+| CaP-X's reference program | 1, 2 and 4 | 10 of 10 |
+| GPT-OSS-20B on this computer | None | 1 and 2 of 10 |
+| GPT-OSS-20B on this computer | 1 and 2 | 6 and 3 of 10 |
+| GPT-OSS-20B on this computer | 1, 2 and 3 | 9 and 10 of 10 |
+| GPT-OSS-20B on this computer | 1, 2, 3 and 4 | 10 and 10 of 10 |
+
+**Repair 1: the cube's position.**
+
+- What was wrong: CaP-X takes the depth points under SAM 3's mask and lets
+  open3d fit a box around them (`capx/integrations/franka/control.py:239-277`).
+  The fitted box came out turned by 39 to 61 degrees against the upright
+  cube. Its center lay 7 to 17 mm from the cube's center and changed when the
+  points were moved by 0.001 mm. SAM 3 was not the cause: its mask lay on the
+  cube and was the same, pixel for pixel, for the same picture. In addition
+  the first picture of a trial shows both cubes 11.5 mm above where they
+  rest, because CaP-X lets them fall after the reset without renewing its
+  observation.
+- What the repair does: it renews the camera picture, asks SAM 3 as CaP-X
+  does, and takes the box along the axes of the robot's base around the same
+  points. That box's center was within 1.5 mm of the cube's center in each
+  direction, the same every time.
+- Where it is: `base_box_object_pose` in `scripts/capx_stack_check_config.py`,
+  given to a written program as `get_object_pose` by the class
+  `FrankaControlApiWithFixes` in `scripts/capx_franka_api_with_fixes.py`.
+  Tests: `tests/test_capx_base_box_pose.py` and
+  `tests/test_capx_franka_api_with_fixes.py`. No file of CaP-X is edited; a
+  run's settings file names the class.
+- Measured effect: the position is right, and the reference program still
+  completed no more trials (5, 6 and 6 of 10), because its trials were lost
+  at the grasp.
+- Reported to CaP-X: not yet.
+- Measurements: [why the position is off](#cause-box-fit) and
+  [the reference program with the new position](#repair-cube-position).
+
+**Repair 2: the grasp.**
+
+- What was wrong: CaP-X takes the grasp from its grasp planner, which asks
+  Contact-GraspNet (`control.py:279-415`). In ten trials the grasp point was
+  2 to 19 mm from the red cube's center in nine and 35 mm in one, and the
+  gripper was tilted 6 to 31 degrees against straight down in nine and 66
+  degrees in one. Of the reference program's 14 failed trials with the
+  repaired cube position, 9 were lost at the grasp and 4 when the tilted hand
+  turned back after the cube was set down.
+- What the repair does: the gripper comes straight down at the center of
+  repair 1, turned about the vertical so that the two fingers close on two
+  opposite faces of the cube. This is the kind of grasp CaP-X's own setup
+  with the simulator's values uses (`control_privileged.py:79-88`); here the
+  center comes from the camera.
+- Where it is: `top_grasp_pose` in `scripts/capx_stack_check_config.py`,
+  given to a written program as `sample_grasp_pose` by the same class.
+  Tests: `tests/test_capx_top_grasp_pose.py` and
+  `tests/test_capx_franka_api_with_fixes.py`. No file of CaP-X is edited.
+  Contact-GraspNet's server is still started by the settings file, but the
+  grasp no longer comes from it.
+- Measured effect: the reference program completed 31 of 31 trials (17 of 31
+  with CaP-X's grasp planner on the same morning).
+- Its limit: it fits an object that stands flat, is narrower than the open
+  gripper and can be reached from above. It does not replace a grasp planner
+  for other shapes.
+- Reported to CaP-X: not yet.
+- Measurements: [the straight-down grasp](#repair-grasp).
+
+**Repair 3: one rule in the prompt.**
+
+- What was wrong: CaP-X's prompt for the task has six "Key rules"; none says
+  what to do after the cube is released. CaP-X's own reference program moves
+  the gripper 0.1 m straight up at that point. The programs GPT-OSS-20B wrote
+  went to the home pose instead, 23 of 32 of them straight from the release.
+  `home_pose()` moves all seven joints at once, so the hand does not rise
+  first: in the one run that measured it, that move knocked 6 of 7 well-placed
+  cubes off the green cube.
+- What the repair does: one line is added as the last of CaP-X's Key rules:
+  "After releasing the cube, retract the gripper straight up (at least +0.1m
+  in Z) before any other motion." It reaches CaP-X through the settings
+  file's `prompt`, the place CaP-X provides for it
+  (`capx/envs/tasks/base.py:106-110`).
+- Where it is: `RETRACT_RULE` and `prompt_with_retract_rule` in
+  `scripts/capx_stack_check_config.py`; as a change to CaP-X's own task file
+  in `issues/capx-task-prompt-retract-after-release.patch`. Tests:
+  `tests/test_capx_stack_check_config.py` and `tests/test_capx_prompt_patch.py`.
+- Measured effect: 9 and 10 of 10 with the rule, 6 and 3 of 10 without it.
+  All 22 programs of the first four runs with the rule moved the gripper up
+  first, and no cube was knocked off.
+- Reported to CaP-X: [issue 40](https://github.com/capgym/cap-x/issues/40).
+- Measurements: [what the hand does at each move](#cause-home-pose) and
+  [the rule](#repair-prompt-rule).
+
+**Repair 4: the question to the joint solver.**
+
+- What was wrong: CaP-X's `goto_pose` asks its inverse-kinematics solver
+  (the server that turns a point for the hand into angles for the arm's
+  seven joints) once per point and hands it the previous answer. Given a
+  previous answer, the solver moves a joint at most 0.435 or 0.522 rad away
+  from it. When a point needed a larger step, the one answer left the hand
+  beside the point: 15 of 60 points were 1 mm or more off, up to 57.6 mm.
+  A far cube needs the arm stretched, which is a large step of the elbow, so
+  far cubes are hit. The one lost trial of the 9-of-10 run shows the same
+  signs (a cube 0.715 m from the robot's base, all joints at their target,
+  the hand 27 mm beside the point); that trial itself was not measured with
+  the solver's lines.
+- What the repair does: `goto_pose` asks again, with CaP-X's own function
+  for that (`solve_ik_with_convergence`), up to 15 times, until the answer no
+  longer changes. When there is no previous answer it gives the solver the
+  joints the arm holds, as CaP-X does for its LIBERO tasks.
+- Where it is: `issues/capx-goto-pose-repeat-solver.patch`, a change to
+  CaP-X's `capx/integrations/franka/control.py`. It is the only place where
+  this workshop changes CaP-X itself. `scripts/capx_solver_patch_in_ryzers.sh`
+  applies it inside a run's container when the run is started with the word
+  `solver-patch`; the image stays as built. Tests:
+  `tests/test_capx_solver_patch.py` and, inside the image,
+  `scripts/capx_patched_goto_pose_check.py`.
+- Measured effect: every answer of the solver put the hand on the point (0
+  of 122 points off). Stacked: 10 and 10 of 10. No gain in stacked trials is
+  claimed against the 9 and 10 of 10 before it; ten trials cannot show one.
+- Reported to CaP-X: [issue 41](https://github.com/capgym/cap-x/issues/41).
+- Measurements: [why the hand misses a point](#cause-solver) and
+  [the repair](#repair-solver).
+
+**How a run switches the repairs on.** From the workshop folder:
+
+```bash
+bash scripts/capx_cubes_gemini_writer_gemma_pictures.sh 10 918 gpt-oss-fixes solver-patch
+```
+
+The kind of run `gpt-oss-fixes` brings repairs 1 to 3; the word
+`solver-patch` adds repair 4. The numbers are the trials and the time limit
+in seconds.
+
+**Found on the way and not repaired in CaP-X.** None of these is reported to
+CaP-X's authors yet, and neither are repairs 1 and 2.
+
+- The first picture of a trial is older than the simulator (the 11.5 mm
+  above). This workshop's two functions renew the picture themselves; CaP-X
+  is unchanged (`capx/envs/simulators/robosuite_cubes.py:112` and `:133-136`).
+- CaP-X reads the cube's orientation from the simulator in the wrong order
+  (x, y, z, w read as w, x, y, z; `robosuite_cubes.py:165-169`). The position
+  is not affected.
+- CaP-X keeps the best of SAM 3's masks whatever its score
+  (`control.py:179-182`). One measurement of 4 December lay 0.32 m off;
+  whether a low-scored mask caused it is not verified.
+- CaP-X's motion to a point ends when the joints are together within
+  0.02 rad of their target, with the hand still up to 7 mm from the point;
+  the arm covers the rest while the gripper closes. No lost trial was traced
+  to it.
+- CaP-X keeps the solver's last answer from one trial to the next. With
+  repair 4 each trial's first point was still reached in 20 of 20.
+- The solver alone still misses 6 of 490 targets (hand turned 45 degrees,
+  0.60 to 0.70 m from the robot's base). None occurred in the robot runs.
+
 ### Shipped settings that need a model from a hosted service
 
 Not run with the local models of the tables below. The first settings file
@@ -249,6 +413,7 @@ program completes 10 of 10 with the simulator's own cube positions was read
 on 6 December: that setup takes neither the cube's place nor the grasp from
 the camera (next section).
 
+<a id="cause-box-fit"></a>
 ### Why CaP-X's cube position is off and changes although SAM 3 finds the cube, 6 December 2026
 
 Question: where do the error and the changes of the cube position come from
@@ -400,6 +565,7 @@ is wrong. robosuite stores a cube's quaternion as x, y, z, w
 CaP-X reads it as w, x, y, z (`capx/envs/simulators/robosuite_cubes.py:165-169`).
 The position is not affected.
 
+<a id="repair-cube-position"></a>
 ### The reference program with the cube position taken without the box fit, 6 December 2026
 
 Question: does CaP-X's reference program complete more trials when the cube
@@ -504,6 +670,7 @@ hand's last move after the cube is set down (4 of 14 here). Not measured:
 the reference program with another grasp, and with another last move.
 (Another grasp was measured later on 6 December, next section: 31 of 31.)
 
+<a id="repair-grasp"></a>
 ### The reference program with a straight-down grasp instead of CaP-X's grasp planner, 6 December 2026
 
 Question: does CaP-X's reference program complete the task when the grasp no
@@ -699,6 +866,7 @@ those values:
   cube on the green cube until the hand leaves. This run printed no
   simulator values, so it is not measured.
 
+<a id="cause-home-pose"></a>
 ### What the hand and the cube do at each move of a GPT-OSS-20B program, 6 December 2026
 
 Question: why do the fingers end too high on a cube that lies far from the
@@ -831,6 +999,7 @@ at the grasp (11:46) and 1 probably by that move (11:46, trial 4).
   programs did so, all five stacked. (Measured later on 6 December, next
   section: eleven more programs did so, and no cube was knocked off.)
 
+<a id="repair-prompt-rule"></a>
 ### One rule added to CaP-X's prompt: move the hand up after releasing the cube, 6 December 2026
 
 Three questions: do CaP-X's own hand-written programs move the hand up after
@@ -968,6 +1137,7 @@ and 18 above the point it was sent to, the fingers closed (first finger at
   kind `position-check-rules` of 5 December gives them an earlier wording of
   the same step (third rule of `MOTION_RULES`), left as it was measured.
 
+<a id="cause-solver"></a>
 ### Why the hand misses a point: CaP-X asks its joint solver once, and one answer may not move a joint far enough, 6 December 2026
 
 Question: when all joints are where CaP-X sent them and the hand is still 16
@@ -1103,6 +1273,7 @@ questions, 59 of them with a previous answer (`ik-table.txt` and
   was answered on the point, the hand was then still 2 to 6 mm above it
   (`call-report.txt`); the arm covers the rest while the gripper closes.
 
+<a id="repair-solver"></a>
 ### The repair in CaP-X itself: the solver is asked again and is told where the arm stands, 6 December 2026
 
 Question: does the hand reach the points it is sent to when CaP-X's
