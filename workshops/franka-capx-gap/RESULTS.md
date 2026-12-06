@@ -1093,7 +1093,8 @@ questions, 59 of them with a previous answer (`ik-table.txt` and
   target, hand beside the point), and this run's one far cube is measured.
 - No repair was built or run. In CaP-X the repeated question is its own
   planner's loop; in this measurement it put the hand on the point in 59 of
-  59. Whether trials are gained by it is not measured.
+  59. Whether trials are gained by it is not measured. (Built and run later
+  on 6 December, next section: asking again was not enough on its own.)
 - A detail of the commented-out loop in `goto_pose`: in the branch for the
   point above it asks for the point itself (`control.py:463`), so putting it
   back as it stands would not repeat the question for the point above.
@@ -1101,6 +1102,188 @@ questions, 59 of them with a previous answer (`ik-table.txt` and
   0.02 rad of their target. For the nine cubes of this run whose grasp point
   was answered on the point, the hand was then still 2 to 6 mm above it
   (`call-report.txt`); the arm covers the rest while the gripper closes.
+
+### The repair in CaP-X itself: the solver is asked again and is told where the arm stands, 6 December 2026
+
+Question: does the hand reach the points it is sent to when CaP-X's
+`goto_pose` asks its joint solver the way CaP-X's own planner does?
+
+**What was changed.** One file of CaP-X,
+`capx/integrations/franka/control.py`, in two steps. The change is the file
+`issues/capx-goto-pose-repeat-solver.patch`. A run started with the word
+`solver-patch` applies it to CaP-X inside the run's container, which Ryzers
+removes after the run, so the image stays as built. Every run, with or
+without the word, first checks that CaP-X's file is as released. This is the
+only place where this workshop changes CaP-X itself.
+
+1. **Ask again.** `goto_pose` calls CaP-X's own function for repeating the
+   question, `solve_ik_with_convergence`
+   (`capx/integrations/franka/common.py:66-98`), with up to 15 questions, in
+   place of its single question. The path for the real robot is unchanged.
+2. **Tell the solver where the arm stands.** When CaP-X has no previous
+   answer (the first `goto_pose` of a run), it now gives the solver the joints
+   its environment holds for the arm and the finger's opening in meters
+   (`capx/envs/simulators/robosuite_base.py:74-79`, renewed at `:120` and
+   `:185`, set at a reset in `robosuite_cubes.py:139-141`). CaP-X's function
+   set for its LIBERO tasks starts the same way, from the observation
+   (`capx/integrations/franka/libero_privileged.py:29`). The observation is
+   not used here: the cube tasks' reset leaves it out of date
+   (`robosuite_cubes.py:139-141`, CaP-X's own comment).
+
+Tests: `tests/test_capx_solver_patch.py` (the patch as a text) and
+`scripts/capx_patched_goto_pose_check.py` (eight tests of CaP-X's real,
+patched function inside the image, started by
+`scripts/capx_solver_patch_check.sh`).
+
+**Step 1 alone did not cure it.** One robot trial with step 1 only (15:29):
+the solver's answer was 1 mm or more off the point for 5 of the 6 points, 1.4
+to 6.5 beside and 2.9 to 11.5 below (millimeters). CaP-X asked 2 or 3 times
+per point and every answer had settled. In each of the five answers that
+were off, joint 5 stood at -2.747 rad, and joint 6 stood at 3.60 rad in all
+six; the check below counts both as ends of the ranges the solver allows. The
+first question of the run had no previous answer. The cube was stacked all
+the same.
+
+**Why: the solver alone, without a robot.** `scripts/capx_solver_start_check.py`
+runs in the image and asks CaP-X's own solver functions directly; no
+simulator and no server is started. It asks for 490 targets a cube task can
+need: the hand straight down above a point, 7 distances from the robot's base
+(0.40 to 0.70 m), 5 places sideways (-0.20 to 0.20 m), 2 heights and 7 turns
+of the hand about the vertical (-45 to 45 degrees). A target counts as missed
+when the hand is 1 mm or more off or turned by 1 degree or more. Every one of
+the 490 was reached by at least one way of asking. The logs are in
+`runs/capx-solver-start-check-20261206-1601/`.
+
+| How the first question of a run is asked | Missed | Largest miss |
+|---|---|---|
+| CaP-X as released: no previous answer, asked once | 38 of 490 (in 32 of them joints 5 and 6 at the ends of their ranges) | 70.7 sideways |
+| Step 1: no previous answer, asked again | 38 of 490 | 70.9 sideways |
+| Steps 1 and 2: given the arm's posture after the cube tasks' reset, asked again | 6 of 490 | 14.7 sideways, 3.0 in height, turned 7.9 degrees |
+| Given the joints of `home_pose` instead, asked again | 66 of 490 | 70.8 sideways |
+
+- Without a previous answer the server uses another solver function, which
+  does not start from the arm's posture (read in the server's and pyroki's
+  code in the image earlier on 6 December; not read again for this section).
+  Asking again from such an answer stays in its posture, so step 1 changes
+  nothing for a first question.
+- The 6 targets still missed all have the hand turned 45 degrees and lie 0.60
+  to 0.70 m from the base; the arm's last joint is at the end of its range
+  there.
+- The joints of `home_pose` are not where the arm stands after the cube
+  tasks' reset, which turns the arm's last joint by half a turn
+  (`robosuite_cubes.py:127`). Started from them, the solver missed 66.
+- With the targets asked one after the other, each from the answer before
+  (as within a trial): CaP-X as released missed 16 of 490, step 1 missed 6,
+  both steps missed 6.
+
+**Robot runs.** GPT-OSS-20B writes one program per trial, with this
+workshop's cube position, straight-down grasp and the one prompt rule, as in
+the sections above (kind `gpt-oss-fixes`); the last row is CaP-X's reference
+program with the same cube position and grasp (kind
+`measure-truth-top-grasp`).
+
+| Run, 6 December | Program | Change to CaP-X | Trials | Stacked | Run folder |
+|---|---|---|---|---|---|
+| 15:29:51 to 15:31:07 | GPT-OSS-20B | step 1 | 1 | 1 of 1 | `capx-gpt-oss-fixes-solver-patch-20261206-152951` |
+| 16:20:30 to 16:21:59 | GPT-OSS-20B | steps 1 and 2 | 1, run first | 1 of 1 | `capx-gpt-oss-fixes-solver-patch-20261206-162030` |
+| 16:23:19 to 16:30:44 | GPT-OSS-20B | steps 1 and 2 | 10 | 10 of 10 | `capx-gpt-oss-fixes-solver-patch-20261206-162319` |
+| 16:31:19 to 16:37:48 | GPT-OSS-20B | steps 1 and 2 | 10 | 10 of 10 | `capx-gpt-oss-fixes-solver-patch-20261206-163119` |
+| 16:37:56 to 16:41:09 | Reference program | steps 1 and 2 | 10 | 10 of 10 | `capx-position-measure-truth-top-grasp-solver-patch-20261206-163756` |
+
+All five ended with exit status 0 and inside their time limits (178 s for
+one trial, 918 s for ten, 394 s for the reference program's ten). Each run
+folder holds `solver-report.txt` and `call-report.txt` (the reference
+program's holds `truth-report.txt`), written by the same scripts as the
+figures of the sections above.
+
+**Answer: yes. With both steps every answer of the solver put the hand on
+the point.** "Off" is 1 mm or more; the first column is the last run with
+CaP-X as released (section above).
+
+| Question | 13:15, as released | 16:23, both steps | 16:31, both steps |
+|---|---|---|---|
+| Point above the grasp | 7 of 10 off | 0 of 11 | 0 of 10 |
+| Grasp point | 1 of 10 | 0 of 10 | 0 of 10 |
+| Lift after the grasp | 4 of 10 | 0 of 10 | 0 of 10 |
+| Point above the place | 3 of 10 | 0 of 11 | 0 of 10 |
+| Place point | 0 of 10 | 0 of 10 | 0 of 10 |
+| Move up after the release | 0 of 10 | 0 of 10 | 0 of 10 |
+| Each trial's first point | 7 of 10 | 0 of 10 | 0 of 10 |
+
+- Questions per point: 1 as released; 1 to 15 with the repair. For 17 of the
+  62 points at 16:23 and 13 of the 60 at 16:31, CaP-X used all 15 questions
+  and the joints were still changing by more than 0.001; the hand was on the
+  point in all of them. (The comparison questions of the section above showed
+  the same for 10 of 59 points.)
+- CaP-X's function asks 5 times when it is given no other number. After 5
+  questions the hand would already have been on the point for every point
+  for which the report holds that figure (42 of 62 at 16:23, all 60 at
+  16:31).
+
+**Where the arm stopped.** From `call-report.txt`; millimeters; "beside" is 2
+mm or more sideways of the point the hand was sent to when CaP-X's motion
+ended.
+
+| | 13:15, as released | 16:23, both steps | 16:31, both steps |
+|---|---|---|---|
+| Motions to a point that ended by CaP-X's 100 steps and not by arriving | 0 of 40 | 0 of 62 | 0 of 60 |
+| The same for `home_pose` | 0 of 17 | 0 of 15 | 1 of 18 |
+| All joints together from their target when a motion to a point ended (CaP-X stops below 0.02 rad) | 0.0163 to 0.0197 | 0.0163 to 0.0198 | 0.0163 to 0.0194 |
+| Hand beside the grasp point | 1 of 10 (13 sideways, 8 above) | 1 of 10 (8 sideways, 7 above) | 0 of 10 |
+| Hand beside the point of the lift | 4 of 10 (up to 12 sideways, 17 below) | 0 of 10 | 0 of 10 |
+| Hand beside the place point | 0 of 10 | 0 of 10 | 0 of 10 |
+| Hand beside the point of the move up | 0 of 10 | 0 of 10 | 0 of 10 |
+| Hand beside the point above the grasp, where the first of a call's two motions stops | not printed then | 3 of 11 (up to 3 sideways) | 1 of 10 (2 sideways) |
+| Hand beside the point above the place, the same | not printed then | 10 of 11 (up to 7 sideways) | 9 of 10 (up to 5 sideways) |
+| Farthest one joint travelled in one motion | not printed then | 3.58 rad | 3.58 rad |
+
+- The one `home_pose` motion counted as ended by CaP-X's steps is the first
+  call of trial 5 at 16:31. Its line printed 0.0200 rad, CaP-X's own limit,
+  so four decimals cannot tell whether it stopped just below the limit or
+  ran out of steps. `home_pose` sends fixed joint values and does not ask
+  the solver (`capx/integrations/franka/control.py:503-526`), so the repair
+  does not touch it. The other `home_pose` motions ended 0.0163 to 0.0198 rad
+  from their target at 13:15 and 0.0165 to 0.0193 at 16:23.
+- What is left beside a point is CaP-X's motion, not its solver: the motion
+  ends when the joints are together within 0.02 rad of their target. At the
+  two "points above" the hand is then still up to 7 mm away sideways, and
+  the call's second motion starts from there.
+- The one grasp of 16:23 that ended beside its point is trial 9. The solver's
+  answer was on the point and the joints were 0.019 rad from their target,
+  yet the hand stood 8 sideways of and 7 above the point. The distance
+  between the two cubes' centers changed from 68 to 62 as the hand arrived,
+  so a cube was moved, and the fingers closed at 0.61 (0.49 to 0.51 in the
+  nine other trials). The grasp point itself lay 4 sideways of the cube's
+  center (0 to 1 in the nine others); it comes from this workshop's grasp
+  function, not from the solver. Why it was off is not determined. The cube
+  was still grasped and stacked, 2 off the green cube's center.
+
+**Stacked trials.** With both steps: 1 of 1, 10 of 10 and 10 of 10. The same
+kind of run with CaP-X as released and the prompt rule: 1 of 1 twice, 9 of 10
+and 10 of 10. The reference program: 10 of 10 with both steps, 31 of 31
+without. No gain in stacked trials is claimed: ten trials cannot show one
+against 9 and 10 of 10, and the cubes lie elsewhere in every run. In the
+reference program's ten trials the gripper arrived 0 to 1 sideways of and 1
+to 7 above the grasp point (0 to 2 and 1 to 7 in its 31 trials without the
+change).
+
+**What this does not show, and what is still open.**
+
+- The 6 of 490 targets the solver still misses (hand turned 45 degrees, far
+  from the base) did not occur as a miss in these runs: 0 of 122 answers were
+  off. Turning the hand the other way for such a cube would be a change to
+  this workshop's grasp; not built.
+- CaP-X still keeps the solver's last answer from one trial to the next
+  (others reported this in a comment on CaP-X issue 29). Step 2 only acts
+  when there is no answer yet. With the question asked again, each trial's
+  first point was on the point in 20 of 20.
+- For a quarter of the points the answer was still changing when CaP-X
+  stopped asking after 15 questions (30 of 122). The hand was on the point;
+  whether the arm's posture matters there is not measured.
+- The real robot's path in `goto_pose` is unchanged and was not run. No
+  other task of CaP-X was run with the change.
+- Whether the change raises the share of stacked trials for CaP-X as
+  released, with its own cube position and grasp planner, is not measured.
 
 ## GaP (Graph-as-Policy)
 
