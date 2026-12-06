@@ -43,12 +43,15 @@ a lost trial can be read from the run's log (capx_call_report.py):
   simulator has both cubes and the gripper, the gripper's opening and the
   simulator's "task completed".
 
-What the program writer reads is unchanged. CaP-X prints, for each function,
-its signature and its description into the prompt
+What the program writer reads about the functions is unchanged. CaP-X
+prints, for each function, its signature and its description into the prompt
 (capx/integrations/base_api.py:107-119, inspect.signature and
 inspect.getdoc). The six functions here are declared as wrappers of CaP-X's
 (functools.wraps), so all come out as CaP-X's own; prompt_differences()
 checks that when this file is loaded and the load fails if they differ.
+(The task's text before the functions is not this file's matter: the
+settings file gives CaP-X its own task prompt with one rule added, see
+RETRACT_RULE in capx_stack_check_config.py.)
 
 How CaP-X comes to use it, with nothing of CaP-X edited: the settings file
 that capx_stack_check_config.py writes for the kind gpt-oss-fixes names the
@@ -144,8 +147,8 @@ class FrankaControlApiWithFixes(FrankaControlApi):
 
 
 def prompt_differences(with_fixes=FrankaControlApiWithFixes, capx=FrankaControlApi):
-    """What would make the prompt of the class with the fixes differ from
-    CaP-X's: an empty list when nothing does."""
+    """What would make the functions' part of the prompt differ, for the
+    class with the fixes, from CaP-X's: an empty list when nothing does."""
     found = []
     for name in ("functions", "combined_doc"):
         if getattr(with_fixes, name) is not getattr(capx, name):
@@ -163,7 +166,8 @@ def prompt_differences(with_fixes=FrankaControlApiWithFixes, capx=FrankaControlA
 
 _differences = prompt_differences()
 if _differences:
-    raise RuntimeError("the program writer's prompt would differ from CaP-X's: " + "; ".join(_differences))
+    raise RuntimeError("what the program writer reads about the functions would differ from CaP-X's: "
+                       + "; ".join(_differences))
 
 # As CaP-X registers its own (capx/integrations/__init__.py:28): with SAM 3.
 register_api(check.FIXES_API, lambda env: FrankaControlApiWithFixes(env, use_sam3=True))

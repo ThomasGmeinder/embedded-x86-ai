@@ -85,8 +85,11 @@
 #                    11434), so this script starts neither Gemma nor the relay
 #                    and does not read the key file. The program gets the cube
 #                    position and the grasp of measure-truth-top-grasp under
-#                    CaP-X's own function names (capx_franka_api_with_fixes.py);
-#                    the prompt is CaP-X's, unchanged. Results in
+#                    CaP-X's own function names (capx_franka_api_with_fixes.py).
+#                    The prompt is CaP-X's with one rule added to its "Key
+#                    rules": after releasing the cube, move the gripper
+#                    straight up before any other motion (RETRACT_RULE in
+#                    capx_stack_check_config.py). Results in
 #                    outputs/gpt-oss-20b/.
 #
 # The logs of this side (Gemma, relay, watcher, container output) and a run
@@ -286,7 +289,8 @@ kind of run:      $kind
 trials:           $trials
 time limit:      $limit s
 program writer:   gpt-oss-20b (ggml-org/gpt-oss-20b-GGUF), llama.cpp inside the container on 127.0.0.1:11434, one program per trial
-program's functions: CaP-X's FrankaControlApi with get_object_pose and sample_grasp_pose from capx_franka_api_with_fixes.py; CaP-X's prompt unchanged
+program's functions: CaP-X's FrankaControlApi with get_object_pose and sample_grasp_pose from capx_franka_api_with_fixes.py
+prompt:           CaP-X's task prompt with one rule added to its Key rules (move the gripper straight up after releasing the cube; RETRACT_RULE in capx_stack_check_config.py)
 picture answers: none (no picture model, no relay, no request to Google)
 watcher limits:   $first_limit s until the first written file, $between_limit s between two written files
 started: $(date +%Y-%m-%d_%H:%M:%S)

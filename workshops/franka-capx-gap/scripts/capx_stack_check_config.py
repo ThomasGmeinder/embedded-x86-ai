@@ -79,18 +79,27 @@ The settings files it can write (the first word of the command):
   line was added to both.)
 - gpt-oss-fixes: CaP-X's settings for one program per trial
   (franka_robosuite_cube_stack.yaml; this kind is written from that file, not
-  from the one for several turns), with two values changed so that the
-  program a language model writes gets the two fixes of
-  measure-truth-top-grasp under CaP-X's own function names: the interface is
-  FrankaControlApiWithFixes in place of FrankaControlApi, and the environment
-  class is named through this workshop's module
-  capx_franka_api_with_fixes.py, which registers that interface when CaP-X
-  loads it. The class is CaP-X's own, and the prompt the writer reads is
-  CaP-X's word for word (see that module). No text is added: no position
-  check, no rules. After each of CaP-X's other four functions (goto_pose,
-  open_gripper, close_gripper, home_pose) the module prints two lines: how
-  far the arm's joints are from where CaP-X sent them, and the truth line of
-  measure-truth (scripts/capx_call_report.py reads the run's log).
+  from the one for several turns), with three fixes.
+  Two are in the functions: the program a language model writes gets the
+  cube position and the grasp of measure-truth-top-grasp under CaP-X's own
+  function names. For that the interface is FrankaControlApiWithFixes in
+  place of FrankaControlApi, and the environment class is named through this
+  workshop's module capx_franka_api_with_fixes.py, which registers that
+  interface when CaP-X loads it. The class is CaP-X's own, and what the
+  writer reads about the functions is CaP-X's word for word (see that
+  module).
+  The third is in the prompt: the settings' prompt is the prompt of CaP-X's
+  task file with one rule added as the last of its "Key rules"
+  (RETRACT_RULE below): after releasing the cube, move the gripper straight
+  up before any other motion. CaP-X's reference program does that step and
+  its prompt has a rule for every other step of that program, but none for
+  this one; the written programs went to the home pose from the placing
+  height and the hand took the cube along. No other text is added: no
+  position check, no other rule. CaP-X's functions do what they did.
+  After each of CaP-X's other four functions (goto_pose, open_gripper,
+  close_gripper, home_pose) the module prints two lines: how far the arm's
+  joints are from where CaP-X sent them, and the truth line of measure-truth
+  (scripts/capx_call_report.py reads the run's log).
 
 Usage:
   capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> <CaP-X settings file> <CaP-X task file> <new settings file>
@@ -163,6 +172,51 @@ Rules for moving the cube:
 - Place with the grasp's orientation: pass the quaternion that sample_grasp_pose returned to the goto_pose call that places the cube. Do not use (0, 0, 1, 0) or the quaternion from get_object_pose there; the hand would turn with the cube in it and set the cube down tilted.
 - After open_gripper(), move the gripper straight up before anything else: call goto_pose with the placement position raised by 0.1 in Z and the same quaternion. Otherwise the gripper pushes the cubes when the arm leaves.
 """
+
+# What gpt-oss-fixes adds to the prompt of CaP-X's task file
+# (capx/envs/tasks/franka/franka_pick_place.py, CaP-X commit 53e9966): one
+# rule, as the last of that prompt's "Key rules".
+#
+# Why this rule and why there. CaP-X's reference program for the task
+# (ORACLE_CODE in the same file, lines 17-48) ends, after open_gripper(), with
+# "# Retract after placing": post_place_pos[2] += 0.1 and a goto_pose to that
+# point (lines 44-47). It never goes to the home pose. The prompt's six "Key
+# rules" (lines 8-13) say what that program does at every other step: the
+# extent, the grasp quaternion for placing, z_approach=0.1, the lift by 0.2 m
+# after the grasp, the stacking height, no drop. None says what to do after
+# the release, and the writer does not see the reference program. CaP-X
+# offers the writer home_pose, described as "Move the robot to a safe home
+# pose." (capx/integrations/franka/control.py:96-100 and :503-526), and all
+# 32 programs GPT-OSS-20B wrote with it offered end with it, 23 of them
+# straight from the release; in the ten trials of 6 December 2026, six of the
+# seven programs that did so with the cube well placed took the cube off the
+# green cube (RESULTS.md, "What the hand and the cube do at each move").
+#
+# The place for such a rule is the task prompt: CaP-X calls the class's
+# prompt "the single source of truth for the default task prompt" and lets a
+# settings file's prompt override it (capx/envs/tasks/base.py:106-110), as 127
+# of its own 171 settings files do, and its guide for new tasks names "Key
+# rules" as where the constraints for the model go
+# (docs/adding-environments.md:68-70). In CaP-X itself the fix is this one
+# line in the task file; this workshop edits nothing of CaP-X, so the
+# settings file carries CaP-X's prompt with the line added.
+#
+# The wording follows CaP-X's rule for the lift ("After grasping, lift the
+# cube to a safe height (at least +0.2m in Z) before moving laterally to the
+# placement location."). It names no function, because the same task prompt
+# also serves the settings that offer no home_pose (control_privileged.py:53).
+# The height is the reference program's; prompt_with_retract_rule refuses a
+# reference program that no longer holds that line, so the two cannot drift
+# apart unseen.
+# (position-check-rules holds an earlier wording of the same step in
+# MOTION_RULES, for the settings for several turns, whose prompt has no "Key
+# rules". It is left as it was measured on 5 December 2026.)
+# The rule holds no braces and no "${" (see CHECK_LINES).
+KEY_RULES_LINE = "Key rules:"
+RETRACT_M = 0.1
+ORACLE_RETRACT_LINE = f"post_place_pos[2] += {RETRACT_M}"
+RETRACT_RULE = (f"- After releasing the cube, retract the gripper straight up (at least +{RETRACT_M}m in Z) "
+                "before any other motion.")
 
 # What position-check adds to CaP-X's prompt after each turn.
 TURN_PROMPT_ADDITION = """\
@@ -533,11 +587,13 @@ RESULTS_NAME = {
 # The kinds whose settings ask a program writer turn by turn, with the
 # position check added to CaP-X's texts.
 WRITER_KINDS = ("position-check", "position-check-rules")
-# The kind whose settings ask a program writer once per trial and give its
-# program the two fixes under CaP-X's own function names. What it changes in
-# CaP-X's settings: the two values below, each checked to be CaP-X's before it
-# is replaced. The module registers the interface when CaP-X loads it to find
-# the class; it is the one place that says what the interface does.
+# The kind whose settings ask a program writer once per trial, give its
+# program the two fixes under CaP-X's own function names and give the writer
+# CaP-X's prompt with RETRACT_RULE. What it changes in CaP-X's settings: the
+# two values below, each checked to be CaP-X's before it is replaced, and the
+# prompt, which CaP-X's settings for one program per trial leave to the task
+# file. The module registers the interface when CaP-X loads it to find the
+# class; it is the one place that says what the interface does.
 LOCAL_WRITER_KIND = "gpt-oss-fixes"
 CAPX_STACK_ENV = "capx.envs.tasks.franka.franka_pick_place.FrankaPickPlaceCodeEnv"
 CAPX_STACK_API = "FrankaControlApi"
@@ -552,14 +608,50 @@ ARM_MARK = "ARM"
 TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-grasp")
 
 
-def oracle_code_of(task_file_text: str) -> str:
-    """The text CaP-X's task file assigns to ORACLE_CODE."""
+def text_assigned(task_file_text: str, name: str) -> str:
+    """The text CaP-X's task file assigns to the name."""
     for node in ast.parse(task_file_text).body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "ORACLE_CODE" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             value = ast.literal_eval(node.value)
             if isinstance(value, str) and value.strip():
                 return value
-    raise ValueError("the task file assigns no text to ORACLE_CODE")
+    raise ValueError(f"the task file assigns no text to {name}")
+
+
+def oracle_code_of(task_file_text: str) -> str:
+    """CaP-X's reference program: the text its task file assigns to ORACLE_CODE."""
+    return text_assigned(task_file_text, "ORACLE_CODE")
+
+
+def task_prompt_of(task_file_text: str) -> str:
+    """CaP-X's prompt for the task: the text its task file assigns to PROMPT,
+    which the task's class takes as its prompt."""
+    return text_assigned(task_file_text, "PROMPT")
+
+
+def prompt_with_retract_rule(task_prompt: str, oracle_code: str) -> str:
+    """CaP-X's task prompt with RETRACT_RULE added as the last of its "Key
+    rules". No other character of the prompt changes. Refused when the
+    reference program no longer retracts by the height the rule names, when
+    the prompt has no "Key rules" to add to, or when it already holds the
+    rule (then this addition is no longer needed)."""
+    found = sum(line.strip() == ORACLE_RETRACT_LINE for line in oracle_code.split("\n"))
+    if found != 1:
+        raise ValueError(f"CaP-X's reference program holds the line '{ORACLE_RETRACT_LINE}' {found} times, not once; "
+                         "the rule's height would no longer be the reference program's")
+    lines = task_prompt.split("\n")
+    if lines.count(KEY_RULES_LINE) != 1:
+        raise ValueError(f"CaP-X's task prompt holds the line '{KEY_RULES_LINE}' {lines.count(KEY_RULES_LINE)} times, "
+                         "not once; there is no one place for the rule")
+    if RETRACT_RULE in lines:
+        raise ValueError("CaP-X's task prompt already holds the rule; this workshop's addition is no longer needed")
+    first = lines.index(KEY_RULES_LINE) + 1
+    after = first
+    while after < len(lines) and lines[after].startswith("- "):
+        after += 1
+    if after == first:
+        raise ValueError(f"no rule follows the line '{KEY_RULES_LINE}' in CaP-X's task prompt")
+    return "\n".join(lines[:after] + [RETRACT_RULE] + lines[after:])
 
 
 def beside_code_of(oracle_code: str) -> str:
@@ -695,12 +787,13 @@ def position_check_config(base: dict, mode: str = "position-check") -> dict:
     return config
 
 
-def local_writer_fixes_config(base: dict) -> dict:
+def local_writer_fixes_config(base: dict, task_prompt: str, oracle_code: str) -> dict:
     """CaP-X's settings for one program per trial, with the interface and the
     path of the environment class changed so that the written program gets the
-    two fixes (see LOCAL_WRITER_KIND). All else stays as CaP-X has it; settings
-    that would ask a model more than once per trial, or a picture model, are
-    refused."""
+    two fixes, and with the task file's prompt plus RETRACT_RULE as the
+    settings' prompt (see LOCAL_WRITER_KIND). All else stays as CaP-X has it;
+    settings that would ask a model more than once per trial, or a picture
+    model, or that hold a prompt of their own, are refused."""
     config = copy.deepcopy(base)
     env = config["env"]
     cfg = env["cfg"]
@@ -710,11 +803,15 @@ def local_writer_fixes_config(base: dict) -> dict:
         raise ValueError(f"CaP-X's settings give the program {cfg.get('apis')}, not only {CAPX_STACK_API}")
     if cfg.get("multi_turn_prompt"):
         raise ValueError("these settings ask the writer again after each turn; this kind is one program per trial")
+    if cfg.get("prompt") is not None:
+        raise ValueError("these settings hold a prompt of their own; this kind adds its rule to the task file's prompt, "
+                         "which would then not be the one CaP-X uses")
     for name in ("use_img_differencing", "use_visual_feedback"):
         if config.get(name):
             raise ValueError(f"these settings have {name} on, which asks a picture model; this kind has none")
     env["_target_"] = FIXES_MODULE + "." + CAPX_STACK_ENV.rsplit(".", 1)[1]
     cfg["apis"] = [FIXES_API]
+    cfg["prompt"] = prompt_with_retract_rule(task_prompt, oracle_code)
     config["output_dir"] = "./outputs/" + RESULTS_NAME[LOCAL_WRITER_KIND]
     return config
 
@@ -737,7 +834,9 @@ def main(argv: list[str]) -> int:
     if mode in WRITER_KINDS:
         config = position_check_config(base, mode)
     elif mode == LOCAL_WRITER_KIND:
-        config = local_writer_fixes_config(base)
+        with open(task_path) as task_file:
+            task_text = task_file.read()
+        config = local_writer_fixes_config(base, task_prompt_of(task_text), oracle_code_of(task_text))
     else:
         with open(task_path) as task_file:
             oracle_code = oracle_code_of(task_file.read())

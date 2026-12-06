@@ -620,7 +620,10 @@ What was changed. A new kind of run, `gpt-oss-fixes`:
   (`capx/envs/configs/instantiate.py:54`).
 - The writer's prompt is the same byte for byte: `initial_prompt.txt` of the
   ten-trial run and of the run of 4 December (`cmp` exit status 0, 3,434
-  bytes). So the writer was told nothing about the repairs.
+  bytes). So the writer was told nothing about the repairs. (This holds for
+  the four runs of this kind up to 12:11. From the run of 12:46 on, this kind
+  of run adds one rule to CaP-X's prompt; see
+  [One rule added to CaP-X's prompt](#one-rule-added-to-cap-xs-prompt-move-the-hand-up-after-releasing-the-cube-6-december-2026).)
 
 | Run, 6 December | Trials | Stacked | Average reward | CaP-X's elapsed time | Run folder |
 |---|---|---|---|---|---|
@@ -792,7 +795,8 @@ gripper had opened. What followed:
   left for its home pose from the placing height"; the third rule of
   `MOTION_RULES` in `scripts/capx_stack_check_config.py` was written for
   it). That rule is not part of this kind of run, which adds no text to
-  CaP-X's prompt.
+  CaP-X's prompt. (True for the four runs up to 12:11. After them one rule
+  for this step was added to the prompt of this kind of run, next section.)
 
 **Trial 6 was lost at placing, by a wrong position of the green cube.** The
 program measured the green cube with the red cube in the hand. SAM 3's best
@@ -824,7 +828,144 @@ at the grasp (11:46) and 1 probably by that move (11:46, trial 4).
   The printed lines read values only and the cubes lie elsewhere in every
   run; with so few trials the difference may be chance. Not determined.
 - How a program that moves the hand up first fares over more trials: five
-  programs did so, all five stacked.
+  programs did so, all five stacked. (Measured later on 6 December, next
+  section: eleven more programs did so, and no cube was knocked off.)
+
+### One rule added to CaP-X's prompt: move the hand up after releasing the cube, 6 December 2026
+
+Three questions: do CaP-X's own hand-written programs move the hand up after
+they let go of the cube? Why do the programs GPT-OSS-20B writes leave that
+step out? What is the repair in the place CaP-X itself provides for it?
+
+**CaP-X's hand-written program moves the hand up; the written programs are
+never told to.**
+
+- CaP-X's reference program for this task ends with `open_gripper()`, the
+  comment "Retract after placing" and a move 0.1 m straight up
+  (`capx/envs/tasks/franka/franka_pick_place.py:42-47`). It never calls
+  `home_pose`. In CaP-X's task files, settings files, documents and README,
+  `home_pose()` occurs once: at the start of the example in
+  `docs/adding-environments.md:78`.
+- The writer does not see the reference program. It sees the task's prompt
+  (`franka_pick_place.py:3-16`) and the functions' descriptions. The prompt
+  has six "Key rules" (lines 8-13). They cover the cube's height, the
+  quaternion for placing, the approach from above, the lift after the grasp
+  ("at least +0.2m in Z"), the stacking height and "nothing dropped from a
+  height". None says what to do after the release; the goal ends with "then
+  release it".
+- With the camera-based function set, in simulation only, CaP-X offers the
+  writer `home_pose`, described as "Move the robot to a safe home pose"
+  (`capx/integrations/franka/control.py:96-100` and `:503-505`). The function
+  set for the simulator's own values does not offer it
+  (`control_privileged.py:53`).
+- What the saved programs of GPT-OSS-20B do after their last
+  `open_gripper()`, counted from the program files:
+
+| Runs | `home_pose` offered | Programs | End with `home_pose()` | `home_pose()` straight after the release | Stacked |
+|---|---|---|---|---|---|
+| 4 December, the simulator's own values | no | 10 | 0 (6 end at the release, 4 make one more move) | 0 | 9 |
+| 4 December, SAM 3 | yes | 10 | 10 | 6 | 2 |
+| 6 December, the four runs of this kind up to 12:11 | yes | 22 | 22 | 17 | 11 |
+
+  So wherever `home_pose` is offered, every program ends with it, and 23 of
+  32 go there straight from the release. `home_pose()` sends all seven joints
+  to fixed values at once; the hand does not rise first (section above).
+
+**The repair, in the place CaP-X provides.** CaP-X's rule for prompts is in
+`capx/envs/tasks/base.py:106-110`: the task file's prompt is "the single
+source of truth for the default task prompt", and a settings file sets
+`prompt` "when they need to override the class default (e.g., multi-turn
+variants that add extra instructions)". 127 of CaP-X's 171 settings files do
+so.
+
+- The kind of run `gpt-oss-fixes` now gives CaP-X, through the settings'
+  `prompt`, CaP-X's own task prompt with one line added as the last of its
+  Key rules: "- After releasing the cube, retract the gripper straight up (at
+  least +0.1m in Z) before any other motion."
+- The line has the form of CaP-X's rule for the lift. The 0.1 m is the
+  reference program's (`post_place_pos[2] += 0.1`); the settings file is not
+  written when the reference program no longer has that line, when the
+  prompt has no list of Key rules, or when CaP-X's prompt already holds the
+  rule (`scripts/capx_stack_check_config.py`, `RETRACT_RULE` and
+  `prompt_with_retract_rule`).
+- Nothing of CaP-X is edited, and no function is changed: `home_pose` and the
+  other three motion functions are CaP-X's. In CaP-X itself the same repair
+  is that one line in `PROMPT` of `franka_pick_place.py`.
+- The prompt as sent (`initial_prompt.txt`) differs from the one of 12:11 in
+  that line only (`diff`; 3,542 bytes against 3,434) and is the same in both
+  runs below (`cmp` exit status 0).
+
+| Run, 6 December | Trials | Stacked | Average reward | CaP-X's elapsed time | Run folder |
+|---|---|---|---|---|---|
+| 12:46:13 to 12:47:42 | 1, run first | 1 of 1 | 1.000 | 79.22 s | `capx-gpt-oss-fixes-20261206-124613` |
+| 12:48:06 to 12:54:39 | 10 | 9 of 10 | 0.900 | 383.41 s | `capx-gpt-oss-fixes-20261206-124806` |
+
+Both ended with exit status 0. All eleven programs ran without an error. The
+figures below are from `scripts/capx_call_report.py` on each run's log
+(`call-report.txt` in each run folder); distances are millimeters, "sideways"
+is the horizontal distance.
+
+**Answer: with the rule 1 of 1 and 9 of 10; without it 1 of 1 twice, 6 of 10
+and 3 of 10.** That is one ten-trial run with the rule.
+
+**All eleven programs follow the rule, and no cube was knocked off.**
+
+| What the program does after the gripper has opened | Up to 12:11, no rule | From 12:46, with the rule |
+|---|---|---|
+| Moves the hand straight up, then goes home | 5 of 22 programs | 11 of 11 programs |
+| Goes home at once | 17 of 22 | 0 of 11 |
+| Cubes that lay on the green cube when the gripper had opened and still lay there at the end | 3 of 10 in the run of 12:11, the one ten-trial run that printed it | 10 of 10 |
+
+- Each of the eleven programs sends the hand 0.1 m above the placing point
+  with one `goto_pose` and then calls `home_pose()`.
+- In the ten trials in which the cube was set down, it lay 1 to 17 sideways
+  of the green cube's center and 45 above it when the gripper had opened, and
+  at the same place to the millimeter after the hand had moved up and after
+  it had gone home.
+- After the move up the hand was 85 to 97 above the red cube's center: 0 to 6
+  sideways of and 4 to 14 below the point it was sent to (CaP-X's motion ends
+  when the joints are together within 0.02 rad of their target).
+
+**What is still broken: the grasp of a cube that lies far from the robot.**
+Trial 9 of the ten was lost at the grasp. The cube lay 0.715 m forward of the
+robot's base, the hand was turned 22 degrees. The hand ended 27 sideways of
+and 18 above the point it was sent to, the fingers closed (first finger at
+0.49), and at the lift the cube stayed on the table (first finger then at
+0.01, shut).
+
+| Red cube, forward of the robot's base | Trials | Grasp point from the cube's true center | Hand from the point it was sent to, when CaP-X's motion ended | Hand from the cube's center when the gripper had closed | Cube from the green cube's center when set down |
+|---|---|---|---|---|---|
+| 0.463 to 0.633 m | 1, 2, 4, 6, 8, 10 | 1 to 2 sideways, 0 to 1 above | 1 to 4 sideways, 3 to 9 above | 1 to 4 sideways, 1 to 6 above | 1 to 7 sideways |
+| 0.692 to 0.715 m | 3, 5, 7, 9 | 0 to 1 sideways, 0 to 1 above | 16 to 27 sideways, 15 to 18 above | 17 to 26 sideways, 13 to 19 above | 10 to 17 sideways (trials 3, 5, 7; trial 9 not grasped) |
+
+- The grasp point was right for all ten cubes. For the four far cubes the
+  hand did not arrive at it, and it was still that far away when the gripper
+  had closed and all seven joints were within 0.001 rad of the values CaP-X
+  had sent them to. So for these four points the joint values CaP-X computed
+  do not put the hand on the point.
+- This is the fault of the three lost trials of 11:46 (cubes at 0.722 to
+  0.739 m, "the fingers close at the cube's upper edge"), now with measured
+  values.
+- Why is not determined. At 12:11 the hand reached three cubes equally far
+  away (0.699, 0.704 and 0.739 m) to 1 sideways and 2 to 7 above. Read in
+  the code, not measured: CaP-X computes the joint values with one
+  inverse-kinematics call that is given the previous solution
+  (`capx/integrations/franka/control.py:451-458`). The next measurement is
+  to print where that solution puts the hand, beside the point asked for.
+- The three far cubes that were grasped sat off-center in the hand and were
+  set down 10 to 17 off the green cube's center (the green cube's half side
+  is 25).
+
+**What this does not show.**
+
+- How often the writer follows the rule over more than eleven programs.
+- Whether the rule changes anything else in the programs; their moves before
+  the release were not compared with the earlier programs' one by one.
+- Other writers and CaP-X's other settings. The settings with several turns
+  have a prompt of their own without Key rules
+  (`env_configs/cube_stack/franka_robosuite_cube_stack_multiturn.yaml`); the
+  kind `position-check-rules` of 5 December gives them an earlier wording of
+  the same step (third rule of `MOTION_RULES`), left as it was measured.
 
 ## GaP (Graph-as-Policy)
 

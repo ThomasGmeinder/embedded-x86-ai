@@ -225,7 +225,8 @@ class LoadingTest(WithModule):
         self.assertIs(api.use_sam3, True)        # capx/integrations/__init__.py:28
 
     def test_the_class_the_settings_name_through_the_module_is_capx_class(self):
-        target = check.local_writer_fixes_config(config_test.SINGLE_BASE)["env"]["_target_"]
+        target = check.local_writer_fixes_config(config_test.SINGLE_BASE, config_test.PROMPT,
+                                                 config_test.ORACLE)["env"]["_target_"]
         self.assertEqual(target, check.FIXES_MODULE + ".FrankaPickPlaceCodeEnv")
         # CaP-X's locate() asks pydoc.locate first (capx/envs/configs/instantiate.py:54).
         self.assertIs(pydoc.locate(target), CapxEnv)

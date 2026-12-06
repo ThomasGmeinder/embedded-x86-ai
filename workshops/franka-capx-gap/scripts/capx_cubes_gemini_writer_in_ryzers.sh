@@ -39,9 +39,11 @@
 #                    gets the cube position and the grasp of
 #                    measure-truth-top-grasp under CaP-X's own function names
 #                    (capx_franka_api_with_fixes.py, which CaP-X loads from
-#                    /root/.cache). The prompt is CaP-X's, unchanged. No
-#                    picture model, no relay, no request to Google. Results
-#                    in outputs/gpt-oss-20b/.
+#                    /root/.cache). The prompt is the one of CaP-X's task
+#                    file with one rule added to its "Key rules": after
+#                    releasing the cube, move the gripper straight up before
+#                    any other motion. No picture model, no relay, no request
+#                    to Google. Results in outputs/gpt-oss-20b/.
 #
 # This script does not hold the Google key. The host script
 # (capx_cubes_gemini_writer_gemma_pictures.sh) starts a relay on this computer
@@ -208,6 +210,7 @@ if [ "$asks_models" = yes ]; then
 elif [ "$asks_models" = local ]; then
     echo "program written by:  $local_writer on llama.cpp in this container, $local_writer_url; one program per trial"
     echo "program's functions: CaP-X's, with the cube position and the grasp from $fixes_module"
+    echo "prompt:              CaP-X's task prompt with one rule added to its Key rules (the settings' prompt)"
     echo "picture comparison:  none"
 else
     echo "program:             fixed, the settings' oracle_code (no program writer, no picture comparison)"
