@@ -17,7 +17,9 @@ here from the workshop's [README](README.md), which now only points to them:
 with [How to read the counts of stacked trials](#reading-the-counts) and
 [Limits that this workshop measured](#limits), and
 [Other measured setups](#other-measured-setups) with the
-[rules of the baseline](#baseline-rules).
+[rules of the baseline](#baseline-rules). The table
+[Stacked trials with each repair added in turn](#stacked-per-repair)
+followed later the same evening.
 
 - **CaP-X** (Code-as-Policy): a language model writes a Python program that
   moves the arm.
@@ -91,11 +93,31 @@ Repairs 1 to 3 edit no file of CaP-X: they reach it through a run's
 settings file. Repair 4 is one patch to one file of CaP-X, applied only
 inside a run's container.
 
+<a id="stacked-per-repair"></a>
+### Stacked trials with each repair added in turn
+
+This table is the workshop's ablation study (the same test repeated while
+one part at a time is added or taken away). The repairs were added one
+after the other, in the order they were found. Only the cube position was
+also measured on its own. All runs were measured with SAM 3 finding the
+cubes. Each cell lists every ten-trial run of that kind; the single trials
+run first to time each kind are in `RESULTS.md`.
+
+| Who writes the program | Repairs in place | Stacked |
+|---|---|---:|
+| CaP-X's human-written reference program | none | 4, 5, 5, 6, 8 and 9 of 10 |
+| CaP-X's human-written reference program | cube position | 5, 6 and 6 of 10 |
+| CaP-X's human-written reference program | cube position, grasp | 10 of 10, three times |
+| CaP-X's human-written reference program | cube position, grasp, solver question | 10 of 10 |
+| GPT-OSS-20B on this computer | none | 1 and 2 of 10 |
+| GPT-OSS-20B on this computer | cube position, grasp | 6 and 3 of 10 |
+| GPT-OSS-20B on this computer | cube position, grasp, prompt rule | 9 and 10 of 10 |
+| GPT-OSS-20B on this computer | cube position, grasp, prompt rule, solver question | 10 and 10 of 10 |
+
 <a id="reading-the-counts"></a>
 ### How to read the counts of stacked trials
 
-The count of every ten-trial run is in the README's table under
-[Automated testing](README.md#automated-testing) and in `RESULTS.md`,
+The count of every ten-trial run is in the table above and in `RESULTS.md`,
 [The four repairs in short](RESULTS.md#repairs).
 
 - Twenty trials stacked out of twenty is two runs, not a success rate. The

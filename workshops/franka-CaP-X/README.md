@@ -11,7 +11,7 @@ asked.
 
 GPT-OSS-20B writes the robot program and SAM 3 finds the cubes; what each
 model and method that was tried did, and which were set aside, is in
-`RESEARCH.md`, [Models evaluated](RESEARCH.md#models-evaluated).
+[RESEARCH.md: Models evaluated](RESEARCH.md#models-evaluated).
 
 ## Use case: put the red cube on the green cube
 
@@ -28,41 +28,54 @@ simulator's own check says whether the cube is stacked.
 With CaP-X as shipped, the programs GPT-OSS-20B wrote stacked the cube in 1
 and 2 of 10 trials; the four things that lost the trials (the cube's
 position, the grasp, a step missing from the prompt, the question to the
-joint solver) and how each was fixed are in `RESEARCH.md`,
-[The problems found in CaP-X and in its prompt, and how they were fixed](RESEARCH.md#problems-and-fixes).
+joint solver) and how each was fixed are in
+[RESEARCH.md: The problems found in CaP-X and in its prompt, and how they were fixed](RESEARCH.md#problems-and-fixes).
 
 ### Flow diagram
 
 ```mermaid
-flowchart TD
-  TASK(["📝 Task in words:<br/>'Pick up the red cube and<br/>gently stack it on top of<br/>the green cube'"]):::input
-  CAM(["📷 Camera:<br/>colour and depth<br/>picture, 512 x 512"]):::input
-  P["<b>1. Prompt</b><br/>CaP-X's task text and<br/>six function descriptions<br/>🔧 one key rule added"]:::repaired
-  L["<b>2. Writing<br/>the program</b><br/>GPT-OSS-20B,<br/>llama.cpp"]:::model
-  PY["one Python program<br/>per trial"]
-  X["<b>3. Running<br/>the program</b><br/>CaP-X, with the six<br/>functions in scope"]:::program
-  S["<b>4. Finding<br/>the cube</b><br/>SAM 3"]:::model
-  MK["mask of the cube<br/>and the depth points<br/>under it"]
-  B["<b>5. Cube position</b><br/>🔧 box along the<br/>robot base's axes"]:::repaired
-  C["center and<br/>side lengths"]
-  G["<b>6. Grasp</b><br/>🔧 straight down<br/>at the center"]:::repaired
-  T["points for the hand:<br/>grasp, lift, place,<br/>move up"]
-  K["<b>7. Joint angles</b><br/>PyRoKI solver<br/>🔧 asked until the<br/>answer settles"]:::repaired
-  J["seven joint angles<br/>per point"]
-  M["<b>8. Moving<br/>and judging</b><br/>robosuite on MuJoCo,<br/>Franka Panda arm"]:::program
-  OUT(["🦾 Arm: red cube<br/>on the green cube"]):::input
-  TASK --> P --> L --> PY --> X
-  X --> S
-  CAM --> S
-  S --> MK --> B --> C --> G --> T
-  C --> T
-  T --> K --> J --> M --> OUT
+flowchart TB
+  subgraph R1["Write the program and start it"]
+    direction LR
+    TASK(["📝 Task in words:<br/>'Pick up the red cube and<br/>gently stack it on top of<br/>the green cube'"]):::input
+    P["<b>1. Prompt</b><br/>CaP-X's task text and<br/>six function descriptions<br/>🔧 one key rule added"]:::repaired
+    L["<b>2. Writing<br/>the program</b><br/>GPT-OSS-20B,<br/>llama.cpp"]:::model
+    PY["one Python program<br/>per trial"]
+    X["<b>3. Running<br/>the program</b><br/>CaP-X, with the six<br/>functions in scope"]:::program
+    TASK --> P --> L --> PY --> X
+  end
+  subgraph R2["Find the cube and work out the points for the hand"]
+    direction LR
+    CAM(["📷 Camera:<br/>colour and depth<br/>picture, 512 x 512"]):::input
+    S["<b>4. Finding<br/>the cube</b><br/>SAM 3"]:::model
+    MK["mask of the cube<br/>and the depth points<br/>under it"]
+    B["<b>5. Cube position</b><br/>🔧 box along the<br/>robot base's axes"]:::repaired
+    C["center and<br/>side lengths"]
+    G["<b>6. Grasp</b><br/>🔧 straight down<br/>at the center"]:::repaired
+    T["points for the hand:<br/>grasp, lift, place,<br/>move up"]
+    CAM --> S --> MK --> B --> C --> G --> T
+    C --> T
+  end
+  subgraph R3["Move the arm"]
+    direction LR
+    K["<b>7. Joint angles</b><br/>PyRoKI solver<br/>🔧 asked until the<br/>answer settles"]:::repaired
+    J["seven joint angles<br/>per point"]
+    M["<b>8. Moving<br/>and judging</b><br/>robosuite on MuJoCo,<br/>Franka Panda arm"]:::program
+    OUT(["🦾 Arm: red cube<br/>on the green cube"]):::input
+    K --> J --> M --> OUT
+  end
+  R1 --> R2 --> R3
   classDef model fill:#efdcff,stroke:#7b3fa0,stroke-width:2px,color:#000
   classDef program fill:#dff0df,stroke:#3b7a3b,stroke-width:2px,color:#000
   classDef repaired fill:#dff0df,stroke:#3b7a3b,stroke-width:6px,color:#000
   classDef input fill:#fffbe6,stroke:#8a7a2a,color:#000
+  classDef row fill:transparent,stroke:#999,stroke-width:1px
+  class R1,R2,R3 row
 ```
 
+The diagram reads like a page of text: each row from left to right, the rows
+from top to bottom. The arrow between two rows stands for the step from the
+last box of the upper row to the numbered stage that begins the lower one.
 Purple boxes are the stages an AI model runs (two models: GPT-OSS-20B and
 SAM 3), green boxes the stages that are programs, yellow rounded boxes the
 inputs and the output; the plain boxes are what passes between them. A thick
@@ -70,9 +83,8 @@ border and a wrench mark the four stages this workshop repaired. The numbers
 are the stages of the table below. The written program of stage 3 is what
 calls stages 4 to 8, and it works out the points for the hand from the cube
 positions and the grasp. No VLM (vision-language model, a model that takes a
-picture and a text and answers in text) is in the diagram, because this run
-asks none; where CaP-X can employ one is in
-[The programming phase](#programming-phase).
+picture and a text and answers in text) is in the diagram: two were tested
+and then left out, as [The programming phase](#programming-phase) explains.
 
 | Stage | Input | What happens | Model or program |
 |---|---|---|---|
@@ -85,8 +97,54 @@ asks none; where CaP-X can employ one is in
 | 7. Joint angles | A point for the hand, from `goto_pose` | CaP-X's `goto_pose` asks the solver for the point above (0.1 m higher) and for the point itself. With the repair it asks up to 15 times, each time from the last answer, until the answer no longer changes, and gives the solver the arm's own joints when there is no earlier answer. | PyRoKI, in CaP-X's solver server; CaP-X's `capx/integrations/franka/control.py` with `issues/capx-goto-pose-repeat-solver.patch` |
 | 8. Move and judge | Seven joint angles, or an open or close command for the gripper | The simulator's joint position controller is stepped until the joints are together within 0.02 rad of the angles or 100 steps have passed. At the end robosuite's own success check says whether the task is completed. | robosuite's task `Stack` on MuJoCo, through CaP-X (`capx/envs/simulators/robosuite_base.py:174-208`, `robosuite_cubes.py:195-197`) |
 
+### Automated testing
+
+The run of 6 December 2026, 16:31:19 to 16:37:48
+(`runs/capx-gpt-oss-fixes-solver-patch-20261206-163119`): ten trials, ten
+programs written by GPT-OSS-20B, all four repairs in place, the cube stacked
+in all ten (CaP-X's own `summaries.txt`: task completed 10, average reward
+1.000). The moving picture shows all ten trials of that run side by side.
+Each tile is the video CaP-X recorded of one trial (512 by 512 pixels, 54 to
+80 frames), with every frame of it, played at half the recorded speed; a
+trial that ends sooner holds its last frame. It is 1280 pixels wide at 15
+frames per second and lasts 7.3 seconds. The same picture as a video file,
+2560 pixels wide, is
+[media/gpt-oss-20b-four-repairs-20261206-163119/ten-trials.mp4](media/gpt-oss-20b-four-repairs-20261206-163119/ten-trials.mp4);
+GitHub shows no player for a video file in a repository, only a download.
+
+![Ten trials of the run of 6 December 2026, 16:31: in each tile the arm puts the red cube on the green cube](media/gpt-oss-20b-four-repairs-20261206-163119/ten-trials.gif)
+
+Each tile starts with the two cubes apart, at other places in every trial,
+and ends with the red cube on the green cube. The label in a tile's corner
+is the trial's number in the run. Nothing was left out: these are the run's
+ten trials, not a choice among more.
+
+How many trials were stacked as the repairs were added one after the other
+is in
+[RESEARCH.md: Stacked trials with each repair added in turn](RESEARCH.md#stacked-per-repair);
+what these counts can and cannot show is in
+[RESEARCH.md: How to read the counts of stacked trials](RESEARCH.md#reading-the-counts).
+
+To run it, from this folder, in a terminal (the container needs one). The
+numbers are the trials and the time limit in seconds:
+
+```bash
+# ten trials, GPT-OSS-20B writes the programs, all four repairs: the run of the picture above
+bash scripts/capx_cubes_gemini_writer_gemma_pictures.sh 10 918 gpt-oss-fixes solver-patch
+# the same without the solver repair: CaP-X's goto_pose stays as released
+bash scripts/capx_cubes_gemini_writer_gemma_pictures.sh 10 918 gpt-oss-fixes
+# what the hand and the cubes did at every call, and every question to the solver
+python3 scripts/capx_call_report.py runs/<name of the run>/container.log
+python3 scripts/capx_solver_report.py runs/<name of the run>/container.log
+```
+
+The two runs with all four repairs took 445 and 389 seconds from start to
+end, 26 to 52 seconds per trial. A run writes its log, its record and its
+progress lines to `runs/<name of the run>/` and a video of every trial to
+`third_party/Ryzers/packages/robotics/capx/outputs/gpt-oss-20b/`.
+
 <a id="programming-phase"></a>
-### The programming phase: what the LLM does, and where a VLM would come in
+### The programming phase: how the LLM writes the program and how two VLMs were tested
 
 Before the arm moves, a program has to be written. This is stages 1 and 2 of
 the flow diagram. In this use case one model does it, once per trial, from
@@ -103,7 +161,7 @@ text alone.
   where the cubes lie.
 - **What it returns.** One Python program per trial: 906 to 1,967 tokens,
   written in 14.9 to 39.2 seconds in the two runs with all four repairs. The
-  ten programs of the run shown below are ten different texts of 37 to 49
+  ten programs of the run shown above are ten different texts of 37 to 49
   lines.
 - **What it decides.** The order of the steps and the arithmetic between
   them, for example the height at which the red cube is let go. Seeing and
@@ -112,7 +170,7 @@ text alone.
 - **No second try.** The first program is the one that runs. The model is not
   told how the trial ended and writes nothing more for it.
 
-The program GPT-OSS-20B wrote for trial 1 of the run shown below, as CaP-X
+The program GPT-OSS-20B wrote for trial 1 of the run shown above, as CaP-X
 saved it (comments are the model's own):
 
 ```python
@@ -159,11 +217,12 @@ The step "Retract the gripper straight up" is there because of the rule this
 workshop added to the prompt. More programs, written by a human and by
 language models, are side by side in [PROGRAM_EXAMPLES.md](PROGRAM_EXAMPLES.md).
 
-**A VLM (vision-language model: it takes a picture and a text and answers in
-text) is not asked in this use case.** The only model that sees the camera
-picture is SAM 3, and it answers with a mask, the pixels of the cube, not
-with text. That is why the flow diagram shows no VLM. CaP-X can employ one,
-in its settings with several programs per trial:
+**Two VLMs were tested for this phase and then left out.** A VLM
+(vision-language model) takes a picture and a text and answers in text.
+CaP-X can run a trial as a loop: after each program, a VLM compares the
+camera picture from before with the one from after and describes what
+changed. The LLM reads that description and either answers "finish" or
+writes another program:
 
 ```mermaid
 flowchart LR
@@ -171,7 +230,7 @@ flowchart LR
   L["<b>LLM</b><br/>GPT-OSS-20B<br/>writes the program"]:::model
   PY["one Python<br/>program"]
   X["CaP-X runs it:<br/>the arm moves"]:::program
-  V["<b>VLM</b><br/>describes what changed<br/>between the picture before<br/>and the picture after"]:::notused
+  V["<b>VLM</b>, tested and left out:<br/>describes what changed<br/>between the picture before<br/>and the picture after"]:::notused
   P --> L --> PY --> X
   X -. "camera pictures" .-> V
   V -. "description, as text" .-> L
@@ -180,82 +239,34 @@ flowchart LR
   classDef notused fill:#f2f2f2,stroke:#777,stroke-width:2px,stroke-dasharray: 6 4,color:#000
 ```
 
-Solid arrows are what this use case runs. The dashed part is CaP-X's own
-loop with a VLM, measured in this workshop and not used.
+Solid arrows are what the final setup runs. The dashed part is CaP-X's loop
+with a VLM, which this workshop ran and then left out.
 
-- **A VLM as the describer.** In CaP-X's settings file
-  `franka_robosuite_cube_stack_multiturn_vdm.yaml` the pictures from before
-  and after each program go to a VLM, and its description goes to the LLM as
-  text. The LLM then answers "finish" or writes another program.
-- **A VLM as the writer.** In `franka_robosuite_cube_stack_multiturn_vf.yaml`
-  the camera picture goes to the program writer itself. CaP-X sends it only
-  to a writer from its fixed list of hosted models, so GPT-OSS-20B would get
-  no picture.
-- **What was measured here.** With Gemini 3.1 Flash-Lite writing and Gemma 4
-  E4B on this computer describing the pictures, 3 of 10 trials stacked: the
-  description could not tell a cube on top from a cube lying beside. With a
-  measured position check in the VLM's place: 9 of 10. With the four repairs
-  and no VLM, one program per trial: 10 of 10, twice. The measurements are
-  in `RESEARCH.md`, [Finding 6](RESEARCH.md#finding-6).
+- **The test in the loop.** Gemini 3.1 Flash-Lite, on Google's servers, wrote
+  the programs, and Gemma 4 E4B on this computer described the pictures
+  (CaP-X's settings file `franka_robosuite_cube_stack_multiturn_vdm.yaml`,
+  unchanged). The cube was stacked in 3 of 10 trials. In five of the seven
+  failed trials the LLM answered "finish" while the red cube lay on the
+  table beside the green one: the VLM's description did not distinguish a
+  cube lying beside the green one from a cube on top of it.
+- **The two VLMs on their own.** Both were then asked "Is the red cube on
+  the green cube?" about 38 saved pictures, three times per picture. Gemini
+  3.1 Flash-Lite was right in 114 of 114 answers, Gemma 4 E4B in 65 of 114.
+- **A measurement in place of the VLM's verdict.** In the same loop, the LLM
+  was allowed to answer "finish" only after a check of the measured cube
+  positions said "stacked". The cube was then stacked in 9 of 10 trials.
+- **The final setup has no loop and no VLM.** With the four repairs,
+  GPT-OSS-20B writes one program per trial, and the cube was stacked in 10
+  of 10 trials, twice. The only model that sees the camera picture is SAM 3,
+  and it answers with a mask (the pixels of the cube), not with text. That
+  is why the flow diagram shows no VLM.
+- **Not tested.** CaP-X's other setting,
+  `franka_robosuite_cube_stack_multiturn_vf.yaml`, sends the camera picture
+  to the model that writes the program, but only if that model is on
+  CaP-X's fixed list of hosted models. GPT-OSS-20B would get no picture.
 
-### Automated testing
-
-The run of 6 December 2026, 16:31:19 to 16:37:48
-(`runs/capx-gpt-oss-fixes-solver-patch-20261206-163119`): ten trials, ten
-programs written by GPT-OSS-20B, all four repairs in place, the cube stacked
-in all ten (CaP-X's own `summaries.txt`: task completed 10, average reward
-1.000). The moving picture shows all ten trials of that run side by side.
-Each tile is the video CaP-X recorded of one trial (512 by 512 pixels, 54 to
-80 frames), with every frame of it, played at half the recorded speed; a
-trial that ends sooner holds its last frame. It is 1280 pixels wide at 15
-frames per second and lasts 7.3 seconds. The same picture as a video file,
-2560 pixels wide, is
-[media/gpt-oss-20b-four-repairs-20261206-163119/ten-trials.mp4](media/gpt-oss-20b-four-repairs-20261206-163119/ten-trials.mp4);
-GitHub shows no player for a video file in a repository, only a download.
-
-![Ten trials of the run of 6 December 2026, 16:31: in each tile the arm puts the red cube on the green cube](media/gpt-oss-20b-four-repairs-20261206-163119/ten-trials.gif)
-
-Each tile starts with the two cubes apart, at other places in every trial,
-and ends with the red cube on the green cube. The label in a tile's corner
-is the trial's number in the run. Nothing was left out: these are the run's
-ten trials, not a choice among more.
-
-Measured with SAM 3 finding the cubes. Each cell lists every ten-trial run
-of that kind (the single trials run first to time each kind are in
-`RESULTS.md`):
-
-| Who writes the program | Repairs in place | Stacked |
-|---|---|---:|
-| CaP-X's human-written reference program | none | 4, 5, 5, 6, 8 and 9 of 10 |
-| CaP-X's human-written reference program | cube position | 5, 6 and 6 of 10 |
-| CaP-X's human-written reference program | cube position, grasp | 10 of 10, three times |
-| CaP-X's human-written reference program | cube position, grasp, solver question | 10 of 10 |
-| GPT-OSS-20B on this computer | none | 1 and 2 of 10 |
-| GPT-OSS-20B on this computer | cube position, grasp | 6 and 3 of 10 |
-| GPT-OSS-20B on this computer | cube position, grasp, prompt rule | 9 and 10 of 10 |
-| GPT-OSS-20B on this computer | cube position, grasp, prompt rule, solver question | 10 and 10 of 10 |
-
-What these counts can and cannot show, and the CaP-X paper's own figures for
-the same task, are in `RESEARCH.md`,
-[How to read the counts of stacked trials](RESEARCH.md#reading-the-counts).
-
-To run it, from this folder, in a terminal (the container needs one). The
-numbers are the trials and the time limit in seconds:
-
-```bash
-# ten trials, GPT-OSS-20B writes the programs, all four repairs: the run of the picture above
-bash scripts/capx_cubes_gemini_writer_gemma_pictures.sh 10 918 gpt-oss-fixes solver-patch
-# the same without the solver repair: CaP-X's goto_pose stays as released
-bash scripts/capx_cubes_gemini_writer_gemma_pictures.sh 10 918 gpt-oss-fixes
-# what the hand and the cubes did at every call, and every question to the solver
-python3 scripts/capx_call_report.py runs/<name of the run>/container.log
-python3 scripts/capx_solver_report.py runs/<name of the run>/container.log
-```
-
-The two runs with all four repairs took 445 and 389 seconds from start to
-end, 26 to 52 seconds per trial. A run writes its log, its record and its
-progress lines to `runs/<name of the run>/` and a video of every trial to
-`third_party/Ryzers/packages/robotics/capx/outputs/gpt-oss-20b/`.
+The measurements are in
+[RESEARCH.md: Finding 6](RESEARCH.md#finding-6).
 
 ## Summary of employed AI methods and models
 
@@ -290,7 +301,7 @@ joint angles. The key fact for each, with its source under
   planner in between.
 
 Where these results stop (one task, one simulator, one kind of object) is in
-`RESEARCH.md`, [Limits that this workshop measured](RESEARCH.md#limits).
+[RESEARCH.md: Limits that this workshop measured](RESEARCH.md#limits).
 
 ## Compute placement
 
@@ -379,7 +390,7 @@ Checked on 4 December 2026 against what the Ryzers READMEs ask for:
 | Docker | Docker 29.1.3 on Ubuntu 24.04.5, kernel 7.0.0-38 | Yes |
 | Room for the images | `ryzerdocker:latest` 89.2 GB and `gap:latest` 84.9 GB; 2.3 TB free | Yes |
 | Approved access to `facebook/sam3` and a Hugging Face token | SAM 3 is already in the Hugging Face cache; no token is set while a run is made | Yes |
-| An OpenRouter key (CaP-X "Recommended Setup"; GaP for picture questions and graph writing) | None | Replaced by local model servers ([the rules of the baseline](RESEARCH.md#baseline-rules)) |
+| An OpenRouter key (CaP-X "Recommended Setup"; GaP for picture questions and graph writing) | None | Replaced by local model servers ([RESEARCH.md: Rules of the baseline](RESEARCH.md#baseline-rules)) |
 | GPT-OSS-20B, about 12 GB (CaP-X "Local LLM: llama.cpp") | In the Hugging Face cache; 94 GiB of memory shared by processor and graphics | Yes |
 
 What has to be on the computer:
@@ -402,14 +413,14 @@ What has to be on the computer:
 
 The workshop began on 4 December 2026 as a baseline, CaP-X and GaP exactly as
 Ryzers ships them; the rules of that baseline and where later runs leave
-them are in `RESEARCH.md`, [Rules of the baseline](RESEARCH.md#baseline-rules).
+them are in [RESEARCH.md: Rules of the baseline](RESEARCH.md#baseline-rules).
 
 ## Other measured setups
 
 CaP-X as shipped, CaP-X with several turns and a picture comparison, and
 GaP's two shipped graphs were measured too; their counts, durations and the
-commands to run them are in `RESEARCH.md`,
-[Other measured setups](RESEARCH.md#other-measured-setups).
+commands to run them are in
+[RESEARCH.md: Other measured setups](RESEARCH.md#other-measured-setups).
 
 ## Tests
 
@@ -511,7 +522,7 @@ The sources this workshop builds on. Each entry was checked on 6 December
 2026: every paper's title and authors were read from arXiv's own record, and
 every repository and model page was looked up by its address. What the
 papers measured, with the numbers read from their texts, is in
-`RESEARCH.md`; the licences are in [Licences](#licences).
+[RESEARCH.md](RESEARCH.md); the licences are in [Licences](#licences).
 
 ### Models
 
