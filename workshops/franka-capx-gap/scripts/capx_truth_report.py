@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Reads the log of a cube stacking run of the kind measure-truth and prints,
-for every trial, where SAM 3 and the grasp planner were off and at which step
-the red cube was lost.
+"""Reads the log of a cube stacking run of a kind with truth lines
+(measure-truth, measure-truth-base-box) and prints, for every trial, how far
+the measured cube positions and the grasp were off and at which step the red
+cube was lost.
 
-Such a run (capx_stack_check_config.py, kind measure-truth) is CaP-X's own
-reference program with a line "TRUTH <step> ..." printed after each step: the
-simulator's own positions of the red cube, the green cube and the gripper
-body, the direction the gripper points in, the gripper's opening, the
-simulator's "task completed", and where CaP-X's observation has the two cubes
-at that moment. CaP-X itself prints what SAM 3 with the depth camera measured
-("Object position for ...", "Object extent for ...") and the grasp it chose
-("Grasp sample position ...", "Grasp sample quaternion wxyz ...";
+Such a run (capx_stack_check_config.py) is CaP-X's own reference program with
+a line "TRUTH <step> ..." printed after each step: the simulator's own
+positions of the red cube, the green cube and the gripper body, the direction
+the gripper points in, the gripper's opening, the simulator's "task
+completed", and where CaP-X's observation has the two cubes at that moment.
+The function the program calls as get_object_pose prints the cube position
+and the sides it returns ("Object position for ...", "Object extent for
+..."). In the kind measure-truth that is CaP-X's own function, which fits a
+box around the depth points under SAM 3's mask; in the kind
+measure-truth-base-box it is this workshop's function, which takes the box
+along the robot base's axes around the same points and prints the same lines.
+"Measured" below means what that function returned. CaP-X prints the grasp it
+chose ("Grasp sample position ...", "Grasp sample quaternion wxyz ...";
 capx/integrations/franka/control.py:271-277 and :411-415). This script sets
 the two beside each other. It measures nothing itself and decides nothing:
 every figure is a difference of two printed positions, in millimeters, and
@@ -21,9 +27,10 @@ The rows it prints, per trial:
   grasp is chosen (before the arm's first move the observation, and with it
   the camera picture SAM 3 gets, is from before the cubes settled on the
   table; see TRUTH_HELPER in capx_stack_check_config.py);
-- SAM 3's center of each cube against the cube's true center, at the start,
-  for the green cube again while the hand holds the red cube, and at the end;
-- the three side lengths SAM 3 gives each cube (the reference program takes
+- the measured center of each cube against the cube's true center, at the
+  start, for the green cube again while the hand holds the red cube, and at
+  the end;
+- the three measured side lengths of each cube (the reference program takes
   the third as the cube's height);
 - the grasp point against the red cube's true center, and how far the grasp
   is tilted against "straight down";
@@ -49,7 +56,7 @@ second time (runs/capx-position-measure-20261204-223325/container.log, from
 line 668).
 
 Usage:
-  capx_truth_report.py <container.log of a run of the kind measure-truth>
+  capx_truth_report.py <container.log of a run of a kind with truth lines>
 """
 
 from __future__ import annotations
@@ -89,7 +96,7 @@ class Trial:
     number: int | None = None        # from CaP-X's line "Trial N took ..."; None when the log ends before it
     seconds: float | None = None
     truth: dict = field(default_factory=dict)      # step -> red, green, gripper, axis, opening, completed, stored_red, stored_green
-    seen: dict = field(default_factory=dict)       # step -> what SAM 3 measured since the step before: cube -> position
+    seen: dict = field(default_factory=dict)       # step -> what get_object_pose printed since the step before: cube -> position
     extent: dict = field(default_factory=dict)     # cube -> the three side lengths, from the first measurement
     grasp_position: tuple | None = None
     grasp_quaternion: tuple | None = None
@@ -204,11 +211,11 @@ def measures(trial: Trial) -> dict:
         out[f"stored_{key}_start_sideways"] = off(at(start, f"stored_{key}"), at(start, key), sideways_mm)
         out[f"stored_{key}_start_up"] = off(at(start, f"stored_{key}"), at(start, key), up_mm)
         first = seen.get(start, {}).get(cube)
-        out[f"sam3_{key}_start_sideways"] = off(first, at(start, key), sideways_mm)
-        out[f"sam3_{key}_start_up"] = off(first, at(start, key), up_mm)
+        out[f"measured_{key}_start_sideways"] = off(first, at(start, key), sideways_mm)
+        out[f"measured_{key}_start_up"] = off(first, at(start, key), up_mm)
         last = seen.get(TRUTH_END_STAGE, {}).get(cube)
-        out[f"sam3_{key}_end_sideways"] = off(last, at(TRUTH_END_STAGE, key), sideways_mm)
-        out[f"sam3_{key}_end_up"] = off(last, at(TRUTH_END_STAGE, key), up_mm)
+        out[f"measured_{key}_end_sideways"] = off(last, at(TRUTH_END_STAGE, key), sideways_mm)
+        out[f"measured_{key}_end_up"] = off(last, at(TRUTH_END_STAGE, key), up_mm)
         extent = trial.extent.get(cube)
         out[f"{key}_sides"] = tuple(1000.0 * side for side in extent) if extent else None
 
@@ -226,8 +233,8 @@ def measures(trial: Trial) -> dict:
     out["red_rise_at_lift"] = off(at("lifted", "red"), at(start, "red"), up_mm)
 
     again = seen.get("green-again", {}).get("green cube")
-    out["sam3_green_again_sideways"] = off(again, at("green-again", "green"), sideways_mm)
-    out["sam3_green_again_up"] = off(again, at("green-again", "green"), up_mm)
+    out["measured_green_again_sideways"] = off(again, at("green-again", "green"), sideways_mm)
+    out["measured_green_again_up"] = off(again, at("green-again", "green"), up_mm)
     out["green_pushed_before_placing"] = off(at("green-again", "green"), at(start, "green"), sideways_mm)
     # The reference program: place_pos[2] = green_pos[2] + green_ext[2]/2 + red_ext[2]/2
     green_sides, red_sides = trial.extent.get("green cube"), trial.extent.get("red cube")
@@ -263,10 +270,10 @@ def yes_no(value) -> str:
 ROWS = (
     ("observation's green center from the true one, start: sideways / up, mm", lambda m: pair(m["stored_green_start_sideways"], m["stored_green_start_up"])),
     ("observation's red center from the true one, start: sideways / up, mm", lambda m: pair(m["stored_red_start_sideways"], m["stored_red_start_up"])),
-    ("SAM 3 green center, start: sideways / up, mm", lambda m: pair(m["sam3_green_start_sideways"], m["sam3_green_start_up"])),
-    ("SAM 3 red center, start: sideways / up, mm", lambda m: pair(m["sam3_red_start_sideways"], m["sam3_red_start_up"])),
-    ("SAM 3 green cube sides, mm", lambda m: "-" if m["green_sides"] is None else "x".join(whole(s) for s in m["green_sides"])),
-    ("SAM 3 red cube sides, mm", lambda m: "-" if m["red_sides"] is None else "x".join(whole(s) for s in m["red_sides"])),
+    ("measured green center, start: sideways / up, mm", lambda m: pair(m["measured_green_start_sideways"], m["measured_green_start_up"])),
+    ("measured red center, start: sideways / up, mm", lambda m: pair(m["measured_red_start_sideways"], m["measured_red_start_up"])),
+    ("measured green cube sides, mm", lambda m: "-" if m["green_sides"] is None else "x".join(whole(s) for s in m["green_sides"])),
+    ("measured red cube sides, mm", lambda m: "-" if m["red_sides"] is None else "x".join(whole(s) for s in m["red_sides"])),
     ("grasp point from red center: sideways / up, mm", lambda m: pair(m["grasp_sideways"], m["grasp_up"])),
     ("grasp tilt against straight down, degrees", lambda m: one_decimal(m["grasp_tilt"])),
     ("gripper body from grasp point on arrival: sideways / up, mm", lambda m: pair(m["gripper_at_grasp_sideways"], m["gripper_at_grasp_up"])),
@@ -275,15 +282,15 @@ ROWS = (
     ("first finger after closing (1 open, 0 shut)", lambda m: "-" if m["opening_after_closing"] is None else f"{m['opening_after_closing']:.2f}"),
     ("red cube pushed until the gripper closed, mm", lambda m: whole(m["red_pushed_by_closing"])),
     ("red cube rise at the lift, mm (program: 200)", lambda m: whole(m["red_rise_at_lift"])),
-    ("SAM 3 green center, red cube in hand: sideways / up, mm", lambda m: pair(m["sam3_green_again_sideways"], m["sam3_green_again_up"])),
+    ("measured green center, red cube in hand: sideways / up, mm", lambda m: pair(m["measured_green_again_sideways"], m["measured_green_again_up"])),
     ("green cube pushed before placing, mm", lambda m: whole(m["green_pushed_before_placing"])),
     ("placing height set above green center, mm", lambda m: whole(m["place_height_above_green"])),
     ("red from green, hand at the place: sideways / up, mm", lambda m: pair(m["red_from_green_sideways_at-place"], m["red_above_green_at-place"])),
     ("red from green, gripper opened: sideways / up, mm", lambda m: pair(m["red_from_green_sideways_opened"], m["red_above_green_opened"])),
     ("red from green, hand moved up: sideways / up, mm", lambda m: pair(m["red_from_green_sideways_moved-up"], m["red_above_green_moved-up"])),
     ("red from green, end: sideways / up, mm", lambda m: pair(m[f"red_from_green_sideways_{TRUTH_END_STAGE}"], m[f"red_above_green_{TRUTH_END_STAGE}"])),
-    ("SAM 3 green center, end: sideways / up, mm", lambda m: pair(m["sam3_green_end_sideways"], m["sam3_green_end_up"])),
-    ("SAM 3 red center, end: sideways / up, mm", lambda m: pair(m["sam3_red_end_sideways"], m["sam3_red_end_up"])),
+    ("measured green center, end: sideways / up, mm", lambda m: pair(m["measured_green_end_sideways"], m["measured_green_end_up"])),
+    ("measured red center, end: sideways / up, mm", lambda m: pair(m["measured_red_end_sideways"], m["measured_red_end_up"])),
     ("position check's verdict", lambda m: {None: "-", "STACKED": "stacked", "NOT STACKED": "not"}[m["verdict"]]),
     ("simulator at the end: task completed", lambda m: yes_no(m["completed"])),
     ("CaP-X: task completed", lambda m: yes_no(m["capx_completed"])),

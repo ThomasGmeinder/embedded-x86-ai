@@ -19,6 +19,11 @@ settings file and task file that has the same shape. They prove:
   the red cube is lifted and one after the check (that the helper runs and
   writes a record the report understands is proved in
   test_capx_sam3_probe_report.py);
+- the "base box" program is the truth program with nothing changed or moved,
+  with the two functions before it and the two lines that point the name
+  get_object_pose at this workshop's function, and its settings end like the
+  truth settings (what the function returns is proved in
+  test_capx_base_box_pose.py);
 - the position-check settings keep CaP-X's texts and add the check lines and
   the finish rule, and CaP-X can still fill the text it sends after a turn;
 - the position-check-rules settings are the position-check settings plus the
@@ -126,7 +131,8 @@ class CheckLinesTest(unittest.TestCase):
     def test_they_hold_nothing_that_capx_would_fill_in_or_resolve(self):
         for text in (check.CHECK_LINES, check.FIRST_PROMPT_ADDITION, check.TURN_PROMPT_ADDITION, check.MOTION_RULES,
                      check.TRUTH_HELPER, check.truth_code_of(ORACLE),
-                     check.SAM3_PROBE_HELPER, check.sam3_probe_code_of(ORACLE)):
+                     check.SAM3_PROBE_HELPER, check.sam3_probe_code_of(ORACLE),
+                     check.BASE_BOX_HELPER, check.base_box_code_of(check.truth_code_of(ORACLE))):
             for forbidden in ("{", "}", "${"):
                 self.assertNotIn(forbidden, text)
 
@@ -275,6 +281,47 @@ class Sam3ProbeProgramTest(unittest.TestCase):
             self.assertNotIn("sam3_probe", check.fixed_program_config(BASE, code, mode)["env"]["cfg"]["oracle_code"])
 
 
+class BaseBoxProgramTest(unittest.TestCase):
+    def test_the_base_box_program_is_the_truth_program_with_the_two_functions_and_the_new_name_before_it(self):
+        truth = check.truth_code_of(ORACLE)
+        program = check.base_box_code_of(truth)
+        compile(program, "program", "exec")
+        comment, rest = program.split("\n", 1)
+        self.assertTrue(comment.startswith("# Cube position without the box fit (added by this workshop)"))
+        self.assertTrue(rest.startswith(check.BASE_BOX_HELPER))
+        # After the helper the truth program is there unchanged.
+        self.assertEqual(rest[len(check.BASE_BOX_HELPER):], truth)
+        # The helper's last two lines keep CaP-X's function under another name and point the name at the new one.
+        self.assertEqual(check.BASE_BOX_HELPER.rstrip("\n").split("\n")[-2:],
+                         ["capx_get_object_pose = get_object_pose", "get_object_pose = base_box_object_pose"])
+        # Every call of the reference program and of the check lines comes after them.
+        self.assertGreater(program.index('get_object_pose("green cube", return_bbox_extent=True)'),
+                           program.index("get_object_pose = base_box_object_pose"))
+
+    def test_the_helper_drops_outlying_points_with_capx_numbers_and_prints_its_mark(self):
+        self.assertEqual((check.OUTLIER_NEIGHBORS, check.OUTLIER_RATIO), (20, 2.0))   # control.py:246
+        self.assertIn("remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)", check.BASE_BOX_HELPER)
+        self.assertIn(f'print("{check.BASE_BOX_MARK}"', check.BASE_BOX_HELPER)
+        # It fits no box of open3d's.
+        self.assertNotIn("oriented_bounding_box", check.BASE_BOX_HELPER)
+
+    def test_the_base_box_settings_end_with_the_check_and_one_more_truth_line(self):
+        program_in = check.base_box_code_of(check.truth_code_of(ORACLE))
+        config = check.fixed_program_config(BASE, program_in, "measure-truth-base-box")
+        program = config["env"]["cfg"]["oracle_code"]
+        compile(program, "program", "exec")
+        self.assertTrue(program.endswith(check.CHECK_LINES + check.truth_line(check.TRUTH_END_STAGE) + "\n"))
+        self.assertEqual(program.count("truth("), 1 + 8 + 1)
+        self.assertNotIn("multi_turn_prompt", config["env"]["cfg"])
+        self.assertIs(config["use_img_differencing"], False)
+        self.assertIs(config["use_visual_feedback"], False)
+        self.assertEqual(config["output_dir"], "./outputs/franka_cube_stack_position_measure_truth_base_box")
+        # The other fixed programs keep CaP-X's get_object_pose.
+        for mode, code in (("measure", ORACLE), ("measure-truth", check.truth_code_of(ORACLE)),
+                           ("measure-sam3", check.sam3_probe_code_of(ORACLE))):
+            self.assertNotIn("base_box", check.fixed_program_config(BASE, code, mode)["env"]["cfg"]["oracle_code"])
+
+
 class PositionCheckConfigTest(unittest.TestCase):
     def test_capx_texts_are_kept_and_the_check_and_the_finish_rule_are_added(self):
         before = yaml.safe_dump(BASE)
@@ -346,7 +393,8 @@ class PositionCheckConfigTest(unittest.TestCase):
         self.assertTrue(printed.getvalue().startswith(check.CHECK_MARK))
 
     def test_a_kind_without_a_program_writer_is_refused(self):
-        for mode in ("measure", "measure-beside", "measure-truth", "measure-sam3", "no-such-kind"):
+        for mode in ("measure", "measure-beside", "measure-truth", "measure-sam3", "measure-truth-base-box",
+                     "no-such-kind"):
             with self.assertRaises(ValueError):
                 check.position_check_config(BASE, mode)
 
@@ -398,8 +446,8 @@ class CommandTest(unittest.TestCase):
         return status, output.getvalue()
 
     def test_the_written_file_loads_and_names_its_results_folder_as_the_container_script_reads_it(self):
-        for mode in ("measure", "measure-beside", "measure-truth", "measure-sam3", "position-check",
-                     "position-check-rules"):
+        for mode in ("measure", "measure-beside", "measure-truth", "measure-sam3", "measure-truth-base-box",
+                     "position-check", "position-check-rules"):
             status, _ = self._run(mode, self.base, self.task, self.out)
             self.assertEqual(status, 0)
             text = Path(self.out).read_text()
@@ -421,6 +469,10 @@ class CommandTest(unittest.TestCase):
                     self.assertEqual(written, check.fixed_program_config(BASE, check.sam3_probe_code_of(ORACLE), mode))
                     self.assertTrue(program.endswith(
                         check.CHECK_LINES + check.sam3_probe_line("end", check.SAM3_PROBE_BOTH) + "\n"))
+                elif mode == "measure-truth-base-box":
+                    self.assertEqual(written, check.fixed_program_config(
+                        BASE, check.base_box_code_of(check.truth_code_of(ORACLE)), mode))
+                    self.assertTrue(program.endswith(check.CHECK_LINES + check.truth_line(check.TRUTH_END_STAGE) + "\n"))
                 else:
                     self.assertTrue(program.endswith(check.CHECK_LINES))
                 self.assertNotRegex(text, re.compile(r"^use_img_differencing: *true|multi_turn_prompt:", re.MULTILINE))
@@ -430,6 +482,8 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(self._run("results-name", "measure-beside"), (0, "franka_cube_stack_position_measure_beside\n"))
         self.assertEqual(self._run("results-name", "measure-truth"), (0, "franka_cube_stack_position_measure_truth\n"))
         self.assertEqual(self._run("results-name", "measure-sam3"), (0, "franka_cube_stack_position_measure_sam3\n"))
+        self.assertEqual(self._run("results-name", "measure-truth-base-box"),
+                         (0, "franka_cube_stack_position_measure_truth_base_box\n"))
         self.assertEqual(self._run("results-name", "position-check"), (0, "franka_cube_stack_position_check\n"))
         self.assertEqual(self._run("results-name", "position-check-rules"),
                          (0, "franka_cube_stack_position_check_rules\n"))

@@ -58,7 +58,7 @@
 #                    The same as position-check, and the first prompt also
 #                    holds three rules for moving the cube (MOTION_RULES in
 #                    capx_stack_check_config.py). Results in their own folder.
-#   measure, measure-beside, measure-truth, measure-sam3
+#   measure, measure-beside, measure-truth, measure-sam3, measure-truth-base-box
 #                    No model at all: CaP-X runs a fixed program that ends with
 #                    the same measurement (its own reference program, or that
 #                    program changed to set the red cube down beside the green
@@ -68,7 +68,10 @@
 #                    the reference program with records of the pictures and of
 #                    SAM 3's masks, which capx_sam3_probe_report.py reads in
 #                    the container at the run's end, its report is in
-#                    container.log).
+#                    container.log; or the program of measure-truth with the
+#                    cube position taken from the box along the robot base's
+#                    axes in place of CaP-X's fitted box, read with
+#                    capx_truth_report.py as well).
 #                    Neither Gemma nor the relay is started and the key
 #                    file is not read, so a request to a model could only
 #                    fail. Results in outputs/oracle/, CaP-X's folder for runs
@@ -93,7 +96,7 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 picture_tokens=560
 relay="$here/picture_request_relay.py"
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box, default capx]"
 trials="${1:-}"
 limit="${2:-1080}"
 kind="${3:-capx}"
@@ -116,7 +119,7 @@ case "$kind" in
     position-check|position-check-rules)
         asks_models=yes; run_label="capx-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
-    measure|measure-beside|measure-truth|measure-sam3)
+    measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box)
         asks_models=no; run_label="capx-position-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
     *) echo "$usage"; exit 2 ;;

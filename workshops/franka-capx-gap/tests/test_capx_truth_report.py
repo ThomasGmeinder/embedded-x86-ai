@@ -335,10 +335,10 @@ class ReportTest(unittest.TestCase):
             "": "trial 1",
             "observation's green center from the true one, start: sideways / up, mm": "0/+10",
             "observation's red center from the true one, start: sideways / up, mm": "0/+10",
-            "SAM 3 green center, start: sideways / up, mm": "5/-2",          # hypot(4, 3)
-            "SAM 3 red center, start: sideways / up, mm": "5/-6",            # hypot(3, 4)
-            "SAM 3 green cube sides, mm": "70x60x50",
-            "SAM 3 red cube sides, mm": "60x50x40",
+            "measured green center, start: sideways / up, mm": "5/-2",          # hypot(4, 3)
+            "measured red center, start: sideways / up, mm": "5/-6",            # hypot(3, 4)
+            "measured green cube sides, mm": "70x60x50",
+            "measured red cube sides, mm": "60x50x40",
             "grasp point from red center: sideways / up, mm": "2/-10",       # hypot(2, 1) = 2.2
             "grasp tilt against straight down, degrees": "0.0",
             "gripper body from grasp point on arrival: sideways / up, mm": "0/+0",
@@ -347,7 +347,7 @@ class ReportTest(unittest.TestCase):
             "first finger after closing (1 open, 0 shut)": "0.50",
             "red cube pushed until the gripper closed, mm": "0",
             "red cube rise at the lift, mm (program: 200)": "200",
-            "SAM 3 green center, red cube in hand: sideways / up, mm": "2/-9",
+            "measured green center, red cube in hand: sideways / up, mm": "2/-9",
             "green cube pushed before placing, mm": "0",
             # -9 mm, plus half of 50 mm, plus half of 40 mm
             "placing height set above green center, mm": "36",
@@ -356,8 +356,8 @@ class ReportTest(unittest.TestCase):
             "red from green, gripper opened: sideways / up, mm": "4/+45",
             "red from green, hand moved up: sideways / up, mm": "4/+45",
             "red from green, end: sideways / up, mm": "4/+45",
-            "SAM 3 green center, end: sideways / up, mm": "5/-2",
-            "SAM 3 red center, end: sideways / up, mm": "5/-6",
+            "measured green center, end: sideways / up, mm": "5/-2",
+            "measured red center, end: sideways / up, mm": "5/-6",
             "position check's verdict": "stacked",
             "simulator at the end: task completed": "yes",
             "CaP-X: task completed": "yes",
@@ -369,11 +369,11 @@ class ReportTest(unittest.TestCase):
         cells = column(self.report, 2)
         self.assertEqual(cells[""], "trial 2")
         # Up to the lift the two trials are the same.
-        for label in ("SAM 3 green center, start: sideways / up, mm", "grasp point from red center: sideways / up, mm",
+        for label in ("measured green center, start: sideways / up, mm", "grasp point from red center: sideways / up, mm",
                       "first finger after closing (1 open, 0 shut)", "red cube rise at the lift, mm (program: 200)"):
             self.assertEqual(cells[label], column(self.report, 1)[label], label)
         # The gripper body is then at (0.498, 0.101, 0.110): (-102, +151, +185) mm from the green center.
-        self.assertEqual(cells["SAM 3 green center, red cube in hand: sideways / up, mm"], "182/+185")
+        self.assertEqual(cells["measured green center, red cube in hand: sideways / up, mm"], "182/+185")
         self.assertEqual(cells["green cube pushed before placing, mm"], "0")
         self.assertEqual(cells["placing height set above green center, mm"], "230")       # 185 + 25 + 20
         # The red cube is let go (-100, +150) mm from the green cube, 240 mm above its center, and falls to the table.

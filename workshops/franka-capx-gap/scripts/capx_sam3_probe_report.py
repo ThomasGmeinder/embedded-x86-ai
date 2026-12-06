@@ -67,12 +67,13 @@ from typing import NamedTuple
 
 import numpy as np
 
+# CaP-X's settings for dropping outlying points; their one place is the generator.
+from capx_stack_check_config import OUTLIER_NEIGHBORS, OUTLIER_RATIO
+
 RECORD_PATTERN = "sam3-probe-*.npz"
 CUBE_BAND_M = 0.002    # a point this close to the cube's box counts as on the cube
 TABLE_BAND_M = 0.003   # a point this close to the table's height counts as on the table
 OTHER = {"red": "green", "green": "red"}
-# CaP-X's settings for dropping outlying points (capx/integrations/franka/control.py:246).
-OUTLIER_NEIGHBORS, OUTLIER_RATIO = 20, 2.0
 
 
 class Cube(NamedTuple):

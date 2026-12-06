@@ -39,6 +39,21 @@ The settings files it can write (the first word of the command):
   cube and how much of the position error is the mask's and how much is the
   box CaP-X fits around the masked points. It is a diagnosis, not a trial to
   count: renewing the picture changes what the program sees afterwards.
+- measure-truth-base-box: the program of measure-truth with one change. The
+  name get_object_pose is pointed, inside the program, at a function of this
+  workshop. It does what CaP-X's get_object_pose does up to the points that
+  are left after the outlying ones are dropped (the same observation, the
+  same SAM 3 call, the mask with the highest score, CaP-X's own point
+  function, the same dropping). Then, in place of the box open3d fits, it
+  takes the box along the axes of the robot's base around those points: its
+  center is the cube's position and its three sides are the extent, the
+  third one the vertical. Why: on the records of 6 December 2026 the fitted
+  box's center lay 7 to 17 mm from the cube's center and changed with the
+  points' last digits, and this box lay within 1.5 mm in each direction and
+  did not change (RESULTS.md, "Why CaP-X's cube position is off"). The
+  reference program uses the cube position only for where and how high the
+  red cube is set down; the grasp still comes from CaP-X's grasp planner.
+  The check lines at the program's end measure with the same function.
 - position-check: CaP-X's settings for several turns with picture comparison
   (franka_robosuite_cube_stack_multiturn_vdm.yaml), with two additions to its
   texts: the first prompt tells the writer to begin every program with the
@@ -52,8 +67,8 @@ The settings files it can write (the first word of the command):
   line was added to both.)
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
-  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|position-check|position-check-rules>
+  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
+  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|position-check|position-check-rules>
       prints the name of the results folder the settings of that kind name
 """
 
@@ -320,16 +335,94 @@ SAM3_PROBE_RENEW = "env.robosuite_env._update_observables(force=True)"
 SAM3_PROBE_IN_HAND_ANCHOR = "goto_pose(post_pick_pos, pick_quat)"
 SAM3_PROBE_STAGES = ("start-stored", "start-fresh", "red-in-hand", "end")
 
+# CaP-X's settings for dropping outlying points (capx/integrations/franka/
+# control.py:246). The helper below and capx_sam3_probe_report.py both take
+# them from here.
+OUTLIER_NEIGHBORS, OUTLIER_RATIO = 20, 2.0
+
+# What measure-truth-base-box adds: two functions and two lines that point the
+# name get_object_pose at the second function for the rest of the program.
+# CaP-X binds its own functions into the program's names again before every
+# program it runs (capx/envs/tasks/base.py:159-162 and :201-204), so the
+# change does not outlast the program.
+#
+# base_box_object_pose follows CaP-X's get_object_pose line by line up to the
+# points left after the dropping (control.py:156-164, :172, :176-182, :198 and
+# :239-246): the observation of the API object's own env, the first picture
+# CaP-X's obs_get_rgb finds, the same SAM 3 client, the mask with the highest
+# score, the points of CaP-X's depth_color_to_pointcloud picked with CaP-X's
+# index, and open3d's remove_statistical_outlier with CaP-X's two numbers.
+# Then it differs: the points are moved into the frame of the robot's base
+# with the camera's pose (x, y, z and the quaternion w, x, y, z, as CaP-X
+# reads it in control.py:257-260), and the box is the smallest one along that
+# frame's axes. It returns the box's center, the quaternion of "not turned"
+# (the reference program does not use it) and the box's sides, and prints
+# them in the form of CaP-X's lines (control.py:271-275), so that
+# capx_truth_report.py reads them; its own line before them says which mask
+# and how many points they come from.
+# The helper holds no braces and no "${" (see CHECK_LINES).
+BASE_BOX_MARK = "BASEBOX"
+BASE_BOX_HELPER = f"""\
+def base_box_of_mask(box_camera, box_rgb, box_mask):
+    import numpy as box_np
+    import open3d as box_o3d
+    from capx.utils.depth_utils import depth_color_to_pointcloud as box_pointcloud
+    box_depth = box_camera["images"]["depth"][:, :, 0]
+    box_chosen = box_np.where(box_np.asarray(box_mask).flatten()[~box_np.isnan(box_depth).flatten()].astype(bool))
+    box_points, _ = box_pointcloud(box_depth, box_rgb, box_camera["intrinsics"])
+    box_cloud = box_o3d.geometry.PointCloud()
+    box_cloud.points = box_o3d.utility.Vector3dVector(box_points[box_chosen])
+    box_cloud, _ = box_cloud.remove_statistical_outlier(nb_neighbors={OUTLIER_NEIGHBORS}, std_ratio={OUTLIER_RATIO})
+    box_kept = box_np.asarray(box_cloud.points)
+    box_w, box_x, box_y, box_z = [float(box_v) for box_v in box_camera["pose"][3:]]
+    box_turn = box_np.array([[1 - 2*(box_y*box_y + box_z*box_z), 2*(box_x*box_y - box_w*box_z), 2*(box_x*box_z + box_w*box_y)],
+                             [2*(box_x*box_y + box_w*box_z), 1 - 2*(box_x*box_x + box_z*box_z), 2*(box_y*box_z - box_w*box_x)],
+                             [2*(box_x*box_z - box_w*box_y), 2*(box_y*box_z + box_w*box_x), 1 - 2*(box_x*box_x + box_y*box_y)]])
+    box_in_base = box_kept @ box_turn.T + box_np.asarray(box_camera["pose"][:3], dtype=float)
+    box_low, box_high = box_in_base.min(axis=0), box_in_base.max(axis=0)
+    return (box_low + box_high) / 2, box_high - box_low, len(box_kept), len(box_chosen[0])
+
+
+def base_box_object_pose(object_name, return_bbox_extent=False):
+    import numpy as box_np
+    from capx.utils.camera_utils import obs_get_rgb as box_obs_get_rgb
+    box_api = capx_get_object_pose.__self__
+    box_obs = box_api._env.get_observation()
+    box_rgb = list(box_obs_get_rgb(box_obs).values())[0]
+    box_results = box_api.sam3_seg_fn(box_rgb, text_prompt=object_name)
+    if len(box_results) == 0:
+        raise ValueError("No sam3 detections")
+    box_scores = [float(box_result["score"]) for box_result in box_results]
+    box_mask = box_results[int(box_np.argmax(box_scores))]["mask"]
+    box_center, box_sides, box_kept, box_all = base_box_of_mask(box_obs["robot0_robotview"], box_rgb, box_mask)
+    box_quat = box_np.array([1.0, 0.0, 0.0, 0.0])
+    print("{BASE_BOX_MARK}", object_name, "| best score", round(max(box_scores), 3), "of", len(box_scores), "masks |",
+          box_kept, "of", box_all, "points kept")
+    print("Object position for " + object_name + ": " + str(box_center))
+    print("Object quaternion wxyz for " + object_name + ": " + str(box_quat))
+    if return_bbox_extent:
+        print("Object extent for " + object_name + ": " + str(box_sides))
+        return box_center, box_quat, box_sides
+    return box_center, box_quat, None
+
+
+capx_get_object_pose = get_object_pose
+get_object_pose = base_box_object_pose
+"""
+
 RESULTS_NAME = {
     "measure": "franka_cube_stack_position_measure",
     "measure-beside": "franka_cube_stack_position_measure_beside",
     "measure-truth": "franka_cube_stack_position_measure_truth",
     "measure-sam3": "franka_cube_stack_position_measure_sam3",
+    "measure-truth-base-box": "franka_cube_stack_position_measure_truth_base_box",
     "position-check": "franka_cube_stack_position_check",
     "position-check-rules": "franka_cube_stack_position_check_rules",
 }
 # The kinds whose settings ask a program writer; the others run a fixed program.
 WRITER_KINDS = ("position-check", "position-check-rules")
+# The kinds whose program prints truth lines; one more follows the check lines.
+TRUTH_KINDS = ("measure-truth", "measure-truth-base-box")
 
 
 def oracle_code_of(task_file_text: str) -> str:
@@ -404,6 +497,14 @@ def sam3_probe_code_of(oracle_code: str) -> str:
             + "\n".join(out))
 
 
+def base_box_code_of(program: str) -> str:
+    """A program with the two functions of BASE_BOX_HELPER defined before it
+    and the name get_object_pose pointed at base_box_object_pose. No line of
+    the program itself is changed or moved."""
+    return ("# Cube position without the box fit (added by this workshop): the box along the robot base's axes\n"
+            + BASE_BOX_HELPER + program)
+
+
 def with_check(program: str) -> str:
     return program.rstrip("\n") + "\n\n# Position check (added by this workshop)\n" + CHECK_LINES
 
@@ -411,12 +512,13 @@ def with_check(program: str) -> str:
 def fixed_program_config(base: dict, program: str, mode: str) -> dict:
     """Settings that run one fixed program plus the check lines, and ask no
     model anything. The run is started with CaP-X's option --use-oracle-code,
-    which makes CaP-X run the settings' oracle_code. For measure-truth one more
-    truth line follows the check lines, for measure-sam3 one more record."""
+    which makes CaP-X run the settings' oracle_code. For the kinds with truth
+    lines one more truth line follows the check lines, for measure-sam3 one
+    more record."""
     config = copy.deepcopy(base)
     cfg = config["env"]["cfg"]
     cfg["oracle_code"] = with_check(program)
-    if mode == "measure-truth":
+    if mode in TRUTH_KINDS:
         cfg["oracle_code"] += truth_line(TRUTH_END_STAGE) + "\n"
     if mode == "measure-sam3":
         cfg["oracle_code"] += sam3_probe_line("end", SAM3_PROBE_BOTH) + "\n"
@@ -473,7 +575,8 @@ def main(argv: list[str]) -> int:
         program = {"measure": lambda code: code,
                    "measure-beside": beside_code_of,
                    "measure-truth": truth_code_of,
-                   "measure-sam3": sam3_probe_code_of}[mode](oracle_code)
+                   "measure-sam3": sam3_probe_code_of,
+                   "measure-truth-base-box": lambda code: base_box_code_of(truth_code_of(code))}[mode](oracle_code)
         config = fixed_program_config(base, program, mode)
     write_config(config, out_path)
     print(f"wrote {out_path} ({mode}; results folder name {RESULTS_NAME[mode]})")

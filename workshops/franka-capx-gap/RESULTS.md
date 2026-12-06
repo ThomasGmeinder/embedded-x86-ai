@@ -354,7 +354,9 @@ direction, the same every time.** A box along the robot base's axes around the p
 dropping gave +0.6 -0.4 +1.5 for the red cube and +1.1 -1.4 +1.5 for the
 green cube, identical in all six fits; its vertical side was 38 and 49 (true
 40 and 50). This was computed on the saved records only; no trial was run
-with it. open3d's other fit, `get_minimal_oriented_bounding_box`, is no
+with it (31 trials were run with it later that day, see
+[The reference program with the cube position taken without the box fit](#the-reference-program-with-the-cube-position-taken-without-the-box-fit-6-december-2026)).
+open3d's other fit, `get_minimal_oriented_bounding_box`, is no
 remedy: for the red cube it gave -0.2 -0.3 +1.5 with sides 38 40 39 in five
 fits and in one a box of side 0 that lies 0.65 m away; for the green cube it
 gave +10.9 -5.6 +13.6 with sides 34 50 69.
@@ -382,7 +384,8 @@ gave +10.9 -5.6 +13.6 with sides 34 50 69.
   `capx/serving/launch_sam3_server.py:268`). Whether a low-scored mask caused
   that measurement is not verified.
 - How many more trials the reference program completes with a cube position
-  that needs no fit is not measured. Three of the six failed trials of 5
+  that needs no fit is not measured. (Measured later on 6 December, next
+  section: none more.) Three of the six failed trials of 5
   December were lost at the grasp. The grasp comes from the grasp planner,
   which gets SAM 3's mask (`control.py:310-334`) but not the box.
 - The setup that completes 10 of 10 is not "the same program with exact cube
@@ -396,6 +399,109 @@ is wrong. robosuite stores a cube's quaternion as x, y, z, w
 (`robosuite/environments/manipulation/stack.py:449-450` and `:457-458`) and
 CaP-X reads it as w, x, y, z (`capx/envs/simulators/robosuite_cubes.py:165-169`).
 The position is not affected.
+
+### The reference program with the cube position taken without the box fit, 6 December 2026
+
+Question: does CaP-X's reference program complete more trials when the cube
+position no longer comes from open3d's fitted box?
+
+What was changed. A new kind of run, `measure-truth-base-box`
+(`scripts/capx_stack_check_config.py`), is the program of `measure-truth`
+with one change: inside the program the name `get_object_pose` points at a
+function of this workshop. That function does what CaP-X's does up to the
+points left after the outlying ones are dropped (the same observation, the
+same SAM 3 call, the mask with the highest score, CaP-X's own point function,
+the same dropping). Then it takes the box along the axes of the robot's base
+around those points: the center is the cube's position, the three sides are
+the extent, the third the vertical one. Nothing of CaP-X is edited, no model
+is asked, and CaP-X sets the name back before every program it runs
+(`capx/envs/tasks/base.py:159-162`).
+
+What the change can reach. The reference program uses the cube position in
+one place only: where and how high the red cube is set down
+(`capx/envs/tasks/franka/franka_pick_place.py:33-36`, with the sides measured
+in `:20-21`). The grasp comes from CaP-X's grasp planner (`:24`), which was
+not changed.
+
+Checked before the trials. Run in the CaP-X image with open3d 0.20.0 on the
+four saved records of the section above, the function gave the same numbers
+as the computation there for all seven cube pictures
+(`runs/capx-position-measure-sam3-20261206-001311/base-box-helper-on-records.log`):
+for example +1.1 -0.7 +0.8 with sides 63 65 50 for the green cube while the
+red one is in the hand, 2,575 of 2,763 points kept. (The two horizontal sides
+are wider than the cube's 50 because the cube stands turned about the
+vertical.)
+
+| Run, 6 December | Trials | Completed | CaP-X's elapsed time | Run folder |
+|---|---|---|---|---|
+| 10:06:50 to 10:07:47 | 1, run first to time it | 0 of 1 | 51.41 s | `capx-position-measure-truth-base-box-20261206-100650` |
+| 10:08:12 to 10:12:07 | 10 | 6 of 10 | 227.29 s | `capx-position-measure-truth-base-box-20261206-100812` |
+| 10:12:16 to 10:17:00 | 10 | 6 of 10 | 273.60 s | `capx-position-measure-truth-base-box-20261206-101216` |
+| 10:17:08 to 10:21:55 | 10 | 5 of 10 | 274.84 s | `capx-position-measure-truth-base-box-20261206-101708` |
+
+All four ended with exit status 0, and every program ran without an error.
+The figures below are from `scripts/capx_truth_report.py` on each run's
+`container.log` (saved as `truth-report.txt` in each run folder); distances
+are millimeters, "sideways" is the horizontal distance.
+
+**Answer: no.** With the new cube position the reference program completed 17
+of 31 trials (5, 6 and 6 of 10 in the ten-trial runs). With CaP-X's own cube
+position it completed 4, 5, 5, 6, 8 and 9 of 10 in its six ten-trial runs
+(25 of 44 trials over the runs with check lines; see "How often the reference
+program completes the task" above). The new figures lie inside the old range.
+
+**The cube position itself is now right.**
+
+| | CaP-X's fitted box, ten trials of 5 December | Box along the base's axes, 31 trials of 6 December |
+|---|---|---|
+| Measured green cube center from the true one, red cube in the hand | 8 to 12 sideways, 3 below to 13 above | 0 to 1 sideways and 1 above in 30 trials; 6 sideways and 1 above in one |
+| Measured vertical side, green cube (true 50) | 36 to 67 | 50 in all 31 |
+| Measured vertical side, red cube (true 40) | 31 to 49 | 40 in all 31 |
+| Height the program sets for placing, above the green cube's center (the red cube rests at 45) | 44 to 67 | 46 in all 31 |
+
+At the program's start the new position is 0 to 1 mm sideways and 12 mm above
+the cube's present center in all 31 trials. That is the cube as the first
+picture shows it: that picture is from before the cubes settled (section
+above). The program takes only the sides from that first measurement.
+
+**Setting the cube down was not what lost trials, before or after.** In the
+31 trials the red cube reached the place in the hand 21 times. All 21 times
+it lay on the green cube when the gripper had opened, 1 to 25 mm sideways of
+the green cube's center and 44 to 50 mm above it. In the ten trials of 5
+December it reached the place 6 times and lay on the green cube all 6 times
+(3 to 26 mm sideways).
+
+**Where the 14 failed trials were lost:**
+
+| Lost | Trials | What the truth lines show |
+|---|---|---|
+| At the grasp | 9 | The cube rose 1 mm where the program lifts 200 mm. In three of them the gripper closed on nothing or nearly (first finger at -0.02, 0.04 and 0.21, where 0 is shut). In six the first finger stopped at 0.51 to 0.66, inside the range of the completed trials (0.35 to 0.99), and the cube still stayed on the table; whether it slipped out as the hand lifted or was never between the fingers is not determined (the trials' videos would show it). |
+| While carrying | 1 | The cube rose 115 mm and lay on the table 283 mm from the green cube when the hand reached the place. |
+| When the hand moved up after the gripper opened | 4 | The cube lay on the green cube after the gripper opened (6, 12, 12 and 18 mm sideways) and on the table after the hand's next move. That move is the reference program's own last line, `goto_pose(post_place_pos, place_quat)`: 0.1 m up while the hand turns from the grasp's tilt to straight down. |
+
+Of the 21 cubes that were set down, 17 stayed (81 %); on 5 December 4 of 6
+stayed (one fell at the same move, one was gone at the program's end). The
+two counts are too small to say whether the exact placing height makes the
+hand's last move knock the cube off more often.
+
+One thing seen in the four trials lost at that last move, not a cause: in two
+of them the gripper had arrived at the grasp turned 13.7 and 23.9 degrees
+away from the direction it was sent in (0.1 and 3.4 in the other two); in the
+17 completed trials that angle was 0.0 to 2.6 degrees.
+
+**The check lines at the end.** They measure with the same function. Their
+verdict was the same as the simulator's "task completed" in all 31 trials.
+The red cube's measured center was 0 to 2 mm sideways of the true one in 30
+trials and 10 mm in one. The green cube's was 0 to 2 mm sideways when the red
+cube did not lie on it and 1 to 16 mm when it did: the red cube then hides
+most of the green one (section above).
+
+**What follows.** The box fit is the cause of the wrong and changing cube
+position, and it is repaired by this change. It is not the cause of the
+reference program's failed trials. Those are lost at the grasp (9 of 14 here,
+3 of 6 on 5 December), which comes from CaP-X's grasp planner, and at the
+hand's last move after the cube is set down (4 of 14 here). Not measured:
+the reference program with another grasp, and with another last move.
 
 ## GaP (Graph-as-Policy)
 
