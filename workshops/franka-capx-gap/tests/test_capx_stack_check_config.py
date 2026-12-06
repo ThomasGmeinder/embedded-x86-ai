@@ -34,6 +34,11 @@ settings file and task file that has the same shape. They prove:
 - the position-check-rules settings are the position-check settings plus the
   three rules for moving the cube in the first prompt, in their own results
   folder, and the position-check settings themselves hold no such rules;
+- the gpt-oss-fixes settings are CaP-X's settings for one program per trial
+  with three values changed (the interface, the path of the environment
+  class, the results folder), and settings with another environment, another
+  interface, a prompt after each turn or a picture model are refused (what
+  the interface does is proved in test_capx_franka_api_with_fixes.py);
 - the written file names its results folder in the form the container script
   reads.
 
@@ -91,6 +96,20 @@ BASE = {
     "record_video": True,
     "use_img_differencing": True,
     "output_dir": "./outputs/franka_robosuite_cube_stack_multiturn_vdm",
+}
+# The stand-in for CaP-X's settings for one program per trial has the shape of
+# env_configs/cube_stack/franka_robosuite_cube_stack.yaml (CaP-X commit 53e9966).
+SINGLE_BASE = {
+    "env": {"_target_": "capx.envs.tasks.franka.franka_pick_place.FrankaPickPlaceCodeEnv",
+            "cfg": {"_target_": "capx.envs.tasks.base.CodeExecEnvConfig", "low_level": "franka_robosuite_cubes_low_level",
+                    "privileged": False, "apis": ["FrankaControlApi"]}},
+    "api_servers": [{"_target_": "capx.serving.launch_sam3_server.main", "port": 8114},
+                    {"_target_": "capx.serving.launch_contact_graspnet_server.main", "port": 8115},
+                    {"_target_": "capx.serving.launch_pyroki_server.main", "port": 8116}],
+    "record_video": True,
+    "output_dir": "./outputs/franka_robosuite_cube_stack_main_use_server",
+    "trials": 100,
+    "num_workers": 12,
 }
 
 # What the check printed in the measuring runs of 4 December 2026 (height of
@@ -459,8 +478,9 @@ class PositionCheckConfigTest(unittest.TestCase):
         self.assertTrue(printed.getvalue().startswith(check.CHECK_MARK))
 
     def test_a_kind_without_a_program_writer_is_refused(self):
+        # gpt-oss-fixes has a writer, but its settings get no position check: it is refused here as well.
         for mode in ("measure", "measure-beside", "measure-truth", "measure-sam3", "measure-truth-base-box",
-                     "measure-truth-top-grasp", "no-such-kind"):
+                     "measure-truth-top-grasp", "gpt-oss-fixes", "no-such-kind"):
             with self.assertRaises(ValueError):
                 check.position_check_config(BASE, mode)
 
@@ -492,6 +512,46 @@ class PositionCheckConfigTest(unittest.TestCase):
             base["env"]["cfg"].update(broken)
             with self.assertRaises(ValueError):
                 check.position_check_config(base)
+
+
+class LocalWriterFixesConfigTest(unittest.TestCase):
+    def test_three_values_are_changed_and_all_else_is_capx(self):
+        before = yaml.safe_dump(SINGLE_BASE)
+        config = check.local_writer_fixes_config(SINGLE_BASE)
+        self.assertEqual(config["env"]["_target_"], "capx_franka_api_with_fixes.FrankaPickPlaceCodeEnv")
+        self.assertEqual(config["env"]["cfg"]["apis"], ["FrankaControlApiWithFixes"])
+        self.assertEqual(config["output_dir"], "./outputs/franka_cube_stack_gpt_oss_fixes")
+        # With the three values set back, the settings are CaP-X's.
+        config["env"]["_target_"] = SINGLE_BASE["env"]["_target_"]
+        config["env"]["cfg"]["apis"] = ["FrankaControlApi"]
+        config["output_dir"] = SINGLE_BASE["output_dir"]
+        self.assertEqual(config, SINGLE_BASE)
+        self.assertEqual(yaml.safe_dump(SINGLE_BASE), before)
+        # No text is added for the writer: no prompt, no program, nothing after a turn.
+        for name in ("prompt", "oracle_code", "multi_turn_prompt"):
+            self.assertNotIn(name, check.local_writer_fixes_config(SINGLE_BASE)["env"]["cfg"])
+
+    def test_the_names_are_the_ones_the_module_and_capx_use(self):
+        self.assertEqual(check.LOCAL_WRITER_KIND, "gpt-oss-fixes")
+        self.assertEqual(check.CAPX_STACK_ENV, SINGLE_BASE["env"]["_target_"])
+        self.assertEqual([check.CAPX_STACK_API], SINGLE_BASE["env"]["cfg"]["apis"])
+        self.assertTrue((Path(check.__file__).parent / (check.FIXES_MODULE + ".py")).is_file())
+        self.assertNotIn(check.LOCAL_WRITER_KIND, check.WRITER_KINDS)
+        self.assertNotIn(check.LOCAL_WRITER_KIND, check.TRUTH_KINDS)
+
+    def test_other_settings_are_refused(self):
+        def changed(**top):
+            base = yaml.safe_load(yaml.safe_dump(SINGLE_BASE))
+            base.update(top)
+            return base
+        other_env, other_api, more_turns = changed(), changed(), changed()
+        other_env["env"]["_target_"] = "capx.envs.tasks.franka.franka_lift.FrankaLiftCodeEnv"
+        other_api["env"]["cfg"]["apis"] = ["FrankaControlApi", "FrankaControlPrivilegedApi"]
+        more_turns["env"]["cfg"]["multi_turn_prompt"] = "Executed: {executed_code}"
+        for base in (other_env, other_api, more_turns, changed(use_img_differencing=True),
+                     changed(use_visual_feedback=True), BASE):
+            with self.assertRaises(ValueError):
+                check.local_writer_fixes_config(base)
 
 
 class CommandTest(unittest.TestCase):
@@ -559,6 +619,28 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(self._run("results-name", "position-check"), (0, "franka_cube_stack_position_check\n"))
         self.assertEqual(self._run("results-name", "position-check-rules"),
                          (0, "franka_cube_stack_position_check_rules\n"))
+        self.assertEqual(self._run("results-name", "gpt-oss-fixes"), (0, "franka_cube_stack_gpt_oss_fixes\n"))
+
+    def test_the_gpt_oss_fixes_file_is_written_from_the_settings_for_one_program_per_trial(self):
+        single = os.path.join(self.folder, "single.yaml")
+        with open(single, "w") as file:
+            yaml.safe_dump(SINGLE_BASE, file, sort_keys=False)
+        status, _ = self._run("gpt-oss-fixes", single, self.task, self.out)
+        self.assertEqual(status, 0)
+        text = Path(self.out).read_text()
+        self.assertEqual(yaml.safe_load(text), check.local_writer_fixes_config(SINGLE_BASE))
+        # The container script reads the name with: sed -n 's|^output_dir: \./outputs/||p'
+        self.assertEqual(re.findall(r"^output_dir: \./outputs/(.*)$", text, re.MULTILINE),
+                         [check.RESULTS_NAME["gpt-oss-fixes"]])
+        # The container script's check that no picture model and no prompt after a turn is in the settings.
+        self.assertNotRegex(text, re.compile(r"^use_img_differencing: *true|^use_visual_feedback: *true|multi_turn_prompt:",
+                                             re.MULTILINE))
+        self.assertNotIn("${", text)
+        # From the settings for several turns nothing is written.
+        os.remove(self.out)
+        with self.assertRaises(ValueError):
+            self._run("gpt-oss-fixes", self.base, self.task, self.out)
+        self.assertFalse(os.path.exists(self.out))
 
     def test_a_wrong_command_writes_nothing(self):
         self.assertEqual(self._run("measure", self.base)[0], 2)

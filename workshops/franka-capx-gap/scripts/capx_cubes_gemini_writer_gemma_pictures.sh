@@ -34,9 +34,10 @@
 # program is there, when a turn is saved and when a trial ends ("ended k of n", with the
 # projected end). Every file CaP-X writes counts as progress. The watcher stops
 # the run when a wait passes its limit with nothing written: 120 s until the
-# first file, 60 s from one written file to the next. After CaP-X writes its
-# completion flag it stops CaP-X's leftover child processes and waits 30 s for
-# the container to end.
+# first file, 60 s from one written file to the next (for the kind
+# gpt-oss-fixes 123 s and 73 s, see where they are set below). After CaP-X
+# writes its completion flag it stops CaP-X's leftover child processes and
+# waits 30 s for the container to end.
 #
 # The container is started under "timeout --foreground": without --foreground,
 # timeout puts the Ryzers launcher in a background process group, the launcher
@@ -79,6 +80,14 @@
 #                    file is not read, so a request to a model could only
 #                    fail. Results in outputs/oracle/, CaP-X's folder for runs
 #                    of a fixed program.
+#   gpt-oss-fixes    GPT-OSS-20B writes one program per trial. The container
+#                    script starts it on llama.cpp inside the container (port
+#                    11434), so this script starts neither Gemma nor the relay
+#                    and does not read the key file. The program gets the cube
+#                    position and the grasp of measure-truth-top-grasp under
+#                    CaP-X's own function names (capx_franka_api_with_fixes.py);
+#                    the prompt is CaP-X's, unchanged. Results in
+#                    outputs/gpt-oss-20b/.
 #
 # The logs of this side (Gemma, relay, watcher, container output) and a run
 # record go to runs/<run name>/ in this workshop folder. The container writes
@@ -98,8 +107,9 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 # Gemma 4's token budget per picture (see the header).
 picture_tokens=560
 relay="$here/picture_request_relay.py"
+fixes_module="$here/capx_franka_api_with_fixes.py"
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes, default capx]"
 trials="${1:-}"
 limit="${2:-1080}"
 kind="${3:-capx}"
@@ -125,13 +135,32 @@ case "$kind" in
     measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp)
         asks_models=no; run_label="capx-position-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
+    gpt-oss-fixes)
+        asks_models=local; run_label="capx-$kind"
+        results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
     *) echo "$usage"; exit 2 ;;
 esac
-if [ "$asks_models" = yes ]; then
-    results_parent="$ryzers_folder/packages/robotics/capx/outputs/gemini-3.1-flash-lite"
-else
-    results_parent="$ryzers_folder/packages/robotics/capx/outputs/oracle"
-fi
+# The watcher's two limits: until CaP-X's first written file, and from one
+# written file to the next.
+first_limit=120
+between_limit=60
+case "$asks_models" in
+    yes) results_parent="$ryzers_folder/packages/robotics/capx/outputs/gemini-3.1-flash-lite" ;;
+    local)
+        results_parent="$ryzers_folder/packages/robotics/capx/outputs/gpt-oss-20b"
+        # Before CaP-X starts, the container starts the model server: 2.5 to
+        # 36.3 s in the six starts of 4 December 2026
+        # (outputs/run-logs/llama-server-*-model-20261204-*.log). CaP-X made its
+        # results folder 25 s after the container's start on 6 December 2026
+        # (runs/capx-position-measure-truth-top-grasp-20261206-105732/watch.log).
+        # Limit = (36.3 + 25) x 2.
+        first_limit=123
+        # Between the trial's first prompt and its first program lies the
+        # writer's answer: 15.4 to 36.2 s in the 20 answers of two runs of 4
+        # December 2026 (the same logs, "total time"). Limit = 36.2 x 2.
+        between_limit=73 ;;
+    *) results_parent="$ryzers_folder/packages/robotics/capx/outputs/oracle" ;;
+esac
 
 echo "================ readiness check ================"
 if [ "$asks_models" = yes ]; then
@@ -158,6 +187,15 @@ if [ "$asks_models" = yes ]; then
             exit 3
         fi
     done
+fi
+if [ "$asks_models" = local ]; then
+    if [ ! -f "$fixes_module" ]; then echo "SETUP FAILURE: $fixes_module is missing"; exit 3; fi
+    if ! command -v ss >/dev/null; then echo "SETUP FAILURE: ss is missing"; exit 3; fi
+    # The container shares this computer's network; its model server listens there.
+    if ss -ltn | grep -q "127.0.0.1:11434 "; then
+        echo "SETUP FAILURE: port 11434 is already in use; stop what uses it first"
+        exit 3
+    fi
 fi
 if [ ! -f "$generator" ]; then echo "SETUP FAILURE: $generator is missing"; exit 3; fi
 if [ ! -d "$results_parent" ]; then echo "SETUP FAILURE: $results_parent is missing; the watcher needs it"; exit 3; fi
@@ -240,6 +278,19 @@ picture answers: Gemma 4 E4B (gemma-4-E4B-it-Q4_0.gguf with mmproj-gemma-4-E4B-i
 CaP-X's name for the picture model: google/gemini-3.1-pro-preview (CaP-X's allow-list; the server is the local Gemma, see capx_cubes_gemini_writer_in_ryzers.sh)
 started: $(date +%Y-%m-%d_%H:%M:%S)
 EOF
+elif [ "$asks_models" = local ]; then
+echo "================ [1/3] and [2/3] no picture model and no relay: the program writer is started inside the container ================"
+cat > "$record" <<EOF
+run:              $run
+kind of run:      $kind
+trials:           $trials
+time limit:      $limit s
+program writer:   gpt-oss-20b (ggml-org/gpt-oss-20b-GGUF), llama.cpp inside the container on 127.0.0.1:11434, one program per trial
+program's functions: CaP-X's FrankaControlApi with get_object_pose and sample_grasp_pose from capx_franka_api_with_fixes.py; CaP-X's prompt unchanged
+picture answers: none (no picture model, no relay, no request to Google)
+watcher limits:   $first_limit s until the first written file, $between_limit s between two written files
+started: $(date +%Y-%m-%d_%H:%M:%S)
+EOF
 else
 echo "================ [1/3] and [2/3] no picture model and no relay: this kind of run asks no model ================"
 cat > "$record" <<EOF
@@ -253,14 +304,14 @@ EOF
 fi
 
 echo "================ [3/3] container: CaP-X cube stacking ================"
-cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$here/capx_sam3_probe_report.py" "$ryzers_folder/llamacpp_cache/" || exit 3
+cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$here/capx_sam3_probe_report.py" "$fixes_module" "$ryzers_folder/llamacpp_cache/" || exit 3
 date +started-%H:%M:%S
 cd "$ryzers_folder" || exit 3
 snapshot="$logs/stall-snapshot.txt"
 watch_log="$logs/watch.log"
 echo "watcher: progress lines per trial start, first program, saved turn and trial end; logs runs/$run/watch.log"
 python3 -u "$here/capx_run_watch.py" "$results_parent" "$results_name" "$snapshot" \
-    --trials "$trials" --first 120 --between 60 --stop 30 --image ryzerdocker \
+    --trials "$trials" --first "$first_limit" --between "$between_limit" --stop 30 --image ryzerdocker \
     > >(tee -a "$watch_log") 2>&1 &
 watch_pid=$!
 start_s=$(date +%s)

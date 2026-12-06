@@ -593,7 +593,92 @@ More from the 31 trials:
   the open gripper and can be reached from above. It is not a replacement for
   a grasp planner on other shapes.
 - Not measured: a program written by a model with this grasp (the model would
-  have to be given the function), and the setup with OWLv2 and SAM 2.
+  have to be given the function), and the setup with OWLv2 and SAM 2. (A
+  model-written program was measured later on 6 December, next section: 1 of
+  1 and 6 of 10.)
+
+### Programs written by GPT-OSS-20B with both repairs, 6 December 2026
+
+Question: how often does a program written by GPT-OSS-20B on this computer
+stack the cube when the cube position and the grasp are the repaired ones of
+the two sections above?
+
+What was changed. A new kind of run, `gpt-oss-fixes`:
+
+- GPT-OSS-20B (`ggml-org/gpt-oss-20b-GGUF`, llama.cpp inside the container)
+  writes one program per trial from CaP-X's own prompt, as in the run of 4
+  December that stacked 2 of 10. No picture model, no relay, no hosted
+  service.
+- The program calls CaP-X's six function names. Two of them are answered by
+  this workshop (`scripts/capx_franka_api_with_fixes.py`): `get_object_pose`
+  gives the box along the robot base's axes, `sample_grasp_pose` gives the
+  straight-down grasp at that box's center; both renew the camera picture
+  first. The other four (`goto_pose`, `open_gripper`, `close_gripper`,
+  `home_pose`) are CaP-X's.
+- Nothing of CaP-X is edited. The settings file names a class of this
+  workshop, and CaP-X imports it by that name
+  (`capx/envs/configs/instantiate.py:54`).
+- The writer's prompt is the same byte for byte: `initial_prompt.txt` of the
+  ten-trial run and of the run of 4 December (`cmp` exit status 0, 3,434
+  bytes). So the writer was told nothing about the repairs.
+
+| Run, 6 December | Trials | Stacked | Average reward | CaP-X's elapsed time | Run folder |
+|---|---|---|---|---|---|
+| 11:44:43 to 11:46:10 | 1, run first to time it | 1 of 1 | 1.000 | 71.50 s | `capx-gpt-oss-fixes-20261206-114443` |
+| 11:46:37 to 11:54:16 | 10 | 6 of 10 | 0.600 | 448.34 s | `capx-gpt-oss-fixes-20261206-114637` |
+
+Both ended with exit status 0. All eleven programs ran without an error. The
+writer needed 20.8 to 41.3 s per program in the ten trials (the model
+server's log).
+
+**Answer: 1 of 1 and 6 of 10.** The same writer with CaP-X's own cube
+position and grasp planner stacked 1 and 2 of 10 (3 and 4 December), and 9 of
+10 with the simulator's own values. The reference program with the same two
+repairs stacked 31 of 31.
+
+**The eleven programs do the same thing.** Each asks for the grasp, goes
+there with `z_approach=0.1`, closes the gripper, lifts 0.2 m, goes to the
+place computed with the prompt's height formula, opens the gripper and goes
+home. They differ in whether the green cube is measured before the grasp or
+with the red cube in the hand, in whether the hand first moves sideways at
+the lift height, and in whether it moves up before it goes home. None of
+these separates stacked from lost trials: the lost trials 6 and 9 make the
+same arm and gripper moves in the same order as the stacked trial 5.
+
+**Where the four lost trials were lost** (from each trial's video and the
+lines the two functions printed; these runs print no simulator values, so no
+distance between the hand and the cube is measured):
+
+| Trial | Lost | Red cube, forward of the robot's base | Hand turned | What the video shows |
+|---|---|---|---|---|
+| 2 | At the grasp | 0.733 m | 41 degrees | The fingers close at the cube's upper edge; the cube stays on the table. |
+| 6 | At the grasp | 0.722 m | -26 degrees | The fingers close on the cube's upper part; the cube tips out when the hand lifts. |
+| 9 | At the grasp | 0.739 m | -28 degrees | As trial 2. |
+| 4 | At placing | 0.417 m | 32 degrees | The cube is grasped, lifted and carried. It is set down on the green cube's edge and lies beside it after the gripper has opened and the hand has left. |
+
+**What separates the three trials lost at the grasp is where the cube lay,
+not the program.**
+
+- They are the three trials of the ten with the red cube farthest from the
+  robot, 0.722 to 0.739 m forward of its base. In the six stacked trials it
+  lay at 0.395 to 0.627 m.
+- The grasp point was not sent higher there: its height was -0.1014 to
+  -0.1015 m in the three lost trials and -0.1008 to -0.1021 m in the seven
+  stacked ones.
+- A far cube alone does not lose the trial: the one-trial run stacked a cube
+  at 0.716 m with the hand turned 12 degrees, and the reference program
+  stacked one at 0.727 m with the hand turned 10 degrees (the only one of its
+  31 cubes beyond 0.70 m).
+- No stacked trial so far, of the model's programs or of the reference
+  program, had a cube that was both beyond 0.70 m and turned by more than 12
+  degrees. All three lost ones were (26 to 41 degrees).
+
+Not determined: why the fingers end too high there. Both the grasp point and
+the motion to it are candidates. The motion is CaP-X's `goto_pose`, which
+stops moving after 100 simulator steps whether or not the arm has arrived
+(`capx/envs/simulators/robosuite_base.py:174-208`). The cause of trial 4's
+loss is also not determined. Simulator values at the moment the gripper
+closes would settle the first; these runs do not print them.
 
 ## GaP (Graph-as-Policy)
 

@@ -32,6 +32,16 @@
 #                    measure-truth-top-grasp does the same and also takes the
 #                    grasp straight down at that position in place of CaP-X's
 #                    grasp planner (CaP-X still starts the planner's server).
+#   gpt-oss-fixes    GPT-OSS-20B, started here on llama.cpp as in
+#                    capx_stack_cubes_in_ryzers.sh, writes one program per
+#                    trial. The settings are written by the generator from
+#                    CaP-X's franka_robosuite_cube_stack.yaml: the program
+#                    gets the cube position and the grasp of
+#                    measure-truth-top-grasp under CaP-X's own function names
+#                    (capx_franka_api_with_fixes.py, which CaP-X loads from
+#                    /root/.cache). The prompt is CaP-X's, unchanged. No
+#                    picture model, no relay, no request to Google. Results
+#                    in outputs/gpt-oss-20b/.
 #
 # This script does not hold the Google key. The host script
 # (capx_cubes_gemini_writer_gemma_pictures.sh) starts a relay on this computer
@@ -62,7 +72,7 @@
 #   script's run record names the server that really answered.
 set -u
 
-usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes, default capx]"
 trials="${1:-}"
 run="${2:-}"
 expected_results_name="${3:-}"
@@ -76,21 +86,33 @@ fi
 case "$kind" in
     capx|position-check|position-check-rules) asks_models=yes ;;
     measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp) asks_models=no ;;
+    gpt-oss-fixes) asks_models=local ;;
     *) echo "$usage"; exit 2 ;;
 esac
 
+# CaP-X's settings file the run's settings are made from: the one for several
+# turns with picture comparison, and for gpt-oss-fixes the one for one program
+# per trial.
 base_config="env_configs/cube_stack/franka_robosuite_cube_stack_multiturn_vdm.yaml"
+if [ "$asks_models" = local ]; then base_config="env_configs/cube_stack/franka_robosuite_cube_stack.yaml"; fi
 task_file="capx/envs/tasks/franka/franka_pick_place.py"
 generator=/root/.cache/capx_stack_check_config.py
 probe_report=/root/.cache/capx_sam3_probe_report.py
+fixes_module=/root/.cache/capx_franka_api_with_fixes.py
 writer=gemini-3.1-flash-lite
 writer_url=http://127.0.0.1:11436/v1beta/openai/chat/completions
 picture_model=google/gemini-3.1-pro-preview
 picture_url=http://127.0.0.1:8131/v1/chat/completions
+local_writer=gpt-oss-20b
+local_writer_url=http://127.0.0.1:11434/v1/chat/completions
 hub=/root/.cache/huggingface/hub
 logs=/ryzers/cap-x/outputs/run-logs
 # The folder CaP-X names after who wrote the program.
-if [ "$asks_models" = yes ]; then owner="$writer"; else owner=oracle; fi
+case "$asks_models" in
+    yes) owner="$writer" ;;
+    local) owner="$local_writer" ;;
+    *) owner=oracle ;;
+esac
 
 echo "================ readiness check ================"
 if [ ! -d "$hub/models--facebook--sam3" ]; then
@@ -119,9 +141,30 @@ if [ "$asks_models" = yes ] && ! grep -q '^use_img_differencing: *true' "$config
     echo "SETUP FAILURE: $config does not turn image differencing on; this run is meant for it"
     exit 3
 fi
-if [ "$asks_models" = no ] && grep -q -e '^use_img_differencing: *true' -e '^use_visual_feedback: *true' -e 'multi_turn_prompt:' "$config"; then
-    echo "SETUP FAILURE: $config would ask a model (picture comparison or a prompt after each turn); this kind of run has none"
+if [ "$asks_models" != yes ] && grep -q -e '^use_img_differencing: *true' -e '^use_visual_feedback: *true' -e 'multi_turn_prompt:' "$config"; then
+    echo "SETUP FAILURE: $config would ask a picture model or ask a writer again after each turn; this kind of run has neither"
     exit 3
+fi
+if [ "$asks_models" = local ]; then
+    # Ryzers' own llama.cpp test adds this folder to the search path
+    # (packages/llm/llamacpp/test.sh); the image itself does not.
+    export PATH=/ryzers/llamacpp/build/bin:$PATH
+    if ! command -v llama-server >/dev/null; then
+        echo "SETUP FAILURE: llama-server is not in the image; build with: ryzers build capx llamacpp"
+        exit 3
+    fi
+    if [ ! -d "$hub/models--ggml-org--gpt-oss-20b-GGUF" ]; then
+        echo "SETUP FAILURE: GPT-OSS-20B is not in the Hugging Face cache ($hub)"
+        exit 3
+    fi
+    if [ ! -f "$fixes_module" ]; then
+        echo "SETUP FAILURE: $fixes_module is missing; the settings name the environment class through it"
+        exit 3
+    fi
+    # CaP-X loads the module named in the settings' _target_ by its name
+    # (capx/envs/configs/instantiate.py:185-187); its folder must be on
+    # Python's search path. The module loads the generator from the same folder.
+    export PYTHONPATH="/root/.cache${PYTHONPATH:+:$PYTHONPATH}"
 fi
 results_name="$(sed -n 's|^output_dir: \./outputs/||p' "$config")"
 if [ -z "$results_name" ]; then
@@ -162,16 +205,65 @@ echo "perception:          SAM 3 (CaP-X's own server, started by CaP-X)"
 if [ "$asks_models" = yes ]; then
     echo "program written by:  $writer through $writer_url (the host's relay adds the key)"
     echo "picture comparison:  $picture_model name, answered by the server at $picture_url"
+elif [ "$asks_models" = local ]; then
+    echo "program written by:  $local_writer on llama.cpp in this container, $local_writer_url; one program per trial"
+    echo "program's functions: CaP-X's, with the cube position and the grasp from $fixes_module"
+    echo "picture comparison:  none"
 else
     echo "program:             fixed, the settings' oracle_code (no program writer, no picture comparison)"
 fi
 echo "results folder:      outputs/$owner/$results_name"
 echo "models in the Hugging Face cache before the run: $(ls "$hub" | grep -c '^models--')"
 
+if [ "$asks_models" = local ]; then
+    echo "================ program writer: GPT-OSS-20B on llama.cpp ================"
+    llama_log="$logs/llama-server-$run.log"
+    echo "model server's log:  outputs/run-logs/llama-server-$run.log"
+    date +started-%H:%M:%S
+    # The log exists before the server starts, so that reading it below cannot
+    # begin before the file is there.
+    : > "$llama_log" || exit 3
+    # The command of the Ryzers CaP-X README ("Local LLM: llama.cpp"), as in
+    # capx_stack_cubes_in_ryzers.sh.
+    llama-server -hf ggml-org/gpt-oss-20b-GGUF \
+      --host 127.0.0.1 --port 11434 \
+      --n-gpu-layers 999 --ctx-size 8192 --parallel 1 \
+      --jinja --flash-attn on \
+      --reasoning-format auto --temp 1.0 --top-p 1.0 --top-k 0 \
+      >"$llama_log" 2>&1 &
+    server_pid=$!
+    trap 'kill "$server_pid" 2>/dev/null' EXIT
+    # One blocking read of the server's log. It ends when the server prints
+    # that it listens, when the server process ends, or after 73 s: the six
+    # starts of 4 December 2026 took 2.5 to 36.3 s until that line
+    # (outputs/run-logs/llama-server-*-model-20261204-*.log), limit = 36.3 x 2.
+    ready=no
+    while IFS= read -r line; do
+        case "$line" in
+            *"listening on http://127.0.0.1:11434"*) ready=yes; break ;;
+        esac
+    done < <(timeout 73 tail --pid="$server_pid" -n +1 -f "$llama_log")
+    if [ "$ready" != yes ]; then
+        echo "FAILED: the model server was not ready within 73 s. The end of its log:"
+        tail -n 40 "$llama_log"
+        exit 4
+    fi
+    date +ready-%H:%M:%S
+fi
+
 echo "================ cube stacking ================"
 date +started-%H:%M:%S
 cd /ryzers/cap-x || exit 3
-if [ "$asks_models" = yes ]; then
+if [ "$asks_models" = local ]; then
+    # The command of the Ryzers CaP-X README ("Local LLM + SAM3"), with this
+    # run's settings file and number of trials.
+    python3 capx/envs/launch.py \
+        --config-path "$config" \
+        --model "$local_writer" \
+        --server-url "$local_writer_url" \
+        --max-tokens 4096 --temperature 1.0 \
+        --total-trials "$trials" --num-workers 1
+elif [ "$asks_models" = yes ]; then
     python3 capx/envs/launch.py \
         --config-path "$config" \
         --model "$writer" \

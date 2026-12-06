@@ -77,10 +77,21 @@ The settings files it can write (the first word of the command):
   itself holds no such rules, so that the two can be compared. (The runs of
   the morning of 5 December 2026 were made before the sentence on the first
   line was added to both.)
+- gpt-oss-fixes: CaP-X's settings for one program per trial
+  (franka_robosuite_cube_stack.yaml; this kind is written from that file, not
+  from the one for several turns), with two values changed so that the
+  program a language model writes gets the two fixes of
+  measure-truth-top-grasp under CaP-X's own function names: the interface is
+  FrankaControlApiWithFixes in place of FrankaControlApi, and the environment
+  class is named through this workshop's module
+  capx_franka_api_with_fixes.py, which registers that interface when CaP-X
+  loads it. The class is CaP-X's own, and the prompt the writer reads is
+  CaP-X's word for word (see that module). No text is added: no position
+  check, no rules.
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules> <CaP-X settings file> <CaP-X task file> <new settings file>
-  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules>
+  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> <CaP-X settings file> <CaP-X task file> <new settings file>
+  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes>
       prints the name of the results folder the settings of that kind name
 """
 
@@ -514,9 +525,21 @@ RESULTS_NAME = {
     "measure-truth-top-grasp": "franka_cube_stack_position_measure_truth_top_grasp",
     "position-check": "franka_cube_stack_position_check",
     "position-check-rules": "franka_cube_stack_position_check_rules",
+    "gpt-oss-fixes": "franka_cube_stack_gpt_oss_fixes",
 }
-# The kinds whose settings ask a program writer; the others run a fixed program.
+# The kinds whose settings ask a program writer turn by turn, with the
+# position check added to CaP-X's texts.
 WRITER_KINDS = ("position-check", "position-check-rules")
+# The kind whose settings ask a program writer once per trial and give its
+# program the two fixes under CaP-X's own function names. What it changes in
+# CaP-X's settings: the two values below, each checked to be CaP-X's before it
+# is replaced. The module registers the interface when CaP-X loads it to find
+# the class; it is the one place that says what the interface does.
+LOCAL_WRITER_KIND = "gpt-oss-fixes"
+CAPX_STACK_ENV = "capx.envs.tasks.franka.franka_pick_place.FrankaPickPlaceCodeEnv"
+CAPX_STACK_API = "FrankaControlApi"
+FIXES_MODULE = "capx_franka_api_with_fixes"
+FIXES_API = "FrankaControlApiWithFixes"
 # The kinds whose program prints truth lines; one more follows the check lines.
 TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-grasp")
 
@@ -664,6 +687,30 @@ def position_check_config(base: dict, mode: str = "position-check") -> dict:
     return config
 
 
+def local_writer_fixes_config(base: dict) -> dict:
+    """CaP-X's settings for one program per trial, with the interface and the
+    path of the environment class changed so that the written program gets the
+    two fixes (see LOCAL_WRITER_KIND). All else stays as CaP-X has it; settings
+    that would ask a model more than once per trial, or a picture model, are
+    refused."""
+    config = copy.deepcopy(base)
+    env = config["env"]
+    cfg = env["cfg"]
+    if env.get("_target_") != CAPX_STACK_ENV:
+        raise ValueError(f"CaP-X's settings name the environment {env.get('_target_')}, not {CAPX_STACK_ENV}")
+    if cfg.get("apis") != [CAPX_STACK_API]:
+        raise ValueError(f"CaP-X's settings give the program {cfg.get('apis')}, not only {CAPX_STACK_API}")
+    if cfg.get("multi_turn_prompt"):
+        raise ValueError("these settings ask the writer again after each turn; this kind is one program per trial")
+    for name in ("use_img_differencing", "use_visual_feedback"):
+        if config.get(name):
+            raise ValueError(f"these settings have {name} on, which asks a picture model; this kind has none")
+    env["_target_"] = FIXES_MODULE + "." + CAPX_STACK_ENV.rsplit(".", 1)[1]
+    cfg["apis"] = [FIXES_API]
+    config["output_dir"] = "./outputs/" + RESULTS_NAME[LOCAL_WRITER_KIND]
+    return config
+
+
 def write_config(config: dict, path: str) -> None:
     with open(path, "w") as out:
         yaml.safe_dump(config, out, sort_keys=False, default_flow_style=False, width=1000, allow_unicode=True)
@@ -681,6 +728,8 @@ def main(argv: list[str]) -> int:
         base = yaml.safe_load(base_file)
     if mode in WRITER_KINDS:
         config = position_check_config(base, mode)
+    elif mode == LOCAL_WRITER_KIND:
+        config = local_writer_fixes_config(base)
     else:
         with open(task_path) as task_file:
             oracle_code = oracle_code_of(task_file.read())
