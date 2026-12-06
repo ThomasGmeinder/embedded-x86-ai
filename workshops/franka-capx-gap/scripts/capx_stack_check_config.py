@@ -100,13 +100,19 @@ The settings files it can write (the first word of the command):
   close_gripper, home_pose) the module prints two lines: how far the arm's
   joints are from where CaP-X sent them, and the truth line of measure-truth
   (scripts/capx_call_report.py reads the run's log). After goto_pose it
-  prints before them one line for each time CaP-X asked its
-  inverse-kinematics solver (IK_MARK below): where the joint values CaP-X got
-  put the hand, beside the point asked for.
+  prints before them, for each point CaP-X asked its inverse-kinematics
+  solver for, where the arm stood at the first question (STAND_MARK below)
+  and where the joint values CaP-X got put the hand, beside the point asked
+  for (IK_MARK below).
+
+The last word solver-patch (only for gpt-oss-fixes and
+measure-truth-top-grasp) changes nothing in the settings but the name of the
+results folder. A run started with it applies this workshop's one change to
+CaP-X itself inside its container, see SOLVER_PATCH below.
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> <CaP-X settings file> <CaP-X task file> <new settings file>
-  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes>
+  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> <CaP-X settings file> <CaP-X task file> <new settings file> [solver-patch]
+  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> [solver-patch]
       prints the name of the results folder the settings of that kind name
 """
 
@@ -615,8 +621,38 @@ ARM_MARK = "ARM"
 # previous solution and the ones it got, where those put the hand, and the
 # same for two more answers asked for comparison only (see the module).
 IK_MARK = "IK"
+# The first word of the line that module prints before the IK line of each
+# point goto_pose asks its solver for: the arm's seven joints as the
+# simulator has them at CaP-X's first question for that point, and where they
+# put the hand. For a call's first point that is where the arm stood before
+# the call; for the point itself after a point above, it is where the first
+# of the call's two motions stopped. capx_call_report.py reads it.
+STAND_MARK = "STAND"
 # The kinds whose program prints truth lines; one more follows the check lines.
 TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-grasp")
+# The one change to CaP-X itself that a run can be made with: goto_pose asks
+# its solver again until the answer no longer changes, with CaP-X's own
+# function for that (issues/capx-goto-pose-repeat-solver.patch). The run
+# applies that file to CaP-X inside its container
+# (capx_solver_patch_in_ryzers.sh); Ryzers removes the container after the
+# run, so the image stays as built. Only for the two kinds whose programs get
+# this workshop's cube position and grasp. Such a run's results go to a
+# folder of their own, so that they are never mixed with the runs of CaP-X as
+# built.
+SOLVER_PATCH = "solver-patch"
+SOLVER_PATCH_KINDS = (LOCAL_WRITER_KIND, "measure-truth-top-grasp")
+SOLVER_PATCH_RESULTS_SUFFIX = "_solver_patch"
+
+
+def results_name(kind: str, change: str | None = None) -> str:
+    """The name of the results folder of a kind of run, without or with the
+    change to CaP-X."""
+    if change is None:
+        return RESULTS_NAME[kind]
+    if change != SOLVER_PATCH or kind not in SOLVER_PATCH_KINDS:
+        raise ValueError(f"there is no change '{change}' for the kind {kind}; only {SOLVER_PATCH} for "
+                         + " and ".join(SOLVER_PATCH_KINDS))
+    return RESULTS_NAME[kind] + SOLVER_PATCH_RESULTS_SUFFIX
 
 
 def text_assigned(task_file_text: str, name: str) -> str:
@@ -833,13 +869,21 @@ def write_config(config: dict, path: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) == 3 and argv[1] == "results-name" and argv[2] in RESULTS_NAME:
-        print(RESULTS_NAME[argv[2]])
+    words = list(argv[1:])
+    change = None
+    if words and words[-1] == SOLVER_PATCH:
+        change = words.pop()
+        kind = words[1] if words[:1] == ["results-name"] and len(words) > 1 else (words[0] if words else None)
+        if kind not in SOLVER_PATCH_KINDS:
+            print(__doc__.strip().split("Usage:")[1].strip())
+            return 2
+    if len(words) == 2 and words[0] == "results-name" and words[1] in RESULTS_NAME:
+        print(results_name(words[1], change))
         return 0
-    if len(argv) != 5 or argv[1] not in RESULTS_NAME:
+    if len(words) != 4 or words[0] not in RESULTS_NAME:
         print(__doc__.strip().split("Usage:")[1].strip())
         return 2
-    mode, base_path, task_path, out_path = argv[1:5]
+    mode, base_path, task_path, out_path = words
     with open(base_path) as base_file:
         base = yaml.safe_load(base_file)
     if mode in WRITER_KINDS:
@@ -859,8 +903,12 @@ def main(argv: list[str]) -> int:
                    "measure-truth-top-grasp": lambda code: base_box_code_of(top_grasp_code_of(truth_code_of(code))),
                    }[mode](oracle_code)
         config = fixed_program_config(base, program, mode)
+    if change:
+        # The one thing the word changes in the settings: where the results go.
+        config["output_dir"] = "./outputs/" + results_name(mode, change)
     write_config(config, out_path)
-    print(f"wrote {out_path} ({mode}; results folder name {RESULTS_NAME[mode]})")
+    print(f"wrote {out_path} ({mode}{', for a run with the solver patch' if change else ''}; "
+          f"results folder name {results_name(mode, change)})")
     return 0
 
 

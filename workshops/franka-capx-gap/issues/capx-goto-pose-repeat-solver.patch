@@ -1,0 +1,76 @@
+diff --git a/capx/integrations/franka/control.py b/capx/integrations/franka/control.py
+index 5b23012..0565897 100644
+--- a/capx/integrations/franka/control.py
++++ b/capx/integrations/franka/control.py
+@@ -31,6 +31,7 @@ from capx.integrations.franka.common import (
+     open_gripper as _open_gripper,
+     save_segmentation_debug,
+     select_instance_from_box,
++    solve_ik_with_convergence,
+ )
+ from capx.utils.visualization_utils import (
+     draw_oriented_bounding_box,
+@@ -447,55 +448,29 @@ class FrankaControlApi(ApiBase):
+         ):  # If z_approach is not 0.0, approach the object from above by z_approach meters
+             z_offset_pos = offset_pos + rot.apply(np.array([0, 0, -z_approach]))
+ 
+-            if self.cfg is None or self.real:
++            if self.real:
+                 self.cfg = self.ik_solve_fn(
+                     target_pose_wxyz_xyz=np.concatenate([quat_wxyz, z_offset_pos]),
+                 )
+             else:
+-                self.cfg = self.ik_solve_fn(
+-                    target_pose_wxyz_xyz=np.concatenate([quat_wxyz, z_offset_pos]),
+-                    prev_cfg=self.cfg,
++                # The vel_cost ik solver moves a joint only a limited step from prev_cfg
++                # per call, so ask again until the answer no longer changes.
++                self.cfg = solve_ik_with_convergence(
++                    self.ik_solve_fn, quat_wxyz, z_offset_pos, self.cfg, max_iters=15
+                 )
+-                # prev_cfg = self.cfg
+-
+-                # for i in range(15): # run w/ multiple iterations when using vel_cost ik solver
+-                #     self.cfg = self.ik_solve_fn(
+-                #         target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+-                #         prev_cfg = prev_cfg,
+-                #     )
+-                #     if prev_cfg is not None:
+-                #         # print(f"Error: {np.linalg.norm(self.cfg - prev_cfg)}", np.allclose(self.cfg, prev_cfg, atol=1e-3))
+-                #         if np.allclose(self.cfg, prev_cfg, atol=1e-3):
+-                #             break
+-                #         else:
+-                #             prev_cfg = self.cfg
+ 
+             joints_z_offset = np.asarray(self.cfg[:-1], dtype=np.float64).reshape(7)
+ 
+             self._env.move_to_joints_blocking(joints_z_offset)
+ 
+-        if self.cfg is None or self.real:
++        if self.real:
+             self.cfg = self.ik_solve_fn(
+                 target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+             )
+         else:
+-            self.cfg = self.ik_solve_fn(
+-                target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+-                prev_cfg=self.cfg,
++            self.cfg = solve_ik_with_convergence(
++                self.ik_solve_fn, quat_wxyz, offset_pos, self.cfg, max_iters=15
+             )
+-            # prev_cfg = self.cfg
+-
+-            # for i in range(15): # run w/ multiple iterations when using vel_cost ik solver
+-            #     self.cfg = self.ik_solve_fn(
+-            #         target_pose_wxyz_xyz=np.concatenate([quat_wxyz, offset_pos]),
+-            #         prev_cfg = prev_cfg,
+-            #     )
+-            #     if prev_cfg is not None:
+-            #         # print(f"Error: {np.linalg.norm(self.cfg - prev_cfg)}", np.allclose(self.cfg, prev_cfg, atol=1e-3))
+-            #         if np.allclose(self.cfg, prev_cfg, atol=1e-3):
+-            #             break
+-            #         else:
+-            #             prev_cfg = self.cfg
+         joints = np.asarray(self.cfg[:-1], dtype=np.float64).reshape(7)
+         self._env.move_to_joints_blocking(joints)
+         self._log_step_update(text="Motion complete.")

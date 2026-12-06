@@ -90,6 +90,30 @@ it came; the comparison questions go to the same solver, which keeps nothing
 between two questions (launch_pyroki_server.py:297-331), and their answers
 are only printed. self.cfg stays CaP-X's.
 
+The IK line is printed once per point. CaP-X as released asks once per
+point, and the line is as described. With this workshop's change to CaP-X
+(issues/capx-goto-pose-repeat-solver.patch; a run started with the word
+solver-patch) goto_pose itself asks again until the answer no longer
+changes. The questions for one point then share one line of another form:
+previous is what the first question was given, "questions" is how many
+CaP-X asked and whether the last answer was within CaP-X's 0.001 of the one
+before, "first answers off" is the hand against the point for each of the
+first five answers (five is the default of CaP-X's repeat function,
+capx/integrations/franka/common.py:71), and answer, step, hand and off are
+the last answer's, the one the arm is sent to. No comparison question is
+asked for such a point: CaP-X's own questions are the repeats.
+
+Before each IK line comes a line that starts with STAND (STAND_MARK): the
+arm's seven joints as the simulator has them when CaP-X asks its first
+question for that point, where they put the hand, and how far they are from
+where CaP-X last sent the arm (the figures of the ARM line, read the same
+way). For the point itself after a point above, that is where the first of
+the call's two motions stopped, which no other line shows. With the answer
+on the IK line it also gives how far each joint has to travel in the motion
+that follows: the solver's previous answer is not where the arm stands
+(home_pose and the gripper functions move the arm without asking the
+solver).
+
 What the program writer reads about the functions is unchanged. CaP-X
 prints, for each function, its signature and its description into the prompt
 (capx/integrations/base_api.py:107-119, inspect.signature and
@@ -132,6 +156,11 @@ ARM_JOINTS = 7
 # longer changes: at most this often, and settled when no joint changed by
 # more than this (capx/serving/launch_pyroki_server.py:98 and :110).
 IK_REPEATS, IK_SETTLED = 15, 1e-3
+# For a point CaP-X itself asked for several times: of how many of its first
+# answers the line shows where they put the hand. Five is the default number
+# of questions of CaP-X's repeat function
+# (capx/integrations/franka/common.py:71).
+IK_FIRST_SHOWN = 5
 
 
 def _shown(values):
@@ -181,33 +210,42 @@ class FrankaControlApiWithFixes(FrankaControlApi):
     def sample_grasp_pose(self, object_name):
         return self._fixes["top_grasp_pose"](object_name)
 
-    def _print_arm_and_truth(self, call, sent=None, z_approach=None):
-        """The two lines after one of CaP-X's motion functions (see the text
-        at the top). It reads values and prints; it moves nothing."""
+    def _arm_now(self):
+        """The arm's seven joints as the simulator has them, and the fields
+        that say how far they are from where CaP-X last sent the arm (see
+        the text at the top). It reads values; it moves nothing."""
         env = self._env
         simulator = env.robosuite_env
         now = np.array([simulator.sim.data.qpos[index] for index in simulator.robots[0]._ref_joint_pos_indexes],
                        dtype=float)
         off = now - np.asarray(env._current_joints, dtype=float)
         tolerance = inspect.signature(env.move_to_joints_blocking).parameters["tolerance"].default
+        return now, (f"| joints off target {_shown(off)} | together {float(np.linalg.norm(off)):.4f} "
+                     f"| CaP-X stops moving below {tolerance}")
+
+    def _print_arm_and_truth(self, call, sent=None, z_approach=None):
+        """The two lines after one of CaP-X's motion functions (see the text
+        at the top). It reads values and prints; it moves nothing."""
         print(check.ARM_MARK, call,
               "| sent", "-" if sent is None else _shown(np.asarray(sent, dtype=float).reshape(3)),
               "| z_approach", "-" if z_approach is None else f"{float(z_approach):.4f}",
-              "| joints off target", _shown(off),
-              "| together", f"{float(np.linalg.norm(off)):.4f}",
-              "| CaP-X stops moving below", tolerance)
+              self._arm_now()[1])
         self._fixes["truth"](call)
 
     def _noted_ik(self, target_pose_wxyz_xyz, prev_cfg=None):
         """CaP-X's solver, asked as CaP-X's goto_pose asks it; the question
-        and the answer are noted for the IK lines."""
+        and the answer are noted for the IK lines. At the first question for
+        a point, where the arm stands at that moment is noted with it, for
+        the STAND line."""
+        target = np.array(target_pose_wxyz_xyz, dtype=float)
+        first_for_point = not self._ik_asked or not np.array_equal(self._ik_asked[-1][0], target)
+        stand = self._arm_now() if first_for_point else None
         if prev_cfg is None:
             answer = self._capx_ik(target_pose_wxyz_xyz=target_pose_wxyz_xyz)
         else:
             answer = self._capx_ik(target_pose_wxyz_xyz=target_pose_wxyz_xyz, prev_cfg=prev_cfg)
-        self._ik_asked.append((np.array(target_pose_wxyz_xyz, dtype=float),
-                               None if prev_cfg is None else np.array(prev_cfg, dtype=float),
-                               np.array(answer, dtype=float)))
+        self._ik_asked.append((target, None if prev_cfg is None else np.array(prev_cfg, dtype=float),
+                               np.array(answer, dtype=float), stand))
         return answer
 
     def _hand_for(self, joints):
@@ -240,12 +278,19 @@ class FrankaControlApiWithFixes(FrankaControlApi):
         return answer, IK_REPEATS, False
 
     def _print_ik(self):
-        """One line for each question CaP-X's goto_pose just asked its solver
-        (see the text at the top). It asks the solver, reads values and
-        prints; it moves nothing and changes nothing CaP-X keeps."""
-        asked = list(self._ik_asked)
+        """A STAND line and an IK line for each point CaP-X's goto_pose just
+        asked its solver for (see the text at the top). It asks the solver,
+        reads values and prints; it moves nothing and changes nothing CaP-X
+        keeps."""
+        points = []
+        for target, previous, answer, stand in self._ik_asked:
+            if stand is not None:           # the first question for a point
+                points.append([])
+            points[-1].append((target, previous, answer, stand))
         self._ik_asked.clear()
-        for number, (target, previous, answer) in enumerate(asked, start=1):
+        for number, questions in enumerate(points, start=1):
+            target, previous, _, (stand_joints, stand_off) = questions[0]
+            answer = questions[-1][2]
             # CaP-X's target is its point plus the offset turned with the hand (control.py:440 and :448).
             point = target[4:] - _matrix_of(target[:4]) @ np.asarray(self._TCP_OFFSET, dtype=float)
 
@@ -253,9 +298,27 @@ class FrankaControlApiWithFixes(FrankaControlApi):
                 return [_shown(joints[:ARM_JOINTS]), "hand " + _shown(self._hand_for(joints)),
                         "off " + _off_mm(self._hand_for(joints), point)]
 
-            fields = [f"{check.IK_MARK} goto_pose {number} of {len(asked)}", "asked " + _shown(point)]
+            print(f"{check.STAND_MARK} goto_pose {number} of {len(points)} | joints {_shown(stand_joints)} "
+                  f"| hand {_shown(self._hand_for(stand_joints))} {stand_off}")
+            fields = [f"{check.IK_MARK} goto_pose {number} of {len(points)}", "asked " + _shown(point)]
             answer_fields = joints_hand_off(answer)
-            if previous is None:
+            if len(questions) > 1:
+                # CaP-X itself asked again: its own check of the last answer against the one before
+                # (capx/integrations/franka/common.py:92).
+                before_last = questions[-1][1]
+                settled = before_last is not None and np.allclose(answer, before_last, atol=IK_SETTLED)
+                fields += ["previous " + ("-" if previous is None else _shown(previous[:ARM_JOINTS])),
+                           f"questions {len(questions)} {'settled' if settled else 'not-settled'}",
+                           "first answers off " + "; ".join(_off_mm(self._hand_for(one[2]), point)
+                                                            for one in questions[:IK_FIRST_SHOWN]),
+                           "answer " + answer_fields[0]]
+                if previous is None:
+                    fields += ["step -"]
+                else:
+                    steps = np.abs(answer[:ARM_JOINTS] - previous[:ARM_JOINTS])
+                    fields += [f"step {float(steps.max()):.4f} joint {int(steps.argmax()) + 1}"]
+                fields += answer_fields[1:]
+            elif previous is None:
                 fields += ["previous -", "answer " + answer_fields[0], "step -"] + answer_fields[1:]
                 fields += ["repeated -", "alone -", "extra -"]
             else:

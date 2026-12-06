@@ -37,6 +37,16 @@ They prove:
   worked out by hand); the comparison questions change neither what CaP-X
   keeps as its last answer nor where the arm is sent, and the made-up
   simulator's own state is never handed to the kinematics;
+- before each IK line a STAND line is printed with the arm's joints as the
+  simulator has them at CaP-X's first question for that point, where they
+  put the hand and how far they are from where CaP-X last sent the arm; it
+  asks the solver nothing;
+- with a goto_pose that asks again until the answer no longer changes, as
+  CaP-X's does after issues/capx-goto-pose-repeat-solver.patch
+  (PatchedCapxApi), the questions for one point share one IK line of the
+  other form: how many questions, whether the last answer settled, the
+  hand against the point for the first five answers and for the last; no
+  comparison question is asked, and CaP-X keeps its own last answer;
 - prompt_differences names a changed signature, a changed description, a
   function that is not replaced and a changed list of functions.
 
@@ -168,6 +178,42 @@ class CapxApi:
             self._env.home_pose()
 
 
+def capx_repeat(ik_solve_fn, target_quat_wxyz, target_offset_pos, prev_cfg, max_iters=5):
+    """CaP-X's solve_ik_with_convergence, copied line for line from
+    capx/integrations/franka/common.py:66-98 (CaP-X commit 53e9966)."""
+    cfg = prev_cfg
+    for _ in range(max_iters):
+        cfg = ik_solve_fn(
+            target_pose_wxyz_xyz=np.concatenate([target_quat_wxyz, target_offset_pos]),
+            prev_cfg=cfg,
+        )
+        if prev_cfg is not None:
+            if np.allclose(cfg, prev_cfg, atol=1e-3):
+                break
+            else:
+                prev_cfg = cfg
+        else:
+            prev_cfg = cfg
+    return cfg
+
+
+class PatchedCapxApi(CapxApi):
+    """CapxApi with goto_pose as issues/capx-goto-pose-repeat-solver.patch
+    leaves CaP-X's in simulation: each point is asked for with CaP-X's
+    repeat function, at most 15 times."""
+
+    def goto_pose(self, position: np.ndarray, quaternion_wxyz: np.ndarray, z_approach: float = 0.0) -> None:
+        """Go to pose using Inverse Kinematics."""
+        self.capx_calls.append(("goto_pose", position, quaternion_wxyz, z_approach))
+        turn = top_grasp.matrix_of(quaternion_wxyz)
+        offset_pos = np.asarray(position, dtype=np.float64).reshape(3) + turn @ self._TCP_OFFSET
+        targets = [offset_pos + turn @ np.array([0.0, 0.0, -z_approach])] if z_approach != 0.0 else []
+        for target in targets + [offset_pos]:
+            self.cfg = capx_repeat(self.ik_solve_fn, np.asarray(quaternion_wxyz, dtype=np.float64), target, self.cfg,
+                                   max_iters=15)
+            self._env.move_to_joints_blocking(np.asarray(self.cfg[:-1], dtype=np.float64).reshape(7))
+
+
 class CapxEnv:
     """Stand-in for CaP-X's FrankaPickPlaceCodeEnv."""
 
@@ -274,9 +320,10 @@ class IkWorld(ArmWorld):
         self.gripper, self.observation_refreshed = hand_of(self.arm), True
 
 
-def stand_ins():
+def stand_ins(api=CapxApi):
     """The modules the file under test and the helper texts import, and what
-    was registered."""
+    was registered. api is the class that stands for CaP-X's
+    FrankaControlApi."""
     registered = {}
     modules, _ = base_box.stand_in_modules()
     for name in ("capx.envs", "capx.envs.tasks", "capx.envs.tasks.franka", "capx.envs.tasks.franka.franka_pick_place",
@@ -285,7 +332,7 @@ def stand_ins():
         modules[name] = types.ModuleType(name)
     modules["capx.envs.tasks.franka.franka_pick_place"].FrankaPickPlaceCodeEnv = CapxEnv
     modules["capx.integrations.base_api"].register_api = registered.__setitem__
-    modules["capx.integrations.franka.control"].FrankaControlApi = CapxApi
+    modules["capx.integrations.franka.control"].FrankaControlApi = api
     modules["mujoco"] = MUJOCO          # this computer has no mujoco; the image has
     return modules, registered
 
@@ -299,8 +346,10 @@ def scene():
 
 
 class WithModule(unittest.TestCase):
+    API = CapxApi       # what stands for CaP-X's FrankaControlApi
+
     def setUp(self):
-        modules, self.registered = stand_ins()
+        modules, self.registered = stand_ins(self.API)
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
         self.addCleanup(patch.stop)
@@ -534,10 +583,16 @@ class SolverLinesTest(WithModule):
 
     def test_the_first_question_has_no_previous_answer_and_nothing_to_compare(self):
         lines = self._lines(self.FIRST, truth_world.DOWN)
-        self.assertEqual(lines[0], "IK goto_pose 1 of 1 | asked 0.5000 0.1000 0.0500 | previous - "
+        self.assertEqual(lines[1], "IK goto_pose 1 of 1 | asked 0.5000 0.1000 0.0500 | previous - "
                                    "| answer 0.5000 0.1000 0.1570" + self.ZEROS + " | step - "
                                    "| hand 0.5000 0.1000 0.0500 | off 0.0 +0.0 | repeated - | alone - | extra -")
-        self.assertEqual([line.split(" | ")[0] for line in lines], ["IK goto_pose 1 of 1", "ARM goto_pose", "TRUTH goto_pose"])
+        self.assertEqual([line.split(" | ")[0] for line in lines],
+                         ["STAND goto_pose 1 of 1", "IK goto_pose 1 of 1", "ARM goto_pose", "TRUTH goto_pose"])
+        # Before the first motion the made-up arm stands with all joints at 0, where the hand is 0.107 below
+        # the link, and that is where CaP-X's record has it.
+        self.assertEqual(lines[0], "STAND goto_pose 1 of 1 | joints 0.0000 0.0000 0.0000" + self.ZEROS
+                                   + " | hand 0.0000 0.0000 -0.1070 | joints off target 0.0000 0.0000 0.0000" + self.ZEROS
+                                   + " | together 0.0000 | CaP-X stops moving below 0.02")
         # CaP-X's one question reached its solver as CaP-X made it, and no other question was asked.
         self.assertEqual(len(self.env.solver_asked), 1)
         np.testing.assert_allclose(self.env.solver_asked[0][0], np.concatenate([truth_world.DOWN, [0.50, 0.10, 0.157]]))
@@ -549,7 +604,8 @@ class SolverLinesTest(WithModule):
         self.env.solver_asked.clear()
         lines = self._lines(self.SECOND, truth_world.DOWN, z_approach=0.03)
         self.assertEqual([line.split(" | ")[0] for line in lines],
-                         ["IK goto_pose 1 of 2", "IK goto_pose 2 of 2", "ARM goto_pose", "TRUTH goto_pose"])
+                         ["STAND goto_pose 1 of 2", "IK goto_pose 1 of 2", "STAND goto_pose 2 of 2", "IK goto_pose 2 of 2",
+                          "ARM goto_pose", "TRUTH goto_pose"])
         settled = " 0.6200 0.1000 {}" + self.ZEROS + " | hand 0.6200 0.1000 {} | off 0.0 +0.0"
         above = ("IK goto_pose 1 of 2 | asked 0.6200 0.1000 0.0500 | previous 0.5000 0.1000 0.1570" + self.ZEROS
                  + " | answer 0.5500 0.1000 0.1570" + self.ZEROS + " | step 0.0500 joint 1"
@@ -561,8 +617,15 @@ class SolverLinesTest(WithModule):
                  + " | hand 0.6000 0.1000 0.0200 | off 20.0 +0.0"
                  + " | repeated 3 settled" + settled.format("0.1270", "0.0200")
                  + " | alone" + settled.format("0.1270", "0.0200"))
-        for line, expected in zip(lines, (above, point)):
+        for line, expected in zip(lines[1::2], (above, point)):
             self.assertRegex(line, "^" + expected.replace("|", r"\|").replace("+", r"\+") + self.EXTRA)
+        # The STAND lines: at the first question the arm stood at the answer of the first goto_pose; at the
+        # question for the point itself it stood where the motion to the point above had stopped.
+        off_target = " | joints off target 0.0000 0.0000 0.0000" + self.ZEROS + " | together 0.0000 | CaP-X stops moving below 0.02"
+        self.assertEqual(lines[0], "STAND goto_pose 1 of 2 | joints 0.5000 0.1000 0.1570" + self.ZEROS
+                                   + " | hand 0.5000 0.1000 0.0500" + off_target)
+        self.assertEqual(lines[2], "STAND goto_pose 2 of 2 | joints 0.5500 0.1000 0.1570" + self.ZEROS
+                                   + " | hand 0.5500 0.1000 0.0500" + off_target)
 
         # CaP-X's two questions reached its solver as CaP-X made them: the point above with the answer of the
         # first goto_pose as the previous one, then the point with the answer to the point above.
@@ -581,8 +644,25 @@ class SolverLinesTest(WithModule):
         np.testing.assert_allclose(self.env._current_joints[:3], [0.60, 0.10, 0.127], atol=1e-6)
         np.testing.assert_allclose(self.env.arm[:3], [0.60, 0.10, 0.127], atol=1e-6)
         # The truth line after it has the gripper body where the line says the answer puts the hand.
-        gripper = truth_report.numbers(truth_report.TRUTH_LINE.match(lines[3]).group(4), 3)
+        gripper = truth_report.numbers(truth_report.TRUTH_LINE.match(lines[5]).group(4), 3)
         np.testing.assert_allclose(gripper, [0.60, 0.10, 0.02], atol=1e-4)
+
+    def test_the_stand_line_shows_where_the_motion_to_the_point_above_stopped(self):
+        self._lines(self.FIRST, truth_world.DOWN)
+        # From now on the arm's last joint stops 0.03 short of where it is sent.
+        self.env.lag = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.03])
+        self.env.solver_asked.clear()
+        lines = self._lines(self.SECOND, truth_world.DOWN, z_approach=0.03)
+        # At the first question the arm still stands where the first goto_pose left it, on its target.
+        self.assertIn("| joints 0.5000 0.1000 0.1570 0.0000 0.0000 0.0000 0.0000 | hand 0.5000 0.1000 0.0500 "
+                      "| joints off target 0.0000 0.0000 0.0000 0.0000 0.0000 0.0000 0.0000 | together 0.0000 |", lines[0])
+        # At the question for the point itself it stands where the motion to the point above stopped.
+        self.assertEqual(lines[2], "STAND goto_pose 2 of 2 | joints 0.5500 0.1000 0.1570 0.0000 0.0000 0.0000 -0.0300 "
+                                   "| hand 0.5500 0.1000 0.0500 "
+                                   "| joints off target 0.0000 0.0000 0.0000 0.0000 0.0000 0.0000 -0.0300 | together 0.0300 "
+                                   "| CaP-X stops moving below 0.02")
+        # The line is read from the simulator; it asks the solver nothing (2 of CaP-X, 5 and 4 for comparison).
+        self.assertEqual(len(self.env.solver_asked), 11)
 
     def test_repeats_that_do_not_settle_are_named_so(self):
         self._lines(self.FIRST, truth_world.DOWN)
@@ -595,7 +675,7 @@ class SolverLinesTest(WithModule):
                     + " | repeated 15 not-settled 1.3000 0.1000 0.1270" + self.ZEROS
                     + " | hand 1.3000 0.1000 0.0200 | off 320.0 +0.0"
                     + " | alone 1.6200 0.1000 0.1270" + self.ZEROS + " | hand 1.6200 0.1000 0.0200 | off 0.0 +0.0")
-        self.assertRegex(lines[0], "^" + expected.replace("|", r"\|").replace("+", r"\+") + self.EXTRA)
+        self.assertRegex(lines[1], "^" + expected.replace("|", r"\|").replace("+", r"\+") + self.EXTRA)
         self.assertEqual(len(self.env.solver_asked), 1 + 15 + 1)
 
     def test_an_error_of_the_solver_passes_through_and_nothing_is_printed(self):
@@ -613,6 +693,92 @@ class SolverLinesTest(WithModule):
         # the base's frame: the link's place less 0.107 in z.
         np.testing.assert_allclose(hand, [0.3, -0.2, 0.293], atol=1e-12)
         np.testing.assert_array_equal(self.env.arm, before)
+
+
+class SolverPatchLinesTest(WithModule):
+    """The made-up arm of IkWorld with a goto_pose that asks again until the
+    answer no longer changes (PatchedCapxApi). By hand, with the solver that
+    moves a joint at most 0.05 from the previous answer:
+    - the first goto_pose, to (0.50, 0.10, 0.05): the first question has no
+      previous answer and is answered exactly; the second gets that answer
+      back, so it is settled with two questions;
+    - the second, to (0.62, 0.10, 0.02) with z_approach 0.03. The point
+      above, (0.62, 0.10, 0.05): from x 0.50 the answers are 0.55, 0.60,
+      0.62, 0.62, settled with the fourth; the hand is 70, 20, 0 and 0 mm
+      beside. The point itself: the link goes 0.03 down, within one step, so
+      the first answer is exact and the second repeats it;
+    - a third, to (1.62, 0.10, 0.02): from x 0.62 fifteen answers reach
+      0.62 + 15 x 0.05 = 1.37, 250 mm beside, not settled; the first five
+      are 950, 900, 850, 800 and 750 mm beside."""
+
+    API = PatchedCapxApi
+    FIRST, SECOND, FAR = SolverLinesTest.FIRST, SolverLinesTest.SECOND, SolverLinesTest.FAR
+    ZEROS = SolverLinesTest.ZEROS
+
+    def setUp(self):
+        super().setUp()
+        self.env = IkWorld()
+        self.api = self.module.FrankaControlApiWithFixes(self.env)
+
+    def _lines(self, *arguments, **named):
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.api.functions()["goto_pose"](*arguments, **named)
+        return printed.getvalue().splitlines()
+
+    def test_the_questions_for_one_point_share_one_line(self):
+        lines = self._lines(self.FIRST, truth_world.DOWN)
+        self.assertEqual([line.split(" | ")[0] for line in lines],
+                         ["STAND goto_pose 1 of 1", "IK goto_pose 1 of 1", "ARM goto_pose", "TRUTH goto_pose"])
+        self.assertEqual(lines[1], "IK goto_pose 1 of 1 | asked 0.5000 0.1000 0.0500 | previous - | questions 2 settled "
+                                   "| first answers off 0.0 +0.0; 0.0 +0.0 | answer 0.5000 0.1000 0.1570" + self.ZEROS
+                                   + " | step - | hand 0.5000 0.1000 0.0500 | off 0.0 +0.0")
+        self.assertEqual(len(self.env.solver_asked), 2)
+        self.env.solver_asked.clear()
+
+        lines = self._lines(self.SECOND, truth_world.DOWN, z_approach=0.03)
+        self.assertEqual([line.split(" | ")[0] for line in lines],
+                         ["STAND goto_pose 1 of 2", "IK goto_pose 1 of 2", "STAND goto_pose 2 of 2", "IK goto_pose 2 of 2",
+                          "ARM goto_pose", "TRUTH goto_pose"])
+        self.assertEqual(lines[1], "IK goto_pose 1 of 2 | asked 0.6200 0.1000 0.0500 | previous 0.5000 0.1000 0.1570"
+                                   + self.ZEROS + " | questions 4 settled "
+                                   "| first answers off 70.0 +0.0; 20.0 +0.0; 0.0 +0.0; 0.0 +0.0 "
+                                   "| answer 0.6200 0.1000 0.1570" + self.ZEROS
+                                   + " | step 0.1200 joint 1 | hand 0.6200 0.1000 0.0500 | off 0.0 +0.0")
+        self.assertEqual(lines[3], "IK goto_pose 2 of 2 | asked 0.6200 0.1000 0.0200 | previous 0.6200 0.1000 0.1570"
+                                   + self.ZEROS + " | questions 2 settled | first answers off 0.0 +0.0; 0.0 +0.0 "
+                                   "| answer 0.6200 0.1000 0.1270" + self.ZEROS
+                                   + " | step 0.0300 joint 3 | hand 0.6200 0.1000 0.0200 | off 0.0 +0.0")
+        # The arm stood on the point above when CaP-X first asked for the point itself.
+        self.assertTrue(lines[2].startswith("STAND goto_pose 2 of 2 | joints 0.6200 0.1000 0.1570" + self.ZEROS
+                                            + " | hand 0.6200 0.1000 0.0500 | joints off target 0.0000"), lines[2])
+        # Only CaP-X's own questions reached the solver: 4 and 2. No comparison question was asked.
+        self.assertEqual(len(self.env.solver_asked), 6)
+        # CaP-X keeps its own last answer and sent the arm there.
+        np.testing.assert_allclose(self.api.cfg[:3], [0.62, 0.10, 0.127], atol=1e-6)
+        self.assertEqual(self.api.cfg.dtype, np.float32)
+        np.testing.assert_allclose(self.env.arm[:3], [0.62, 0.10, 0.127], atol=1e-6)
+
+    def test_a_point_whose_answer_still_changes_after_fifteen_questions_is_named_so(self):
+        self._lines(self.FIRST, truth_world.DOWN)
+        self._lines(self.SECOND, truth_world.DOWN, z_approach=0.03)
+        self.env.solver_asked.clear()
+        lines = self._lines(self.FAR, truth_world.DOWN)
+        self.assertEqual(lines[1], "IK goto_pose 1 of 1 | asked 1.6200 0.1000 0.0200 | previous 0.6200 0.1000 0.1270"
+                                   + self.ZEROS + " | questions 15 not-settled "
+                                   "| first answers off 950.0 +0.0; 900.0 +0.0; 850.0 +0.0; 800.0 +0.0; 750.0 +0.0 "
+                                   "| answer 1.3700 0.1000 0.1270" + self.ZEROS
+                                   + " | step 0.7500 joint 1 | hand 1.3700 0.1000 0.0200 | off 250.0 +0.0")
+        self.assertEqual(len(self.env.solver_asked), 15)
+
+    def test_a_point_asked_for_again_takes_one_question_and_is_shown_in_the_form_for_one(self):
+        self._lines(self.FIRST, truth_world.DOWN)
+        self.env.solver_asked.clear()
+        # The same point again: CaP-X's repeat function stops after its first question, whose answer is the
+        # previous one. The line is then the one for one question, with its two comparisons.
+        lines = self._lines(self.FIRST, truth_world.DOWN)
+        self.assertRegex(lines[1], r"^IK goto_pose 1 of 1 \| asked 0.5000 0.1000 0.0500 \| previous 0.5000 0.1000 0.1570"
+                                   r".* \| step 0.0000 joint 1 \| .* \| repeated 1 settled .* \| alone .* \| extra ")
+        self.assertEqual(len(self.env.solver_asked), 1 + 1 + 1)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,17 @@
 # 2026-12-04, /tmp/capx-logtest-200435.log).
 #
 # Usage:
-#   scripts/capx_cubes_gemini_writer_gemma_pictures.sh <trials, 1 to 10> [time limit in seconds] [kind of run]
+#   scripts/capx_cubes_gemini_writer_gemma_pictures.sh <trials, 1 to 10> [time limit in seconds] [kind of run] [solver-patch]
+#
+# The word solver-patch (the fourth argument; only for the kinds gpt-oss-fixes
+# and measure-truth-top-grasp) makes the run with this workshop's one change
+# to CaP-X itself: goto_pose asks its inverse-kinematics solver again until
+# the answer no longer changes (issues/capx-goto-pose-repeat-solver.patch).
+# The container script applies the patch to CaP-X inside the container, which
+# Ryzers removes after the run, so the image stays as built. Such a run has
+# "solver-patch" in its name and a results folder of its own. Every run,
+# with or without the word, first checks that CaP-X's goto_pose in the image
+# is as released and stops with "SETUP FAILURE" if it is not.
 #
 # The kind of run (the third argument, default capx):
 #   capx             CaP-X's settings file unchanged; Gemini writes, Gemma
@@ -111,11 +121,14 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 picture_tokens=560
 relay="$here/picture_request_relay.py"
 fixes_module="$here/capx_franka_api_with_fixes.py"
+solver_patch="$here/../issues/capx-goto-pose-repeat-solver.patch"
+solver_patch_script="$here/capx_solver_patch_in_ryzers.sh"
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes, default capx] [solver-patch, only for gpt-oss-fixes and measure-truth-top-grasp]"
 trials="${1:-}"
 limit="${2:-1080}"
 kind="${3:-capx}"
+change="${4:-}"
 case "$trials" in
     ''|*[!0-9]*) echo "$usage"; exit 2 ;;
 esac
@@ -123,6 +136,10 @@ if [ "$trials" -lt 1 ] || [ "$trials" -gt 10 ]; then echo "$usage"; exit 2; fi
 case "$limit" in
     ''|*[!0-9]*) echo "$usage"; exit 2 ;;
 esac
+# Which kinds can be run with the change is the generator's to say.
+if [ -n "$change" ] && ! python3 "$generator" results-name "$kind" "$change" >/dev/null; then
+    echo "$usage"; exit 2
+fi
 # Who answers in this kind of run, where CaP-X puts the results (it names the
 # folder after the program writer, "oracle" for a fixed program), and the name
 # of the results folder. The container script checks that name against the
@@ -136,11 +153,13 @@ case "$kind" in
         asks_models=yes; run_label="capx-$kind"
         results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
     measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp)
-        asks_models=no; run_label="capx-position-$kind"
-        results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
+        asks_models=no; run_label="capx-position-$kind${change:+-$change}"
+        # shellcheck disable=SC2086  # $change is one word or nothing
+        results_name="$(python3 "$generator" results-name "$kind" $change)" || exit 3 ;;
     gpt-oss-fixes)
-        asks_models=local; run_label="capx-$kind"
-        results_name="$(python3 "$generator" results-name "$kind")" || exit 3 ;;
+        asks_models=local; run_label="capx-$kind${change:+-$change}"
+        # shellcheck disable=SC2086
+        results_name="$(python3 "$generator" results-name "$kind" $change)" || exit 3 ;;
     *) echo "$usage"; exit 2 ;;
 esac
 # The watcher's two limits: until CaP-X's first written file, and from one
@@ -201,6 +220,9 @@ if [ "$asks_models" = local ]; then
     fi
 fi
 if [ ! -f "$generator" ]; then echo "SETUP FAILURE: $generator is missing"; exit 3; fi
+for file in "$solver_patch_script" "$solver_patch"; do
+    if [ ! -f "$file" ]; then echo "SETUP FAILURE: $file is missing"; exit 3; fi
+done
 if [ ! -d "$results_parent" ]; then echo "SETUP FAILURE: $results_parent is missing; the watcher needs it"; exit 3; fi
 if [ -n "$(docker ps -q --filter ancestor=ryzerdocker)" ]; then
     echo "SETUP FAILURE: a container of the image ryzerdocker is already running; the watcher could not tell the two apart"
@@ -306,9 +328,16 @@ program:          fixed, from capx_stack_check_config.py $kind (no program write
 started: $(date +%Y-%m-%d_%H:%M:%S)
 EOF
 fi
+if [ -n "$change" ]; then
+    capx_state="changed inside the container by issues/${solver_patch##*/}, sha256 $(sha256sum "$solver_patch" | cut -d' ' -f1) (goto_pose asks its solver again until the answer no longer changes)"
+else
+    capx_state="as released (checked in the container before the run)"
+fi
+echo "CaP-X's goto_pose: $capx_state" | tee -a "$record"
 
 echo "================ [3/3] container: CaP-X cube stacking ================"
-cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$here/capx_sam3_probe_report.py" "$fixes_module" "$ryzers_folder/llamacpp_cache/" || exit 3
+cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$here/capx_sam3_probe_report.py" "$fixes_module" \
+    "$solver_patch_script" "$solver_patch" "$ryzers_folder/llamacpp_cache/" || exit 3
 date +started-%H:%M:%S
 cd "$ryzers_folder" || exit 3
 snapshot="$logs/stall-snapshot.txt"
@@ -320,7 +349,7 @@ python3 -u "$here/capx_run_watch.py" "$results_parent" "$results_name" "$snapsho
 watch_pid=$!
 start_s=$(date +%s)
 timeout --foreground --kill-after=30 "$limit" ../../.venv-ryzers/bin/ryzers run --name ryzerdocker \
-    "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh $trials $run $results_name $kind" 2>&1 | tee "$container_log"
+    "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh $trials $run $results_name $kind $change" 2>&1 | tee "$container_log"
 code="${PIPESTATUS[0]}"
 elapsed=$(( $(date +%s) - start_s ))
 date +ended-%H:%M:%S

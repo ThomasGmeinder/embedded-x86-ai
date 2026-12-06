@@ -56,7 +56,15 @@
 # are copied to llamacpp_cache, which Ryzers maps to /root/.cache, by the host
 # script):
 #
-#   ryzers run --name ryzerdocker "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh <trials, 1 to 10> <run name> <results folder name> [kind of run]"
+#   ryzers run --name ryzerdocker "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh <trials, 1 to 10> <run name> <results folder name> [kind of run] [solver-patch]"
+#
+# Every run first checks that CaP-X's goto_pose is as released in this image
+# (capx_solver_patch_in_ryzers.sh check). With the word solver-patch (only
+# for gpt-oss-fixes and measure-truth-top-grasp) that script then applies
+# issues/capx-goto-pose-repeat-solver.patch to CaP-X in this container:
+# goto_pose asks its solver again until the answer no longer changes. That
+# is the one case in which something of CaP-X is changed, and only until the
+# container ends.
 #
 # The results go to packages/robotics/capx/outputs/gemini-3.1-flash-lite/, and
 # for a fixed program to packages/robotics/capx/outputs/oracle/ (CaP-X puts
@@ -74,13 +82,18 @@
 #   script's run record names the server that really answered.
 set -u
 
-usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes, default capx]"
+usage="usage: $0 <number of trials, 1 to 10> <run name> <results folder name> [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes, default capx] [solver-patch]"
 trials="${1:-}"
 run="${2:-}"
 expected_results_name="${3:-}"
 kind="${4:-capx}"
+change="${5:-}"
 case "$trials" in
     ''|*[!0-9]*) echo "$usage"; exit 2 ;;
+esac
+case "$change" in
+    ''|solver-patch) ;;
+    *) echo "$usage"; exit 2 ;;
 esac
 if [ "$trials" -lt 1 ] || [ "$trials" -gt 10 ] || [ -z "$run" ] || [ -z "$expected_results_name" ]; then
     echo "$usage"; exit 2
@@ -101,6 +114,7 @@ task_file="capx/envs/tasks/franka/franka_pick_place.py"
 generator=/root/.cache/capx_stack_check_config.py
 probe_report=/root/.cache/capx_sam3_probe_report.py
 fixes_module=/root/.cache/capx_franka_api_with_fixes.py
+solver_patch_script=/root/.cache/capx_solver_patch_in_ryzers.sh
 writer=gemini-3.1-flash-lite
 writer_url=http://127.0.0.1:11436/v1beta/openai/chat/completions
 picture_model=google/gemini-3.1-pro-preview
@@ -126,7 +140,19 @@ if [ ! -f "/ryzers/cap-x/$base_config" ]; then
     exit 3
 fi
 mkdir -p "$logs" || exit 3
+# CaP-X's goto_pose: as released, or with this workshop's patch applied now.
+if [ ! -f "$solver_patch_script" ]; then
+    echo "SETUP FAILURE: $solver_patch_script is missing"
+    exit 3
+fi
+if [ -n "$change" ]; then
+    bash "$solver_patch_script" apply || exit 3
+else
+    bash "$solver_patch_script" check || exit 3
+fi
 if [ "$kind" = capx ]; then
+    # Which other kinds can be run with the word is the generator's to say (below).
+    if [ -n "$change" ]; then echo "SETUP FAILURE: the kind capx has no run with $change"; exit 3; fi
     config="/ryzers/cap-x/$base_config"
     config_label="$base_config (CaP-X's file, unchanged)"
 else
@@ -136,8 +162,9 @@ else
     fi
     config="$logs/$run-settings.yaml"
     config_label="outputs/run-logs/$run-settings.yaml (written now by capx_stack_check_config.py $kind from CaP-X's $base_config)"
-    python3 "$generator" "$kind" "/ryzers/cap-x/$base_config" "/ryzers/cap-x/$task_file" "$config" \
-        || { echo "SETUP FAILURE: capx_stack_check_config.py $kind wrote no settings file"; exit 3; }
+    # shellcheck disable=SC2086  # $change is one word or nothing
+    python3 "$generator" "$kind" "/ryzers/cap-x/$base_config" "/ryzers/cap-x/$task_file" "$config" $change \
+        || { echo "SETUP FAILURE: capx_stack_check_config.py $kind $change wrote no settings file"; exit 3; }
 fi
 if [ "$asks_models" = yes ] && ! grep -q '^use_img_differencing: *true' "$config"; then
     echo "SETUP FAILURE: $config does not turn image differencing on; this run is meant for it"
@@ -202,6 +229,11 @@ date > "$start_mark" || exit 3
 echo "run:                 $run"
 echo "kind of run:         $kind"
 echo "task settings:       $config_label"
+if [ -n "$change" ]; then
+    echo "CaP-X itself:        goto_pose changed by this workshop's patch (see the readiness check above); all else as released"
+else
+    echo "CaP-X itself:        as released"
+fi
 echo "trials:              $trials, one at a time"
 echo "perception:          SAM 3 (CaP-X's own server, started by CaP-X)"
 if [ "$asks_models" = yes ]; then
