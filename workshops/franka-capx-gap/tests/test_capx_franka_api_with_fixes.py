@@ -27,6 +27,16 @@ They prove:
   the ARM line (the point sent, each joint's distance from where CaP-X sent
   it, CaP-X's tolerance read from its function) and the truth line of the
   made-up world of test_capx_truth_report.py as it stands after the call;
+- when CaP-X's goto_pose asks its inverse-kinematics solver, the question
+  reaches CaP-X's solver as it was made and CaP-X gets the solver's answer;
+  before the ARM line one IK line is printed per question, with the point
+  asked, the previous and the new joint values, where the new ones put the
+  hand, and the same for the question repeated until its answer settles and
+  for the question without a previous answer (a made-up solver that moves
+  each joint at most 0.05 from the previous answer, so that every figure is
+  worked out by hand); the comparison questions change neither what CaP-X
+  keeps as its last answer nor where the arm is sent, and the made-up
+  simulator's own state is never handed to the kinematics;
 - prompt_differences names a changed signature, a changed description, a
   function that is not replaced and a changed list of functions.
 
@@ -66,6 +76,11 @@ class CapxApi:
         self.use_sam3 = use_sam3
         self.sam3_seg_fn = env.sam3_seg_fn
         self.capx_calls = []
+        # As CaP-X's (capx/integrations/franka/control.py:63 and :86-87); a
+        # made-up world without a solver has none.
+        self._TCP_OFFSET = np.array(tcp_offset, dtype=np.float64)
+        self.ik_solve_fn = getattr(env, "ik_solve_fn", None)
+        self.cfg = None
 
     def functions(self):
         return {name: getattr(self, name) for name in FUNCTION_NAMES}
@@ -117,7 +132,21 @@ class CapxApi:
     def goto_pose(self, position: np.ndarray, quaternion_wxyz: np.ndarray, z_approach: float = 0.0) -> None:
         """Go to pose using Inverse Kinematics."""
         self.capx_calls.append(("goto_pose", position, quaternion_wxyz, z_approach))
-        if hasattr(self._env, "goto_pose"):
+        if hasattr(self._env, "ik_solve_fn"):
+            # As CaP-X's in simulation (control.py:433-500): the target is the point plus the offset turned
+            # with the hand; with z_approach the point above is asked and moved to first; the solver gets
+            # the last answer as prev_cfg once there is one.
+            turn = top_grasp.matrix_of(quaternion_wxyz)
+            offset_pos = np.asarray(position, dtype=np.float64).reshape(3) + turn @ self._TCP_OFFSET
+            targets = [offset_pos + turn @ np.array([0.0, 0.0, -z_approach])] if z_approach != 0.0 else []
+            for target in targets + [offset_pos]:
+                pose = np.concatenate([np.asarray(quaternion_wxyz, dtype=np.float64), target])
+                if self.cfg is None:
+                    self.cfg = self.ik_solve_fn(target_pose_wxyz_xyz=pose)
+                else:
+                    self.cfg = self.ik_solve_fn(target_pose_wxyz_xyz=pose, prev_cfg=self.cfg)
+                self._env.move_to_joints_blocking(np.asarray(self.cfg[:-1], dtype=np.float64).reshape(7))
+        elif hasattr(self._env, "goto_pose"):
             self._env.goto_pose(position, quaternion_wxyz, z_approach)
 
     def open_gripper(self) -> None:
@@ -181,6 +210,70 @@ class ArmWorld(truth_world.World):
         self.move_to_joints_blocking(HOME_JOINTS)
 
 
+# The made-up arm of IkWorld: its first three joints are the place of the
+# link CaP-X's solver is asked for, in the base's frame, and the gripper body
+# hangs HAND_BELOW_LINK under that link. With the gripper straight down
+# CaP-X's offset of -0.107 along the hand's axis points up, so a point asked
+# for is the link's place minus HAND_BELOW_LINK in z.
+HAND_BELOW_LINK = np.array([0.0, 0.0, 0.107])
+# How far the made-up solver moves a joint from the previous answer it is given.
+SOLVER_STEP = 0.05
+MODEL = object()
+
+
+def hand_of(joints):
+    return np.asarray(joints, dtype=float)[:3] - HAND_BELOW_LINK
+
+
+class Scratch:
+    """Stand-in for mujoco.MjData: a state of its own, made from the model."""
+
+    def __init__(self, model):
+        assert model is MODEL
+        self.qpos, self.xpos, self.xquat = np.zeros(9), None, None
+
+
+def kinematics(model, scratch):
+    """Stand-in for mujoco.mj_kinematics: fills the body places of a scratch
+    state from its joints, in the simulator's own frame. It refuses anything
+    that is not a scratch state, so the simulator's own state cannot be
+    handed to it."""
+    assert model is MODEL and isinstance(scratch, Scratch)
+    scratch.xpos = np.array([truth_world.BASE_AT,
+                             truth_world.BASE_AT + truth_world.BASE_TURN @ hand_of(scratch.qpos[:7])])
+    scratch.xquat = np.array([truth_world.BASE_QUARTER, truth_world.BASE_QUARTER])
+
+
+MUJOCO = types.SimpleNamespace(MjData=Scratch, mj_kinematics=kinematics)
+
+
+class IkWorld(ArmWorld):
+    """ArmWorld with a solver and with the gripper body where the made-up
+    arm's joints put it. The solver returns eight values as CaP-X's does
+    (seven arm joints and one more). Without a previous answer it returns the
+    joints of the target; with one it moves each joint at most SOLVER_STEP
+    from it toward them."""
+
+    def __init__(self):
+        super().__init__()
+        self.solver_asked = []
+        live = self.robosuite_env.sim.data
+        type(live)._data = property(lambda data: data)       # robosuite keeps the state as sim.data._data
+        self.robosuite_env.sim.model = types.SimpleNamespace(_model=MODEL)
+
+    def ik_solve_fn(self, target_pose_wxyz_xyz, prev_cfg=None):
+        self.solver_asked.append((np.array(target_pose_wxyz_xyz), None if prev_cfg is None else np.array(prev_cfg)))
+        wanted = np.concatenate([np.asarray(target_pose_wxyz_xyz, dtype=float)[4:], np.zeros(5)])
+        if prev_cfg is None:
+            return wanted.astype(np.float32)
+        previous = np.asarray(prev_cfg, dtype=float)
+        return (previous + np.clip(wanted - previous, -SOLVER_STEP, SOLVER_STEP)).astype(np.float32)
+
+    def move_to_joints_blocking(self, joints, *, tolerance=0.02, max_steps=100):
+        super().move_to_joints_blocking(joints, tolerance=tolerance, max_steps=max_steps)
+        self.gripper, self.observation_refreshed = hand_of(self.arm), True
+
+
 def stand_ins():
     """The modules the file under test and the helper texts import, and what
     was registered."""
@@ -193,6 +286,7 @@ def stand_ins():
     modules["capx.envs.tasks.franka.franka_pick_place"].FrankaPickPlaceCodeEnv = CapxEnv
     modules["capx.integrations.base_api"].register_api = registered.__setitem__
     modules["capx.integrations.franka.control"].FrankaControlApi = CapxApi
+    modules["mujoco"] = MUJOCO          # this computer has no mujoco; the image has
     return modules, registered
 
 
@@ -404,6 +498,121 @@ class MotionLinesTest(WithModule):
         with self.silent as printed, self.assertRaisesRegex(RuntimeError, "no solution"):
             api.functions()["goto_pose"](self.GRASP, truth_world.DOWN)
         self.assertEqual(printed.getvalue(), "")
+
+
+class SolverLinesTest(WithModule):
+    """The made-up arm of IkWorld. Its solver moves a joint at most 0.05 from
+    the previous answer, and the first three joints are the place of the link
+    asked for, so by hand:
+    - the first goto_pose, to (0.50, 0.10, 0.05), is asked without a previous
+      answer and is answered exactly: link at (0.50, 0.10, 0.157);
+    - the second, to (0.62, 0.10, 0.02) with z_approach 0.03, asks twice.
+      The point above is (0.62, 0.10, 0.05): from 0.50 the answer comes to
+      x 0.55, so the hand is 70 mm beside the point; repeated, the answers
+      are 0.55, 0.60, 0.62, 0.62, settled with the fourth question. The
+      point itself: from (0.55, 0.10, 0.157) the answer is (0.60, 0.10,
+      0.127), 20 mm beside; repeated 0.60, 0.62, 0.62, settled with the
+      third;
+    - in the last test the second goto_pose is made without z_approach, so
+      its one answer is (0.55, 0.10, 0.127); a third, to (1.62, 0.10, 0.02),
+      is then answered with x 0.60, 1020 mm beside; fifteen repeats reach
+      0.55 + 15 x 0.05 = 1.30, 320 mm beside, not settled."""
+
+    FIRST, SECOND, FAR = np.array([0.50, 0.10, 0.05]), np.array([0.62, 0.10, 0.02]), np.array([1.62, 0.10, 0.02])
+    ZEROS = " 0.0000 0.0000 0.0000 0.0000"
+    EXTRA = r" \| extra \d+\.\d{3} s$"
+
+    def setUp(self):
+        super().setUp()
+        self.env = IkWorld()
+        self.api = self.module.FrankaControlApiWithFixes(self.env)
+
+    def _lines(self, *arguments, **named):
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.api.functions()["goto_pose"](*arguments, **named)
+        return printed.getvalue().splitlines()
+
+    def test_the_first_question_has_no_previous_answer_and_nothing_to_compare(self):
+        lines = self._lines(self.FIRST, truth_world.DOWN)
+        self.assertEqual(lines[0], "IK goto_pose 1 of 1 | asked 0.5000 0.1000 0.0500 | previous - "
+                                   "| answer 0.5000 0.1000 0.1570" + self.ZEROS + " | step - "
+                                   "| hand 0.5000 0.1000 0.0500 | off 0.0 +0.0 | repeated - | alone - | extra -")
+        self.assertEqual([line.split(" | ")[0] for line in lines], ["IK goto_pose 1 of 1", "ARM goto_pose", "TRUTH goto_pose"])
+        # CaP-X's one question reached its solver as CaP-X made it, and no other question was asked.
+        self.assertEqual(len(self.env.solver_asked), 1)
+        np.testing.assert_allclose(self.env.solver_asked[0][0], np.concatenate([truth_world.DOWN, [0.50, 0.10, 0.157]]))
+        self.assertIsNone(self.env.solver_asked[0][1])
+
+    def test_each_question_of_goto_pose_gets_a_line_with_the_answer_the_repeats_and_the_question_alone(self):
+        self._lines(self.FIRST, truth_world.DOWN)
+        first_answer = np.array(self.api.cfg)
+        self.env.solver_asked.clear()
+        lines = self._lines(self.SECOND, truth_world.DOWN, z_approach=0.03)
+        self.assertEqual([line.split(" | ")[0] for line in lines],
+                         ["IK goto_pose 1 of 2", "IK goto_pose 2 of 2", "ARM goto_pose", "TRUTH goto_pose"])
+        settled = " 0.6200 0.1000 {}" + self.ZEROS + " | hand 0.6200 0.1000 {} | off 0.0 +0.0"
+        above = ("IK goto_pose 1 of 2 | asked 0.6200 0.1000 0.0500 | previous 0.5000 0.1000 0.1570" + self.ZEROS
+                 + " | answer 0.5500 0.1000 0.1570" + self.ZEROS + " | step 0.0500 joint 1"
+                 + " | hand 0.5500 0.1000 0.0500 | off 70.0 +0.0"
+                 + " | repeated 4 settled" + settled.format("0.1570", "0.0500")
+                 + " | alone" + settled.format("0.1570", "0.0500"))
+        point = ("IK goto_pose 2 of 2 | asked 0.6200 0.1000 0.0200 | previous 0.5500 0.1000 0.1570" + self.ZEROS
+                 + " | answer 0.6000 0.1000 0.1270" + self.ZEROS + " | step 0.0500 joint 1"
+                 + " | hand 0.6000 0.1000 0.0200 | off 20.0 +0.0"
+                 + " | repeated 3 settled" + settled.format("0.1270", "0.0200")
+                 + " | alone" + settled.format("0.1270", "0.0200"))
+        for line, expected in zip(lines, (above, point)):
+            self.assertRegex(line, "^" + expected.replace("|", r"\|").replace("+", r"\+") + self.EXTRA)
+
+        # CaP-X's two questions reached its solver as CaP-X made them: the point above with the answer of the
+        # first goto_pose as the previous one, then the point with the answer to the point above.
+        asked = self.env.solver_asked
+        np.testing.assert_allclose(asked[0][0], np.concatenate([truth_world.DOWN, [0.62, 0.10, 0.157]]))
+        np.testing.assert_array_equal(asked[0][1], first_answer)
+        np.testing.assert_allclose(asked[1][0], np.concatenate([truth_world.DOWN, [0.62, 0.10, 0.127]]))
+        np.testing.assert_allclose(asked[1][1][:3], [0.55, 0.10, 0.157], atol=1e-6)
+        # The comparison questions are asked only after CaP-X's goto_pose has returned: 4 repeats and 1 alone
+        # for the point above, 3 and 1 for the point, so 2 + 5 + 4 questions in all.
+        self.assertEqual(len(asked), 11)
+        # What CaP-X keeps as its last answer, and where it sent the arm, is the answer to its own question,
+        # not one of the comparisons.
+        np.testing.assert_allclose(self.api.cfg[:3], [0.60, 0.10, 0.127], atol=1e-6)
+        self.assertEqual(self.api.cfg.dtype, np.float32)       # as the solver returned it
+        np.testing.assert_allclose(self.env._current_joints[:3], [0.60, 0.10, 0.127], atol=1e-6)
+        np.testing.assert_allclose(self.env.arm[:3], [0.60, 0.10, 0.127], atol=1e-6)
+        # The truth line after it has the gripper body where the line says the answer puts the hand.
+        gripper = truth_report.numbers(truth_report.TRUTH_LINE.match(lines[3]).group(4), 3)
+        np.testing.assert_allclose(gripper, [0.60, 0.10, 0.02], atol=1e-4)
+
+    def test_repeats_that_do_not_settle_are_named_so(self):
+        self._lines(self.FIRST, truth_world.DOWN)
+        self._lines(self.SECOND, truth_world.DOWN)
+        self.env.solver_asked.clear()
+        lines = self._lines(self.FAR, truth_world.DOWN)
+        expected = ("IK goto_pose 1 of 1 | asked 1.6200 0.1000 0.0200 | previous 0.5500 0.1000 0.1270" + self.ZEROS
+                    + " | answer 0.6000 0.1000 0.1270" + self.ZEROS + " | step 0.0500 joint 1"
+                    + " | hand 0.6000 0.1000 0.0200 | off 1020.0 +0.0"
+                    + " | repeated 15 not-settled 1.3000 0.1000 0.1270" + self.ZEROS
+                    + " | hand 1.3000 0.1000 0.0200 | off 320.0 +0.0"
+                    + " | alone 1.6200 0.1000 0.1270" + self.ZEROS + " | hand 1.6200 0.1000 0.0200 | off 0.0 +0.0")
+        self.assertRegex(lines[0], "^" + expected.replace("|", r"\|").replace("+", r"\+") + self.EXTRA)
+        self.assertEqual(len(self.env.solver_asked), 1 + 15 + 1)
+
+    def test_an_error_of_the_solver_passes_through_and_nothing_is_printed(self):
+        self.env.ik_solve_fn = mock.Mock(side_effect=RuntimeError("server down"))
+        api = self.module.FrankaControlApiWithFixes(self.env)
+        with self.silent as printed, self.assertRaisesRegex(RuntimeError, "server down"):
+            api.functions()["goto_pose"](self.FIRST, truth_world.DOWN)
+        self.assertEqual(printed.getvalue(), "")
+
+    def test_the_hand_is_worked_out_on_a_scratch_state_and_the_arm_stays(self):
+        self._lines(self.FIRST, truth_world.DOWN)
+        before = self.env.arm.copy()
+        hand = self.api._hand_for(np.array([0.3, -0.2, 0.4, 9.0, 9.0, 9.0, 9.0, 9.0]))
+        # The made-up base stands away from the simulator's origin and is turned a quarter; the answer is in
+        # the base's frame: the link's place less 0.107 in z.
+        np.testing.assert_allclose(hand, [0.3, -0.2, 0.293], atol=1e-12)
+        np.testing.assert_array_equal(self.env.arm, before)
 
 
 if __name__ == "__main__":

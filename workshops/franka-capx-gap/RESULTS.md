@@ -952,6 +952,7 @@ and 18 above the point it was sent to, the fingers closed (first finger at
   inverse-kinematics call that is given the previous solution
   (`capx/integrations/franka/control.py:451-458`). The next measurement is
   to print where that solution puts the hand, beside the point asked for.
+  (Measured later on 6 December, next section: that one call is the cause.)
 - The three far cubes that were grasped sat off-center in the hand and were
   set down 10 to 17 off the green cube's center (the green cube's half side
   is 25).
@@ -966,6 +967,140 @@ and 18 above the point it was sent to, the fingers closed (first finger at
   (`env_configs/cube_stack/franka_robosuite_cube_stack_multiturn.yaml`); the
   kind `position-check-rules` of 5 December gives them an earlier wording of
   the same step (third rule of `MOTION_RULES`), left as it was measured.
+
+### Why the hand misses a point: CaP-X asks its joint solver once, and one answer may not move a joint far enough, 6 December 2026
+
+Question: when all joints are where CaP-X sent them and the hand is still 16
+to 27 mm beside the point (the four far cubes of the section above), where
+does the error come in?
+
+**What CaP-X does** (read in its code; "solver" is its inverse-kinematics
+server, which turns a point for the hand into values for the arm's seven
+joints):
+
+- `goto_pose` asks the solver once per point: once for the point above (with
+  `z_approach`) and once for the point itself. In simulation it hands the
+  solver the joint values of the solver's previous answer
+  (`capx/integrations/franka/control.py:445-458` and `:477-485`). That
+  previous answer is kept across `home_pose` and across trials
+  (`control.py:86-87` and `:503-526`, `capx/envs/tasks/base.py:97-98`), so at
+  the start of a trial it is the last point of the trial before, not where
+  the arm stands.
+- Given a previous answer, the server uses a solver with one more term: it
+  pushes back when a joint is farther from the previous answer than its speed
+  limit times 0.2 s (`capx/serving/launch_pyroki_server.py:297-314`,
+  `capx/integrations/motion/pyroki_snippets/_solve_ik_vel_cost.py:16-28` and
+  `:90-96`). The Panda's limits in the robot description the server loads are
+  2.175 rad/s for joints 1 to 4 and 2.61 rad/s for joints 5 to 7 (printed
+  from the image), so one answer can move a joint 0.435 or 0.522 rad.
+- CaP-X's own motion planner asks that solver up to 15 times, each time with
+  the last answer as the previous one, until the answer changes by less than
+  0.001 (`launch_pyroki_server.py:96-113`). The same loop stands in
+  `goto_pose`, commented out (`control.py:461-471` and `:488-498`).
+
+**How it was measured.** The kind of run `gpt-oss-fixes` prints one more line
+for each question `goto_pose` asks its solver
+(`scripts/capx_franka_api_with_fixes.py`, lines starting with `IK`). CaP-X's
+question is passed on as made and its answer is returned as it came. The line
+holds:
+
+- the point asked for, the previous answer and the answer;
+- where the simulator's own model of the robot has the gripper with the arm
+  at the answer's joint values (worked out on a scratch copy of the
+  simulator's state; nothing moves);
+- the same for two more questions to the same server, asked only for
+  comparison: the question repeated the way CaP-X's planner repeats it, and
+  the question without a previous answer.
+
+The two extra questions took 0.01 to 0.058 s per line. Nothing of CaP-X is
+edited; the prompt is the one of the section above.
+
+| Run, 6 December | Trials | Stacked | Average reward | CaP-X's elapsed time | Run folder |
+|---|---|---|---|---|---|
+| 13:13:15 to 13:14:44 | 1, run first | 1 of 1 | 1.000 | 79.82 s | `capx-gpt-oss-fixes-20261206-131315` |
+| 13:15:07 to 13:21:51 | 10 | 10 of 10 | 1.000 | 394.90 s | `capx-gpt-oss-fixes-20261206-131507` |
+
+Both ended with exit status 0. All eleven programs ran without an error and
+moved the hand up after the release. With the rule of the section above this
+kind of run has now stacked 1 of 1 twice, 9 of 10 and 10 of 10.
+
+**The line predicts where the hand ends.** In the one-trial run the line gave
+(0.5316, 0.0540, -0.1009) for the grasp; when the gripper had closed, with
+all joints within 0.001 rad of their target, the simulator had the gripper at
+(0.532, 0.0541, -0.1005). In every answer that is on the point, the gripper
+body stands 0.5 mm above the point; that constant is taken off below.
+
+**Answer: the hand is off the point exactly when the one answer would have
+had to move a joint farther than its limit.** The ten-trial run asked 60
+questions, 59 of them with a previous answer (`ik-table.txt` and
+`ik-step-check.txt` in the run folder; millimeters):
+
+| CaP-X's one answer | Questions | Hand from the point asked for |
+|---|---|---|
+| Every joint's step below its limit | 27 | 0.0 beside in all 27 |
+| Largest step at the limit (within 0.0005 rad) | 16 | 0.0 beside in all 16 |
+| A step over the limit (by 0.009 to 0.371 rad) | 16 | 0.9 to 57.6 beside, up to 16.4 above or below; 1 mm or more in 15 |
+
+| The same question | Hand on the point (below 1 mm) |
+|---|---|
+| Repeated the way CaP-X's planner repeats it | 59 of 59 (2 to 7 questions in 49; in the other 10 the joints were still changing by more than 0.001 after 15 questions, with the hand on the point) |
+| Asked without a previous answer | 55 of 59 (the other 4: 1.1 to 6.5 beside, 4.5 to 11.3 below) |
+
+- So joint values that put the hand on the point exist for all 59 points,
+  within the joint ranges the server allows. The ranges, which the server
+  narrows by 0.15 rad at both ends (`launch_pyroki_server.py:256-266`), are
+  not what keeps the hand off.
+- The solver's and the simulator's models of the robot agree: 43 answers put
+  the simulator's gripper on the point to 0.0 mm.
+- Asking without a previous answer is no remedy: in 4 of 59 it gave a worse
+  answer than CaP-X's own. In the one that was printed in full, two joints
+  stood at the ends of the allowed ranges.
+
+**Which of a program's moves are hit** (ten trials, six questions each;
+"off" is 1 mm or more):
+
+| Question | Off | Hand from the point |
+|---|---|---|
+| Point above the grasp | 7 of 10 | 3.4 to 57.6 beside |
+| Grasp point | 1 of 10 | 12.7 beside, 5.4 above |
+| Lift after the grasp | 4 of 10 | 1.3 to 10.6 beside, 1.3 to 14.9 below |
+| Point above the place | 3 of 10 | 2.9 to 27.7 beside |
+| Place point | 0 of 10 | |
+| Move up after the release | 0 of 10 | |
+
+- The first question of a trial is the one most often off: its previous
+  answer is the last point of the trial before. The second question, for
+  the point itself, then starts from that answer and usually needs a small
+  enough step to land on the point.
+- The one grasp point that was off is the farthest cube of the run (trial 6,
+  0.737 m forward of the robot's base; the nine others lay at 0.442 to
+  0.670 m). Its point above was answered 57.6 beside: joint 4, the elbow,
+  would have had to go from -2.53 to -1.27 rad and went to -1.72. From there
+  the grasp point needed -1.08, and the answer went to -1.23. The hand then
+  stood 13 beside and 8 above the point when the motion ended and 12 beside
+  the cube's center when the gripper had closed (`call-report.txt`). The cube
+  was still held and stacked, 11 off the green cube's center.
+- A far cube needs the arm stretched, which is a large step of the elbow from
+  where the trial before ended. That is why far cubes are hit, and why not
+  every far cube is: it depends on the previous answer.
+- When the point above is off, the hand does not come down straight onto the
+  point: it comes from up to 58 beside (grasp) and 28 beside (place).
+
+**What this does not show.**
+
+- The four far cubes of 12:48 and the three lost ones of 11:46 were not
+  measured with these lines. They show the same thing (joints at their
+  target, hand beside the point), and this run's one far cube is measured.
+- No repair was built or run. In CaP-X the repeated question is its own
+  planner's loop; in this measurement it put the hand on the point in 59 of
+  59. Whether trials are gained by it is not measured.
+- A detail of the commented-out loop in `goto_pose`: in the branch for the
+  point above it asks for the point itself (`control.py:463`), so putting it
+  back as it stands would not repeat the question for the point above.
+- Apart from this, CaP-X's motion ends when the joints are together within
+  0.02 rad of their target. For the nine cubes of this run whose grasp point
+  was answered on the point, the hand was then still 2 to 6 mm above it
+  (`call-report.txt`); the arm covers the rest while the gripper closes.
 
 ## GaP (Graph-as-Policy)
 

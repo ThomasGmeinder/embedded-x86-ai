@@ -43,6 +43,53 @@ a lost trial can be read from the run's log (capx_call_report.py):
   simulator has both cubes and the gripper, the gripper's opening and the
   simulator's "task completed".
 
+After goto_pose one more kind of line comes first, one for each time CaP-X's
+goto_pose asked its inverse-kinematics solver (IK_MARK). Why: in the ten
+trials of 6 December 2026, 12:48, the hand stood 17 to 26 mm beside four far
+cubes with all joints within 0.001 rad of where CaP-X had sent them, so the
+joint values themselves did not put the hand on the point (RESULTS.md, "One
+rule added to CaP-X's prompt"). Read in CaP-X for it:
+- goto_pose asks its solver once per target, twice with z_approach (the
+  point above, then the point), and in simulation hands it the joint values
+  of the solver's previous answer, self.cfg, as prev_cfg
+  (capx/integrations/franka/control.py:445-500). home_pose does not renew
+  self.cfg (:503-526), and CaP-X builds the interface once per run
+  (capx/envs/tasks/base.py:97-98), so the previous answer is carried from
+  one trial into the next.
+- With a prev_cfg the server uses a solver with one more term, which pushes
+  back when a joint is farther from prev_cfg than its speed limit times
+  0.2 s (capx/serving/launch_pyroki_server.py:297-314,
+  capx/integrations/motion/pyroki_snippets/_solve_ik_vel_cost.py:16-28 and
+  :90-96). CaP-X's own planner asks that solver up to 15 times, each time
+  with the last answer as prev_cfg, until the answer changes by less than
+  0.001 (launch_pyroki_server.py:96-113); the same loop stands commented out
+  in goto_pose (control.py:461-471 and :488-498).
+- The server also takes 0.15 rad off both ends of every joint's range
+  (launch_pyroki_server.py:256-266).
+What the line holds, so that these can be told apart:
+- asked: the point the hand was asked to (goto_pose's point, or the point
+  z_approach above it), taken back from the solver's target with CaP-X's own
+  offset (control.py:440 and :448);
+- previous, answer: the seven arm joints CaP-X gave as prev_cfg ("-" when it
+  gave none) and the seven it got; step: the largest change between the two
+  and its joint;
+- hand, off: where the simulator's own model of the robot has the gripper
+  body (the body of the truth line) with the arm at the answer, and that
+  against the point asked, sideways and up in millimeters. It is worked out
+  on a scratch copy of the simulator's state (mujoco.MjData of the same
+  model, mj_kinematics; robosuite keeps the model and the state as
+  sim.model._model and sim.data._data, robosuite/utils/binding_utils.py:280
+  and :591); the simulator itself is not touched;
+- repeated: the same question asked as CaP-X's planner asks it, until the
+  answer no longer changes: how many times, whether it settled, the joints,
+  hand and off;
+- alone: the same question without a previous answer: joints, hand and off;
+- extra: the seconds the two comparison questions took.
+CaP-X's own call is passed on as it was made and its answer is returned as
+it came; the comparison questions go to the same solver, which keeps nothing
+between two questions (launch_pyroki_server.py:297-331), and their answers
+are only printed. self.cfg stays CaP-X's.
+
 What the program writer reads about the functions is unchanged. CaP-X
 prints, for each function, its signature and its description into the prompt
 (capx/integrations/base_api.py:107-119, inspect.signature and
@@ -66,6 +113,7 @@ file's folder on Python's search path.
 
 import functools
 import inspect
+import time
 
 import numpy as np
 
@@ -79,15 +127,40 @@ import capx_stack_check_config as check
 # after CaP-X's own has returned.
 REPLACED = ("get_object_pose", "sample_grasp_pose")
 MEASURED = ("goto_pose", "open_gripper", "close_gripper", "home_pose")
+ARM_JOINTS = 7
+# CaP-X's own two numbers for asking its solver again until the answer no
+# longer changes: at most this often, and settled when no joint changed by
+# more than this (capx/serving/launch_pyroki_server.py:98 and :110).
+IK_REPEATS, IK_SETTLED = 15, 1e-3
 
 
 def _shown(values):
     return " ".join(f"{float(value):.4f}" for value in values)
 
 
+def _matrix_of(quaternion_wxyz):
+    """The rotation of a unit quaternion given as w, x, y, z."""
+    w, x, y, z = [float(value) for value in quaternion_wxyz]
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def _off_mm(hand, asked):
+    """The hand against the point asked: sideways and up, in millimeters."""
+    off = 1000 * (np.asarray(hand, dtype=float) - np.asarray(asked, dtype=float))
+    return f"{round(float(np.linalg.norm(off[:2])), 1) + 0.0:.1f} {round(float(off[2]), 1) + 0.0:+.1f}"
+
+
 class FrankaControlApiWithFixes(FrankaControlApi):
     def __init__(self, env, **options):
         super().__init__(env, **options)
+        # CaP-X's goto_pose asks self.ik_solve_fn (control.py:86, :450-458 and
+        # :477-485). The name is pointed at a function that asks CaP-X's own
+        # with what it was given, returns what that returns, and notes both.
+        self._capx_ik = self.ik_solve_fn
+        self._ik_asked = []
+        self.ik_solve_fn = self._noted_ik
         # The helper texts expect the names a program has: get_object_pose is
         # CaP-X's function bound to the API object (they reach the SAM 3
         # client and the observation through it), env is the low-level
@@ -125,9 +198,85 @@ class FrankaControlApiWithFixes(FrankaControlApi):
               "| CaP-X stops moving below", tolerance)
         self._fixes["truth"](call)
 
+    def _noted_ik(self, target_pose_wxyz_xyz, prev_cfg=None):
+        """CaP-X's solver, asked as CaP-X's goto_pose asks it; the question
+        and the answer are noted for the IK lines."""
+        if prev_cfg is None:
+            answer = self._capx_ik(target_pose_wxyz_xyz=target_pose_wxyz_xyz)
+        else:
+            answer = self._capx_ik(target_pose_wxyz_xyz=target_pose_wxyz_xyz, prev_cfg=prev_cfg)
+        self._ik_asked.append((np.array(target_pose_wxyz_xyz, dtype=float),
+                               None if prev_cfg is None else np.array(prev_cfg, dtype=float),
+                               np.array(answer, dtype=float)))
+        return answer
+
+    def _hand_for(self, joints):
+        """Where the simulator's own model of the robot has the gripper body
+        when the arm's seven joints stand at these values, in the frame of
+        the robot's base (see the text at the top). Nothing is moved."""
+        import mujoco
+
+        env = self._env
+        simulator = env.robosuite_env
+        model, data = simulator.sim.model._model, simulator.sim.data._data
+        scratch = mujoco.MjData(model)
+        scratch.qpos[:] = data.qpos
+        scratch.qpos[simulator.robots[0]._ref_joint_pos_indexes] = np.asarray(joints, dtype=float)[:ARM_JOINTS]
+        mujoco.mj_kinematics(model, scratch)
+        base_turn = _matrix_of(scratch.xquat[env.base_link_idx])
+        return base_turn.T @ (np.array(scratch.xpos[env.gripper_link_idx]) - np.array(scratch.xpos[env.base_link_idx]))
+
+    def _ik_repeated(self, target, previous):
+        """The solver asked as CaP-X's planner asks it
+        (capx/serving/launch_pyroki_server.py:96-113): again with the last
+        answer as the previous one, until the answer no longer changes.
+        Returns the last answer, the number of questions and whether it
+        settled."""
+        for asked in range(1, IK_REPEATS + 1):
+            answer = np.array(self._capx_ik(target_pose_wxyz_xyz=target, prev_cfg=previous), dtype=float)
+            if np.allclose(answer, previous, atol=IK_SETTLED):
+                return answer, asked, True
+            previous = answer
+        return answer, IK_REPEATS, False
+
+    def _print_ik(self):
+        """One line for each question CaP-X's goto_pose just asked its solver
+        (see the text at the top). It asks the solver, reads values and
+        prints; it moves nothing and changes nothing CaP-X keeps."""
+        asked = list(self._ik_asked)
+        self._ik_asked.clear()
+        for number, (target, previous, answer) in enumerate(asked, start=1):
+            # CaP-X's target is its point plus the offset turned with the hand (control.py:440 and :448).
+            point = target[4:] - _matrix_of(target[:4]) @ np.asarray(self._TCP_OFFSET, dtype=float)
+
+            def joints_hand_off(joints):
+                return [_shown(joints[:ARM_JOINTS]), "hand " + _shown(self._hand_for(joints)),
+                        "off " + _off_mm(self._hand_for(joints), point)]
+
+            fields = [f"{check.IK_MARK} goto_pose {number} of {len(asked)}", "asked " + _shown(point)]
+            answer_fields = joints_hand_off(answer)
+            if previous is None:
+                fields += ["previous -", "answer " + answer_fields[0], "step -"] + answer_fields[1:]
+                fields += ["repeated -", "alone -", "extra -"]
+            else:
+                steps = np.abs(answer[:ARM_JOINTS] - previous[:ARM_JOINTS])
+                fields += ["previous " + _shown(previous[:ARM_JOINTS]), "answer " + answer_fields[0],
+                           f"step {float(steps.max()):.4f} joint {int(steps.argmax()) + 1}"] + answer_fields[1:]
+                start = time.perf_counter()
+                again, questions, settled = self._ik_repeated(target, previous)
+                alone = np.array(self._capx_ik(target_pose_wxyz_xyz=target), dtype=float)
+                seconds = time.perf_counter() - start
+                again_fields, alone_fields = joints_hand_off(again), joints_hand_off(alone)
+                fields += [f"repeated {questions} {'settled' if settled else 'not-settled'} " + again_fields[0]]
+                fields += again_fields[1:] + ["alone " + alone_fields[0]] + alone_fields[1:]
+                fields += [f"extra {seconds:.3f} s"]
+            print(" | ".join(fields))
+
     @functools.wraps(FrankaControlApi.goto_pose)
     def goto_pose(self, position, quaternion_wxyz, z_approach=0.0):
+        self._ik_asked.clear()
         super().goto_pose(position, quaternion_wxyz, z_approach)
+        self._print_ik()
         self._print_arm_and_truth("goto_pose", position, z_approach)
 
     @functools.wraps(FrankaControlApi.open_gripper)

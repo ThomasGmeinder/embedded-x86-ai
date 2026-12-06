@@ -99,7 +99,10 @@ The settings files it can write (the first word of the command):
   After each of CaP-X's other four functions (goto_pose, open_gripper,
   close_gripper, home_pose) the module prints two lines: how far the arm's
   joints are from where CaP-X sent them, and the truth line of measure-truth
-  (scripts/capx_call_report.py reads the run's log).
+  (scripts/capx_call_report.py reads the run's log). After goto_pose it
+  prints before them one line for each time CaP-X asked its
+  inverse-kinematics solver (IK_MARK below): where the joint values CaP-X got
+  put the hand, beside the point asked for.
 
 Usage:
   capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> <CaP-X settings file> <CaP-X task file> <new settings file>
@@ -604,6 +607,12 @@ FIXES_API = "FrankaControlApiWithFixes"
 # goto_pose), how far each arm joint is from where CaP-X sent it, and the
 # limit below which CaP-X stops moving. capx_call_report.py reads it.
 ARM_MARK = "ARM"
+# The first word of the line that module prints, before the ARM line of a
+# goto_pose, for each time CaP-X's goto_pose asked its inverse-kinematics
+# solver: the point asked for, the joint values CaP-X was given as the
+# previous solution and the ones it got, where those put the hand, and the
+# same for two more answers asked for comparison only (see the module).
+IK_MARK = "IK"
 # The kinds whose program prints truth lines; one more follows the check lines.
 TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-grasp")
 
