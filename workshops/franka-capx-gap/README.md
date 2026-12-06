@@ -15,6 +15,14 @@ model running locally and nothing of mine added to either method.
 Both drive a simulated Franka Panda arm, which is why this is not part of the
 `so101-smolvla` workshop.
 
+Since 5 December 2026 the workshop also measures why CaP-X's cube stacking
+fails here and repairs it, one cause at a time. Those runs leave the
+baseline's rules; which ones, and how, is said under
+[Rules of the baseline](#rules-of-the-baseline). With the four repairs in
+place, programs written by GPT-OSS-20B on this computer stacked the cube in
+10 of 10 trials twice; with CaP-X as shipped they stacked 1 and 2 of 10 (see
+[Results in short](#results-in-short)).
+
 The results are in [RESULTS.md](RESULTS.md). What the two methods' papers and
 documents say beside them, and what GaP can add on a Franka arm, is in
 [RESEARCH.md](RESEARCH.md). Examples of CaP-X programs, written by a human and
@@ -74,7 +82,7 @@ flowchart TD
     CHECK --> RESULT["CaP-X's result for the trial:<br/>task completed, reward, video"]
 
     classDef repaired stroke-width:4px
-    class PROMPT,BOX,CGN repaired
+    class PROMPT,BOX,CGN,GOTO repaired
 ```
 
 Where each part is in CaP-X's code:
@@ -93,21 +101,29 @@ Where each part is in CaP-X's code:
 - **The functions:** `capx/integrations/franka/control.py`:
   `get_object_pose` `:139-277`, `sample_grasp_pose` `:279-415`, `goto_pose`
   `:417-501`, `home_pose` `:503-526`.
-- **Moving the arm:** there is no motion planner. `goto_pose` asks for one
-  inverse-kinematics solution and hands the seven joint angles to the
-  simulator's joint position controller, which is stepped until the joints
-  are together within 0.02 rad of them or 100 steps have passed
-  (`capx/envs/simulators/robosuite_base.py:174-208`).
+- **Moving the arm:** there is no motion planner. `goto_pose` asks the
+  inverse-kinematics server once per target (`control.py:450-458` and
+  `:477-485`; a loop that would ask again stands there commented out) and
+  hands the seven joint angles to the simulator's joint position controller,
+  which is stepped until the joints are together within 0.02 rad of them or
+  100 steps have passed (`capx/envs/simulators/robosuite_base.py:174-208`).
+  As shipped, that one answer was 1 to 58 mm beside the target for 15 of 60
+  targets in ten trials ([RESULTS.md](RESULTS.md), "Why the hand misses a
+  point").
 - **Simulator and verdict:** robosuite's `Stack`
   (`capx/envs/simulators/robosuite_cubes.py:87-100`); "task completed" is
   robosuite's own success check (`:195-197`).
 
 The baseline runs of this README use this stack unchanged. The repair runs of
-6 December 2026 (see [RESULTS.md](RESULTS.md)) replace the three parts drawn
-with a thick border, with nothing of CaP-X edited: one key rule is added to
-the prompt; the cube's center and sides come from a box along the robot
-base's axes instead of the open3d box; and the grasp is straight down at that
-box's center instead of Contact-GraspNet's.
+6 December 2026 (see [RESULTS.md](RESULTS.md)) change the four parts drawn
+with a thick border. Three are replaced with nothing of CaP-X edited: one key
+rule is added to the prompt; the cube's center and sides come from a box
+along the robot base's axes instead of the open3d box; and the grasp is
+straight down at that box's center instead of Contact-GraspNet's. The fourth
+is a change to CaP-X's own `goto_pose`, applied only inside a run's
+container: it asks the inverse-kinematics server again until the answer no
+longer changes, and gives it the arm's joints when there is no earlier
+answer.
 
 ## What the Ryzen AI APU does here
 
@@ -195,6 +211,24 @@ were also run with Gemini as the picture model. Three things differ there:
 5. A relay of this workshop sends a picture request again when Google refuses
    it or does not answer. GaP itself is not edited.
 
+The CaP-X runs made since the evening of 4 December 2026 leave the rules too,
+on the user's order. [RESULTS.md](RESULTS.md) marks each of them, and none
+changes a figure of the baseline tables:
+
+6. CaP-X's settings with several turns and picture comparison were run with
+   `gemini-3.1-flash-lite` on Google's free tier as the program writer,
+   through the same relay; the picture comparison was answered by Gemma 4
+   E4B on this computer.
+7. Things of this workshop are added to CaP-X's runs: lines that measure, a
+   cube position and a grasp under CaP-X's own function names, and one rule
+   in the prompt. They reach CaP-X through a settings file written when a
+   run starts and through a module of this workshop that the settings file
+   names; no file of CaP-X is edited for them.
+8. One file of CaP-X is changed for the runs with the solver repair
+   (`issues/capx-goto-pose-repeat-solver.patch`). The change is applied
+   inside the run's container, which Ryzers removes after the run. The image
+   stays as built, and every run first checks that.
+
 ## Requirements against this computer
 
 Checked on 4 December 2026.
@@ -212,7 +246,8 @@ Checked on 4 December 2026.
 
 All details, logs and counting rules are in [RESULTS.md](RESULTS.md).
 
-CaP-X, red cube on green cube, 10 trials per setup:
+CaP-X as shipped, red cube on green cube, 10 trials per setup, 4 December
+2026:
 
 | Who writes the program | What finds the cubes | Stacked |
 |---|---|---|
@@ -227,12 +262,47 @@ CaP-X, red cube on green cube, 10 trials per setup:
 | GPT-OSS-20B, local | SAM 3, function set `FrankaControlApiReducedExampleless` | 1 of 10 |
 
 Published beside it: the CaP-X paper
-([arXiv 2603.22435](https://arxiv.org/abs/2603.22435), Table 4, simulation,
-100 trials) gives for Cube Stack 73 % for the human expert's program, 4 % for
-Qwen 2.5 Coder 7B and 44 % for that model after the paper's own training. The
-paper evaluates GPT-OSS-20B too, but its text holds no Cube Stack number for
-that model (the per-model results are in charts), so none is quoted here. Ten trials are few:
-8 of 10 here and 73 of 100 there do not contradict each other.
+([arXiv 2603.22435](https://arxiv.org/abs/2603.22435), simulation, 100 trials
+per figure). Its Table 4 gives for Cube Stack 73 % for the human expert's
+program, 4 % for Qwen 2.5 Coder 7B and 44 % for that model after the paper's
+own training. Its Figure 17 (page 27) gives GPT-OSS-20B 83 % with the
+simulator's values and 29 % with the cubes found by perception models, and
+the human program 98 % and 73 %. Ten trials are few: 9 and 2 of 10 here do
+not contradict 83 and 29 of 100 there, nor do 8 of 10 and 73 of 100.
+
+With this workshop's repairs (6 December 2026), beside the same setups
+without them (3 to 5 December). SAM 3 finds the cubes in every row; each cell
+lists every ten-trial run of that kind (the single trials run first to time
+each kind are in [RESULTS.md](RESULTS.md)):
+
+| Who writes the program | Repairs in place | Stacked |
+|---|---|---|
+| CaP-X's reference program | None (four of the six runs with this workshop's measuring lines at the end) | 4, 5, 5, 6, 8 and 9 of 10 |
+| CaP-X's reference program | Cube position | 5, 6 and 6 of 10 |
+| CaP-X's reference program | Cube position, grasp | 10 of 10, three times |
+| CaP-X's reference program | Cube position, grasp, solver question | 10 of 10 |
+| GPT-OSS-20B, local | None | 1 and 2 of 10 |
+| GPT-OSS-20B, local | Cube position, grasp | 6 and 3 of 10 |
+| GPT-OSS-20B, local | Cube position, grasp, prompt rule | 9 and 10 of 10 |
+| GPT-OSS-20B, local | Cube position, grasp, prompt rule, solver question | 10 and 10 of 10 |
+
+- **Cube position:** the center and sides of a box along the robot base's
+  axes around the depth points under SAM 3's mask, in place of the box that
+  CaP-X lets open3d fit. The fitted box's center was 7 to 17 mm from the
+  cube's center and moved by millimeters when the points were moved by
+  0.001 mm; the box along the base's axes was within 1.5 mm in each
+  direction, the same every time.
+- **Grasp:** straight down at that center, with the hand turned so that the
+  fingers close on two opposite faces, in place of the grasp CaP-X takes
+  from Contact-GraspNet.
+- **Prompt rule:** "After releasing the cube, retract the gripper straight up
+  (at least +0.1m in Z) before any other motion." CaP-X's reference program
+  does this; its prompt never says so. Filed as
+  [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40).
+- **Solver question:** the change to `goto_pose` described under the diagram.
+  With it the solver's answer put the hand on the target for 122 of 122
+  targets, against 45 of 60 before. Ten trials cannot show a gain in stacked
+  trials against 9 and 10 of 10, and none is claimed.
 
 GaP, its two shipped graphs:
 
@@ -273,13 +343,40 @@ no success percentage for these graphs. Its own bar for claiming one is
 - `scripts/gap_generate_graph_in_ryzers.sh`: has the local model write a graph
   with `gap generate` and validates it.
 - `scripts/ryzers_base_with_company_certificates.Dockerfile`: the base image.
+- `scripts/capx_cubes_gemini_writer_gemma_pictures.sh` (on the computer) and
+  `scripts/capx_cubes_gemini_writer_in_ryzers.sh` (in the container): the
+  CaP-X runs since the evening of 4 December, one to ten trials of a named
+  kind with a time limit. Despite their names they also start the kinds of
+  run that ask no hosted model. `scripts/capx_run_watch.py` prints
+  progress lines for each trial and stops a run in which nothing is written
+  any more; `scripts/capx_stall_snapshot.py` records the container's processes
+  when CaP-X has finished.
+- `scripts/capx_stack_check_config.py`: writes the settings file for each
+  kind of run from CaP-X's own settings file.
+- `scripts/capx_franka_api_with_fixes.py`: this workshop's cube position and
+  straight-down grasp under CaP-X's function names, and the lines printed
+  after every motion and every question to the solver.
+- `scripts/capx_truth_report.py`, `capx_call_report.py`,
+  `capx_solver_report.py`, `capx_sam3_probe_report.py` and
+  `capx_sam3_box_sensitivity.py`: read a run's log or saved records and
+  print the tables that [RESULTS.md](RESULTS.md) quotes.
+- `scripts/capx_solver_patch_in_ryzers.sh`: checks that CaP-X's `goto_pose`
+  in the image is as released and applies the solver patch inside a
+  container. `scripts/capx_solver_patch_check.sh` and
+  `capx_patched_goto_pose_check.py`: eight tests of the patched function in
+  the image. `scripts/capx_solver_start_check.py`: asks CaP-X's solver alone
+  for 490 targets, without a simulator.
+- `tests/`: the unit tests of all of these (198 tests).
+- `runs/` (not in git): the log, record and reports of every run since the
+  evening of 4 December.
 - `issues/`: reports to the methods' own repositories, each with the proposed
   change as a patch file; each file says at its top whether it was filed. So
   far: `capx-task-prompt-retract-after-release.md` and `.patch`, the one key
   rule of 6 December as a change to CaP-X's own task file, filed as
   [CaP-X issue 40](https://github.com/capgym/cap-x/issues/40);
   `tests/test_capx_prompt_patch.py` fails when the patch and the rule the
-  runs sent differ.
+  runs sent differ. And `capx-goto-pose-repeat-solver.md` and `.patch`, the
+  change to `goto_pose`; a draft, not filed.
 - `third_party/Ryzers` (not in git): the Ryzers clone, with the results under
   `packages/robotics/capx/outputs` and `packages/robotics/gap/outputs`.
 - `.venv-ryzers` (not in git): the Python environment with the `ryzers`
@@ -296,6 +393,26 @@ cp ../../scripts/capx_stack_cubes_in_ryzers.sh llamacpp_cache/
 
 Add the word `reference` to run CaP-X's own human-written program instead of
 one written by the language model.
+
+## Running CaP-X with the repairs
+
+From this folder, in a terminal (the container needs one). Ten trials in
+which GPT-OSS-20B writes the programs, with the cube position, the grasp, the
+prompt rule and the solver repair; 918 is the time limit in seconds:
+
+```bash
+bash scripts/capx_cubes_gemini_writer_gemma_pictures.sh 10 918 gpt-oss-fixes solver-patch
+```
+
+Without the word `solver-patch` CaP-X's `goto_pose` stays as released. The
+two runs of 6 December took 445 and 389 seconds. The run's log, record and
+progress lines are written to `runs/<name of the run>/`; no hosted service is
+asked. The reports for a run:
+
+```bash
+python3 scripts/capx_call_report.py runs/<name of the run>/container.log
+python3 scripts/capx_solver_report.py runs/<name of the run>/container.log
+```
 
 ## Running GaP
 
@@ -331,7 +448,10 @@ Writing a graph needs the server with four slots (replace `8192 1` by
 
 It took 18 minutes here and ended without a valid graph.
 
-The relay's tests:
+## Tests
+
+The workshop's unit tests (198 tests, about 16 seconds here; no container and
+no model is started):
 
 ```bash
 python3 -m unittest discover -s tests -v

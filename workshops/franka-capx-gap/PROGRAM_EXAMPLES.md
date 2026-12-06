@@ -21,7 +21,10 @@ A program comes from one of two places:
   it; no language model is asked.
 - **A language model writes it,** new for every trial. The model gets a
   prompt: the goal, a list of "Key rules" and the descriptions of the
-  functions. It does not get the human's program.
+  functions. It does not get the human's program. The goal and the Key
+  rules are a fixed text in the same task file as the human's program
+  (it calls it `PROMPT`); that file has one commit in CaP-X's history,
+  its release of 24 March 2026 (`823fcc5`).
 
 Every program below is copied character for character, either from CaP-X's
 source (commit `53e9966`) or from the file `code.py` that CaP-X saved for
@@ -43,7 +46,8 @@ are from [RESULTS.md](RESULTS.md).
 | Cube stacked, CaP-X as shipped, cubes found with SAM 3 | 4 to 9 of 10 (six runs of ten trials) | 1 and 2 of 10 (GPT-OSS-20B) |
 | Cube stacked, CaP-X as shipped, cubes taken from the simulator | 10 of 10 | 9 of 10 (GPT-OSS-20B) |
 | Cube stacked, with this workshop's cube position and grasp | 31 of 31 | 6 of 10 and 3 of 10 (GPT-OSS-20B) |
-| The same, with one rule added to the prompt (L3) | not needed | 9 of 10 (GPT-OSS-20B, one run of ten trials) |
+| The same, with one rule added to the prompt (L3) | not needed | 9 and 10 of 10 (GPT-OSS-20B) |
+| The same, with CaP-X's `goto_pose` changed to ask its joint solver again, starting from the arm's joints | 10 of 10 | 10 and 10 of 10 (GPT-OSS-20B) |
 
 ## Programs written by a human
 
@@ -441,8 +445,39 @@ What to notice:
   retract after the release. A function that sounds safe (`home_pose`) then
   fills the gap, and the cube is knocked off (L2).
 - The repair that worked was to say the missing step in the prompt, in the
-  place CaP-X provides for it (L3): 9 of 10 against 6 and 3 of 10, in one run
-  of ten trials.
-- What the examples do not show: the lost trial of the 9 of 10. It was lost at
-  the grasp of a cube far from the robot, with a correct program; see
-  [RESULTS.md](RESULTS.md), section "One rule added to CaP-X's prompt".
+  place CaP-X provides for it (L3): 9 and 10 of 10 against 6 and 3 of 10, two
+  runs of ten trials each. The rule is reported to CaP-X as
+  [issue 40](https://github.com/capgym/cap-x/issues/40).
+- Other writers make that step unprompted. Two programs by Gemini-3-Pro that
+  the CaP-X paper ([arXiv 2603.22435](https://arxiv.org/abs/2603.22435))
+  prints in full, for other stacking tasks and with CaP-X's low-level
+  functions, both move the hand up after the release (the lines are taken
+  from the PDF's text). Appendix I.1, page 51:
+
+  ```python
+      # Move to Place
+      execute_pose_move(place_pose)
+      open_gripper()
+
+      # Move to Post-Place (Lift Up)
+      execute_pose_move(pre_place)
+  ```
+
+  Appendix I.2, page 54:
+
+  ```python
+      # Open gripper
+      open_gripper()
+
+      # Move back up
+      joints = solve_ik(hover_pos, place_quat)
+      move_to_joints(joints)
+  ```
+
+- What the examples do not show: a correct program can still lose the trial.
+  The lost trial of the 9 of 10 was lost at the grasp of a cube far from the
+  robot: the hand stopped 27 mm beside the point the program sent it to. The
+  cause was CaP-X's `goto_pose`, which asks its joint solver once per point;
+  with that repaired in CaP-X itself the same kind of program stacked 10 of
+  10 twice. See [RESULTS.md](RESULTS.md), sections "One rule added to CaP-X's
+  prompt" and "The repair in CaP-X itself".
