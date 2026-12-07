@@ -38,6 +38,13 @@ run here.
   smaller than the paper's, which the measurements here cannot separate from
   the first limit; and the published success on cubes is lower than the
   paper's headline once a cube really has to move.
+- **More training is not the remedy.** The authors of arXiv 2610.01224
+  (Kyoto University and Fujitsu) trained LeWM, at the size used here, on
+  20,000 demonstrations of robosuite's stacking task: its embedding then
+  holds where the cubes are to 1 to 2 cm, but in the trials in which a cube
+  has to move to a goal 25 steps ahead it succeeds in only 16.1 %, and in
+  about 23 % when the cubes' positions are added as a training target
+  ([details](#more-training)).
 - **What AMI has published since** addresses the first two limits, each on
   benchmarks with one cube or none:
   - H-JEPA stacks several LeWMs, each predicting further ahead, and plans
@@ -98,7 +105,8 @@ LeWM when little of the picture moves (listed in
 With 20,000 demonstrations of robosuite's stacking task, the authors of
 arXiv 2610.01224 read a resting cube from an unmodified LeWM to about 1 cm
 (median); RESULTS.md takes this as making the small training here the
-better supported cause.
+better supported cause of this limit. What it means for success is in
+"Too little training here; with far more, success stays low" below.
 
 ### One goal picture and a short horizon do not lead to a pick and place or a stack
 
@@ -114,12 +122,51 @@ a short horizon never finds attractive. H-JEPA (below) measures the same
 thing: the distance to the goal in the embedding of a LeWM-like lowest level
 does not fall steadily even along an expert's path.
 
-### Too little training to separate the causes
+<a id="more-training"></a>
+### Too little training here; with far more, success stays low
 
-This run made 3.3 % of the paper's gradient steps on 10.5 % of its amount of
-data, on a learning-rate schedule laid out for 3 epochs. The measurements
-here cannot tell whether the cube limit above comes from this or from LeWM
-itself ([RESULTS.md: The cause](RESULTS.md#the-cause-as-far-as-it-is-measured)).
+Measured here: this run made 3.3 % of the paper's gradient steps on 10.5 %
+of its amount of data, on a learning-rate schedule laid out for 3 epochs.
+The measurements here cannot tell whether the cube limit above comes from
+this or from LeWM itself
+([RESULTS.md: The cause](RESULTS.md#the-cause-as-far-as-it-is-measured)).
+
+Published: Hara (Kyoto University) and Suzuki (Fujitsu), arXiv 2610.01224,
+not AMI, trained an unmodified LeWM from scratch, with no pretraining, for
+10 epochs on 20,000 demonstrations of robosuite's stacking task made with
+MimicGen (2,196,344 pictures of 224 pixels). The model and planner are the
+same size as this workshop's: a ViT-Tiny encoder, 192 numbers, CEM with 300
+action sequences, the best 30 kept, 30 rounds. It was trained at this one
+amount of data only, so the paper shows no curve of success against the
+amount of data. Its test: 2,000 trials, each starting at a state of a
+training demonstration (not a held-out one) with the picture 25 steps later
+as the goal, 50 steps allowed; success when both cubes are within 4 cm and
+the hand within 2 cm of where they are in the goal picture.
+
+- **The cubes are learned.** On 5,000 pictures not used in training, a
+  straight-line fit on the embedding places the carried cube to 1.82 cm and
+  the resting cube to 0.96 cm (median), where always answering the same
+  position gives 7.56 and 6.96 cm (Table 7). The hand is placed to 3.15 cm,
+  outside the 2 cm the test allows; the authors write that this error
+  "does not vanish with representation size or pretraining".
+- **Success stays low.** 44.8 % of the 980 trials in which only the hand has
+  to move, 16.1 % of the 1,020 trials in which a cube has to move 4 cm or
+  more, 30.1 % overall (Table 3).
+- **Better positions do not repair it.** An extra training loss that makes
+  the embedding hold the cubes' positions brings their error to 0.29 and
+  0.18 cm. It changes success by +6.76 points in the trials in which a cube
+  has to move (to about 23 %) and by −7.86 points in those in which only the
+  hand moves. Holding both the hand's and the cubes' positions gives +9.08
+  and +1.18 points; the paper's test does not count the +1.18 as a
+  difference. In the authors' words: "A more accurate readout does not by
+  itself raise the success rate."
+
+So the small training here may explain the cube limit above, but not the
+failure to place or stack: with about 29 times as many episodes, the cubes'
+positions are in the embedding and LeWM still moves a cube to a goal
+25 steps ahead in fewer than one trial in four. What is left points at the
+planning itself (one goal picture, a short horizon, the distance between
+embeddings as the only measure of progress), the second limit above.
 
 ### Published success on cubes is lower than the headline
 
@@ -298,12 +345,13 @@ fails. No arm, no cube.
 |---|---|---|---|
 | The embedding hardly holds a resting cube | Slow SVReg; LpWM's temporal loss (contact only); H-JEPA's inverse-dynamics loss when scenes vary | OGBench-Cube, one cube: small or no gain | no |
 | One goal picture and a short horizon | H-JEPA; ID-WM | H-JEPA on OGBench-Cube, 20-step grasp stretches: 32.0 to 60.0 % | no |
-| Too little training | none; arXiv 2610.01224 (not AMI) trained plain LeWM on 20,000 robosuite demonstrations | robosuite Stack: 16.1 % when a cube has to move | no |
+| Too little training | none from AMI. arXiv 2610.01224 (not AMI) trained plain LeWM on 20,000 robosuite stacking demonstrations: the cubes are held to 1 to 2 cm, success stays low | robosuite Stack, goal 25 steps ahead: 16.1 % when a cube has to move; about 23 % with the cubes' positions as an extra training target | no; 25-step stretches of stacking demonstrations, no whole stack |
 | Published success lower than the headline | none; LpWM's authors note that the 25-step Cube test may be too easy | – | – |
 
 So the published work makes two of the four limits smaller on one-cube
-tasks. A goal picture of a finished stack, 150 to 300 control steps away,
-with two cubes, is not tested anywhere in it.
+tasks, and arXiv 2610.01224 shows that removing the third, too little
+training, is not enough by itself. A goal picture of a finished stack,
+150 to 300 control steps away, with two cubes, is not tested anywhere in it.
 
 <a id="this-computer"></a>
 ## What could be tried on this computer (not run, not planned)
@@ -346,6 +394,10 @@ has to be repaired before any job of this workshop runs again.
   paper (arXiv 2611.35007), ID-WM (arXiv 2610.42146) and LpWM
   (arXiv 2608.22764). Figures in tables were read as text; the numbers of
   charts that the text does not repeat were not read.
+- Read in full on 7 December 2026, as the text of its arXiv page:
+  arXiv 2610.01224 ("Supervise What Decides Success"), for the section
+  "Too little training here; with far more, success stays low"; its tables
+  were read as text, its figures not.
 - Read: H-JEPA's README and `pyproject.toml` on GitHub and its model card on
   Hugging Face; Rift Capital's article "AMI Labs, eight months in"
   (11 November 2026).
