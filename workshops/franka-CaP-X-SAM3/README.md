@@ -3,9 +3,18 @@
 A simulated Franka Panda arm puts a red cube on a green cube. The program
 that moves the arm is written by a language model, with CaP-X
 (Code-as-Policy) as AMD's [Ryzers](https://github.com/AMDResearch/Ryzers)
-package ships it and four repairs that this workshop measured one by one.
-Every model runs on one AMD Ryzen AI Max+ PRO 395 chip; no hosted service is
-asked.
+package ships it and four repairs that this workshop measured one after the
+other. Every model runs on one AMD Ryzen AI Max+ PRO 395 chip; no hosted
+service is asked.
+
+> **What we fixed in CaP-X, and what each fix gained in cube stacking:
+> [RESEARCH.md, "What we fixed"](RESEARCH.md#what-we-fixed-and-what-each-fix-gained-in-cube-stacking).** With CaP-X as shipped,
+> programs written by GPT-OSS-20B stacked the cube in 3 of 20 trials; with the
+> four repairs, in 20 of 20. For each repair the section names the codebase
+> and the lines it applies to, what was wrong, what was changed and where, and
+> the stacked trials it added. It also tests the suspicion that the gap to
+> CaP-X's human-written program is due to back prompting
+> ([that section](RESEARCH.md#is-the-gap-to-the-human-program-due-to-back-prompting-cap-xs-prompts-and-the-paper-set-beside-our-fixes)).
 
 ## Models evaluated
 
@@ -29,7 +38,7 @@ With CaP-X as shipped, the programs GPT-OSS-20B wrote stacked the cube in 1
 and 2 of 10 trials; the four things that lost the trials (the cube's
 position, the grasp, a step missing from the prompt, the question to the
 joint solver) and how each was fixed are in
-[RESEARCH.md: The problems found in CaP-X and in its prompt, and how they were fixed](RESEARCH.md#problems-and-fixes).
+[RESEARCH.md: What we fixed, and what each fix gained in cube stacking](RESEARCH.md#what-we-fixed-and-what-each-fix-gained-in-cube-stacking).
 
 ### Flow diagram
 
@@ -121,9 +130,9 @@ ten trials, not a choice among more.
 
 How many trials were stacked as the repairs were added one after the other
 is in
-[RESEARCH.md: Stacked trials with each repair added in turn](RESEARCH.md#stacked-per-repair);
+[RESEARCH.md: Stacked trials with each repair added in turn](RESEARCH.md#stacked-trials-with-each-repair-added-in-turn);
 what these counts can and cannot show is in
-[RESEARCH.md: How to read the counts of stacked trials](RESEARCH.md#reading-the-counts).
+[RESEARCH.md: How to read the counts of stacked trials](RESEARCH.md#how-to-read-the-counts-of-stacked-trials).
 
 To run it, from this folder, in a terminal (the container needs one). The
 numbers are the trials and the time limit in seconds:
@@ -266,7 +275,7 @@ with a VLM, which this workshop ran and then left out.
   CaP-X's fixed list of hosted models. GPT-OSS-20B would get no picture.
 
 The measurements are in
-[RESEARCH.md: Finding 6](RESEARCH.md#finding-6).
+[RESEARCH.md: Finding 6](RESEARCH.md#finding-6-a-picture-models-verdict-cannot-decide-when-the-stacking-is-finished).
 
 ## Summary of employed AI methods and models
 
@@ -301,7 +310,7 @@ joint angles. The key fact for each, with its source under
   planner in between.
 
 Where these results stop (one task, one simulator, one kind of object) is in
-[RESEARCH.md: Limits that this workshop measured](RESEARCH.md#limits).
+[RESEARCH.md: Limits that this workshop measured](RESEARCH.md#limits-that-this-workshop-measured).
 
 ## Compute placement
 
@@ -390,7 +399,7 @@ Checked on 4 December 2026 against what the Ryzers READMEs ask for:
 | Docker | Docker 29.1.3 on Ubuntu 24.04.5, kernel 7.0.0-38 | Yes |
 | Room for the images | `ryzerdocker:latest` 89.2 GB and `gap:latest` 84.9 GB; 2.3 TB free | Yes |
 | Approved access to `facebook/sam3` and a Hugging Face token | SAM 3 is already in the Hugging Face cache; no token is set while a run is made | Yes |
-| An OpenRouter key (CaP-X "Recommended Setup"; GaP for picture questions and graph writing) | None | Replaced by local model servers ([RESEARCH.md: Rules of the baseline](RESEARCH.md#baseline-rules)) |
+| An OpenRouter key (CaP-X "Recommended Setup"; GaP for picture questions and graph writing) | None | Replaced by local model servers ([RESEARCH.md: Rules of the baseline](RESEARCH.md#rules-of-the-baseline)) |
 | GPT-OSS-20B, about 12 GB (CaP-X "Local LLM: llama.cpp") | In the Hugging Face cache; 94 GiB of memory shared by processor and graphics | Yes |
 
 What has to be on the computer:
@@ -413,7 +422,7 @@ What has to be on the computer:
 
 The workshop began on 4 December 2026 as a baseline, CaP-X and GaP exactly as
 Ryzers ships them; the rules of that baseline and where later runs leave
-them are in [RESEARCH.md: Rules of the baseline](RESEARCH.md#baseline-rules).
+them are in [RESEARCH.md: Rules of the baseline](RESEARCH.md#rules-of-the-baseline).
 
 ## Other measured setups
 
@@ -440,10 +449,11 @@ path is a robot run: the commands under
 ## What is in this folder
 
 - [RESULTS.md](RESULTS.md): every run with its counts, and
-  [the four repairs in short](RESULTS.md#repairs).
-- [RESEARCH.md](RESEARCH.md): the models evaluated, the problems found in
-  CaP-X and in its prompt with their fixes, the other measured setups, and
-  what the papers and documents of CaP-X and GaP say beside the results.
+  [the four repairs in short](RESULTS.md#the-four-repairs-in-short-6-december-2026).
+- [RESEARCH.md](RESEARCH.md): the models evaluated,
+  [what we fixed in CaP-X and what each fix gained](RESEARCH.md#what-we-fixed-and-what-each-fix-gained-in-cube-stacking), the
+  test of the back prompting suspicion, the other measured setups, and what
+  the papers and documents of CaP-X and GaP say beside the results.
 - [PROGRAM_EXAMPLES.md](PROGRAM_EXAMPLES.md): CaP-X programs written by a
   human and written by a language model, side by side.
 - `media/`: the recording of the ten trials shown above.
@@ -585,4 +595,4 @@ papers measured, with the numbers read from their texts, is in
 - No report is open on: the box fit behind the cube position (repair 1), the
   grasp (repair 2), the step missing from the task prompt (repair 3; a draft
   is in `issues/`), and the faults listed at the end of
-  [the four repairs in short](RESULTS.md#repairs).
+  [the four repairs in short](RESULTS.md#the-four-repairs-in-short-6-december-2026).

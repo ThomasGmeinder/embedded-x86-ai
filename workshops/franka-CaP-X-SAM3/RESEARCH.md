@@ -29,11 +29,11 @@ What works and what does not, in short. Every count is in
 - **SAM 3 (Segment Anything Model 3) finds the cubes, and finds them
   right.** Its mask lay on the cube and was the same, pixel for pixel, for
   the same picture. The wrong cube position came from the step after it
-  ([the measurement](RESULTS.md#cause-box-fit)).
+  ([the measurement](RESULTS.md#why-cap-xs-cube-position-is-off-and-changes-although-sam-3-finds-the-cube-6-december-2026)).
 - **Contact-GraspNet, CaP-X's grasp planner, does not fit this task.** Its
   grasps were off the cube's center and tilted; the reference program lost
   most of its failed trials there. For the cubes a straight-down grasp takes
-  its place ([the measurement](RESULTS.md#repair-grasp)).
+  its place ([the measurement](RESULTS.md#the-reference-program-with-a-straight-down-grasp-instead-of-cap-xs-grasp-planner-6-december-2026)).
 - **OWLv2 with SAM 2**, the other way CaP-X ships to find the cubes, was
   measured as shipped only (1 and 3 of 10 with GPT-OSS-20B) and not repaired.
 - **A picture model as the judge of the stacking.** CaP-X's settings with
@@ -57,32 +57,182 @@ What works and what does not, in short. Every count is in
   a local picture model; writing a new graph with a small local model failed
   ([Other measured setups](#other-measured-setups)).
 
+<a id="fixes"></a>
 <a id="problems-and-fixes"></a>
-## The problems found in CaP-X and in its prompt, and how they were fixed
+## What we fixed, and what each fix gained in cube stacking
 
-With CaP-X as shipped, the programs GPT-OSS-20B wrote stacked the cube in 1
-and 2 of 10 trials, and CaP-X's own human-written reference program in 4 to 9
-of 10. Four things lost the trials: three in CaP-X's functions and one in
-its prompt. Each was measured on its own before it was repaired. With all
-four repaired, GPT-OSS-20B's programs stacked the cube in 10 of 10 trials,
-twice.
+**The short answer.** CaP-X as shipped loses most cube stacking trials for
+four reasons. Three are faults in CaP-X's functions: where the cube is taken
+to be, how the hand grasps it, and how the arm is told to reach a point. One
+is a missing sentence in CaP-X's prompt: what to do after the cube is let
+go. We repaired all four. With CaP-X as shipped, programs written by
+GPT-OSS-20B, a small language model that runs on this computer, stacked the
+cube in 3 of 20 trials (two runs of ten). With all four repairs they stacked
+it in 20 of 20 (two runs of ten). CaP-X's own human-written reference
+program went from 37 of 60 trials (six runs of ten) to 10 of 10.
 
-This chapter says what was wrong and what was done. The measurements, the
-code of each repair and its tests are in `RESULTS.md`,
-[The four repairs in short](RESULTS.md#repairs). What the CaP-X paper and
-CaP-X's repository say about the same four things is in
-[Finding 7](#finding-7).
+**How to read the gains.** The repairs were added one on top of the other,
+in the order they were found, and every step was measured in runs of ten
+trials. Only repair 1 was also measured alone. "Gain" below therefore means
+what that step added to the repairs before it, counted in stacked trials.
+Ten trials per run show a large gain and cannot show a small one
+([how to read the counts](#reading-the-counts)).
 
-| | Problem in CaP-X as shipped | How it was fixed | What the fix gained (ten trials per run) |
+| | What was fixed | Where in CaP-X (commit `53e9966`) | GPT-OSS-20B stacked, before → after | CaP-X's reference program stacked, before → after |
+|---|---|---|---|---|
+| [1](#fix-1) | The cube's position | `get_object_pose`, [control.py:139-277](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L139-L277) | 3 of 20 → 9 of 20 (repairs 1 and 2 were added together for this writer) | 37 of 60 → 17 of 30: no gain alone |
+| [2](#fix-2) | The grasp | `sample_grasp_pose`, [control.py:279-415](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L279-L415) | (together with repair 1, above) | 17 of 30 → 30 of 30 |
+| [3](#fix-3) | The prompt: what to do after the release | the prompt, [franka_pick_place.py:3-16](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/franka/franka_pick_place.py#L3-L16) | 9 of 20 → 19 of 20 | not run: it already moves up after the release |
+| [4](#fix-4) | The question to the joint solver | `goto_pose`, [control.py:417-501](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L417-L501) | 19 of 20 → 20 of 20: no gain claimed | 30 of 30 → 10 of 10: nothing left to gain |
+
+The measurements behind every count, the code of each repair and its tests
+are in `RESULTS.md`, [The four repairs in short](RESULTS.md#the-four-repairs-in-short-6-december-2026). What the
+CaP-X paper and CaP-X's repository say about the same four things is in
+[Finding 7](#finding-7). Whether the gap between the human program and the
+language model's programs comes from back prompting is tested in
+[its own section](#back-prompting).
+
+### The codebases the repairs apply to
+
+| Codebase | Version | What the repairs touch in it | Edited? |
 |---|---|---|---|
-| 1 | **The cube's position.** CaP-X lets open3d fit a box around the depth points under SAM 3's mask. The fitted box's center lay 7 to 17 mm from the cube's center and changed when the points were moved by 0.001 mm. SAM 3 was not the cause | A box along the axes of the robot's base around the same points. Its center is within 1.5 mm of the cube's center in each direction, the same every time | The position is right. Alone it gained no trial: the reference program stacked 5, 6 and 6 of 10, because its trials were lost at the grasp |
-| 2 | **The grasp.** CaP-X takes the best-scored grasp of its grasp planner (Contact-GraspNet). The grasps were 2 to 35 mm off the cube's center and tilted 6 to 66 degrees | The gripper comes straight down at the measured center, turned so that the two fingers close on two opposite faces | Reference program: 31 of 31 trials, against 17 of 31 with the planner |
-| 3 | **The prompt.** Nothing in it says what to do after the cube is released. The written programs sent the arm to its home pose at once, and the hand took the cube off again | One rule added to the prompt: move the gripper straight up first | GPT-OSS-20B: 9 and 10 of 10, against 6 and 3 of 10 without the rule |
-| 4 | **The question to the joint solver.** CaP-X's `goto_pose` asks its inverse-kinematics solver (the program that turns a point for the hand into angles for the arm's seven joints) once per point. One answer could leave the hand up to 58 mm beside the point | `goto_pose` asks again until the answer no longer changes, and tells the solver where the arm stands when there is no earlier answer | Every answer put the hand on its point (0 of 122 off, against 15 of 60). Stacked 10 and 10 of 10; no gain in stacked trials is claimed against 9 and 10 of 10 |
+| **CaP-X**, [capgym/cap-x](https://github.com/capgym/cap-x) | commit [`53e9966`](https://github.com/capgym/cap-x/commit/53e9966d7a8e2fa7494676772bccc35280f5c0ed), the one inside the Ryzers image (a merge of 9 April 2026) | Repair 1: `get_object_pose`, [control.py:139-277](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L139-L277). Repair 2: `sample_grasp_pose`, [control.py:279-415](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L279-L415). Repair 3: the task prompt, [franka_pick_place.py:3-16](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/franka/franka_pick_place.py#L3-L16); a settings file may replace it ([base.py:106-110](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/base.py#L106-L110)) and CaP-X adds the function descriptions after it ([base.py:139-151](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/base.py#L139-L151)). Repair 4: `goto_pose`, [control.py:417-501](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L417-L501), and CaP-X's own repeat function `solve_ik_with_convergence`, [common.py:66-98](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/common.py#L66-L98) | Repairs 1 to 3: no file is edited; a run's settings file hands CaP-X the replacements. Repair 4: one patch to `control.py`, applied only inside a run's container |
+| **Open3D**, [isl-org/Open3D](https://github.com/isl-org/Open3D), a library for 3D data | the version in the image (not read here) | Repair 1: CaP-X calls its `get_oriented_bounding_box()` at `control.py:248`, and the box it returned was the wrong one | No |
+| **Contact-GraspNet**, CaP-X's build [uynitsuj/contact_graspnet_pytorch](https://github.com/uynitsuj/contact_graspnet_pytorch) of NVIDIA's [NVlabs/contact_graspnet](https://github.com/NVlabs/contact_graspnet) | the build CaP-X uses | Repair 2: the grasp planner behind `sample_grasp_pose`, which takes its best-scored grasp (`control.py:393`) | No. Its server is still started; no grasp is asked from it |
+| **PyRoKI**, [chungmin99/pyroki](https://github.com/chungmin99/pyroki), a kinematics solver | the version in the image (not read here) | Repair 4: the joint solver, which CaP-X serves from [launch_pyroki_server.py](https://github.com/capgym/cap-x/blob/53e9966/capx/serving/launch_pyroki_server.py) | No |
+| **Ryzers**, [AMDResearch/Ryzers](https://github.com/AMDResearch/Ryzers) | commit `1c7893b`; package [packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx) | Builds the image that holds CaP-X | No |
+| **This workshop** | this folder | Where the repairs live: `scripts/capx_stack_check_config.py`, `scripts/capx_franka_api_with_fixes.py`, `scripts/capx_solver_patch_in_ryzers.sh` and the two patch files in `issues/` | – |
 
-Repairs 1 to 3 edit no file of CaP-X: they reach it through a run's
-settings file. Repair 4 is one patch to one file of CaP-X, applied only
-inside a run's container.
+<a id="fix-1"></a>
+### Repair 1: the cube's position
+
+- **What it applies to.** CaP-X's `get_object_pose`
+  ([control.py:139-277](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L139-L277)).
+  SAM 3 (Segment Anything Model 3) gives a mask of the cube; CaP-X takes the
+  depth points under it, drops outlying points (line 246) and lets Open3D fit
+  a box around them with `get_oriented_bounding_box()` (line 248). The box's
+  center and side lengths are the answer.
+- **What was wrong.** The fitted box's center lay 7 to 17 mm from the cube's
+  center, the box was turned by 39 to 61 degrees against the upright cube,
+  and the center changed when the points were moved by 0.001 mm. SAM 3 was
+  not the cause: its mask lay on the cube and was the same, pixel for pixel,
+  for the same picture. Also, the first picture of a trial shows both cubes
+  11.5 mm above where they rest, because CaP-X lets them fall after the reset
+  without renewing its observation.
+- **What we changed.** The camera picture is renewed, SAM 3 is asked as CaP-X
+  asks it, and the box is taken along the axes of the robot's base around the
+  same points.
+- **Where our change is.** `base_box_object_pose` in
+  `scripts/capx_stack_check_config.py`, handed to the written program under
+  CaP-X's own name `get_object_pose` by the class `FrankaControlApiWithFixes`
+  in `scripts/capx_franka_api_with_fixes.py`. No file of CaP-X is edited.
+- **What it gained.** The position is right: the box's center is within 1.5
+  mm of the cube's center in each direction, the same every time (before: 7
+  to 17 mm off and changing). In stacked trials it gained nothing by itself:
+  the reference program stacked 5, 6 and 6 of 10 against 4 to 9 of 10, because
+  its trials were then lost at the grasp ([repair 2](#fix-2)).
+- **Reported to CaP-X.** Not yet. Measurements:
+  [why the position is off](RESULTS.md#why-cap-xs-cube-position-is-off-and-changes-although-sam-3-finds-the-cube-6-december-2026) and
+  [the reference program with the new position](RESULTS.md#the-reference-program-with-the-cube-position-taken-without-the-box-fit-6-december-2026).
+
+<a id="fix-2"></a>
+### Repair 2: the grasp
+
+- **What it applies to.** CaP-X's `sample_grasp_pose`
+  ([control.py:279-415](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L279-L415)).
+  It asks the grasp planner Contact-GraspNet and takes the best-scored grasp
+  (line 393). CaP-X's own setup with the simulator's exact values grasps
+  differently: at the cube's center with the hand straight down
+  ([control_privileged.py:93-110](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control_privileged.py#L93-L110)).
+- **What was wrong.** In ten trials the grasp point was 2 to 19 mm from the
+  red cube's center in nine and 35 mm in one, and the gripper was tilted 6 to
+  31 degrees against straight down in nine and 66 degrees in one. Of the
+  reference program's 14 failed trials with repair 1 in place, 9 were lost at
+  the grasp and 4 when the tilted hand turned back after the cube was set
+  down.
+- **What we changed.** The gripper comes straight down at the cube's center
+  from repair 1, turned about the vertical so that the two fingers close on
+  two opposite faces of the cube.
+- **Where our change is.** `top_grasp_pose` in
+  `scripts/capx_stack_check_config.py`, handed to the program as
+  `sample_grasp_pose` by the same class. No file of CaP-X is edited.
+  Contact-GraspNet's server is still started; no grasp is asked from it.
+- **What it gained.** The reference program stacked 10 of 10 three times
+  (30 of 30), against 5, 6 and 6 of 10 with repair 1 alone; on the same
+  morning 31 of 31 trials with the straight-down grasp against 17 of 31 with
+  the planner. Its limit: it fits an object that stands flat, is narrower than
+  the open gripper and can be reached from above ([limits](#limits)).
+- **Reported to CaP-X.** Not yet. Measurements:
+  [the straight-down grasp](RESULTS.md#the-reference-program-with-a-straight-down-grasp-instead-of-cap-xs-grasp-planner-6-december-2026).
+
+<a id="fix-3"></a>
+### Repair 3: one sentence in the prompt
+
+- **What it applies to.** The text CaP-X sends the program writer: `PROMPT`
+  in
+  [franka_pick_place.py:3-16](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/franka/franka_pick_place.py#L3-L16),
+  whose six "Key rules" are lines 8 to 13. A run's settings file may replace
+  it with its own `prompt`
+  ([base.py:106-110](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/base.py#L106-L110)).
+- **What was wrong.** None of the six rules says what to do after the cube is
+  released. CaP-X's own human-written reference program, in the same file,
+  moves the gripper 0.1 m straight up there
+  ([lines 44-47](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/franka/franka_pick_place.py#L44-L47)).
+  The programs GPT-OSS-20B wrote went to the home pose instead, 23 of 32 of
+  them straight from the release. `home_pose()` moves all seven joints at
+  once, so the hand does not rise first: in the one run that measured it,
+  that move knocked 6 of 7 well-placed cubes off the green cube.
+- **What we changed.** One line was added as the last Key rule: "After
+  releasing the cube, retract the gripper straight up (at least +0.1m in Z)
+  before any other motion."
+- **Where our change is.** `RETRACT_RULE` and `prompt_with_retract_rule` in
+  `scripts/capx_stack_check_config.py`, handed to CaP-X through the settings
+  file's `prompt`; as a change to CaP-X's own task file in
+  `issues/capx-task-prompt-retract-after-release.patch`.
+- **What it gained.** GPT-OSS-20B stacked 9 and 10 of 10 with the rule,
+  against 6 and 3 of 10 without it. All 22 programs of the first four runs
+  with the rule moved the gripper up first, and no cube was knocked off. The
+  reference program needs no rule, because it already moves up.
+- **Reported to CaP-X.** No report is open; a draft is in
+  `issues/capx-task-prompt-retract-after-release.md`. The prompt in detail,
+  and how it compares with CaP-X's other prompts and the paper:
+  [the prompt](#prompt-in-detail) and [back prompting](#back-prompting).
+  Measurements: [what the hand does at each move](RESULTS.md#what-the-hand-and-the-cube-do-at-each-move-of-a-gpt-oss-20b-program-6-december-2026)
+  and [the rule](RESULTS.md#one-rule-added-to-cap-xs-prompt-move-the-hand-up-after-releasing-the-cube-6-december-2026).
+
+<a id="fix-4"></a>
+### Repair 4: the question to the joint solver
+
+- **What it applies to.** CaP-X's `goto_pose`
+  ([control.py:417-501](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L417-L501)).
+  It asks the inverse-kinematics solver (PyRoKI, the program that turns a
+  point for the hand into angles for the arm's seven joints) once per point
+  and hands it the previous answer (lines 450-458 and 477-485). A loop that
+  would ask again stands in the file commented out (lines 461-471 and
+  488-498). CaP-X's own repeat function is
+  [`solve_ik_with_convergence`](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/common.py#L66-L98).
+- **What was wrong.** Given a previous answer, the solver moves a joint at
+  most 0.435 or 0.522 rad away from it. When a point needed a larger step, the
+  one answer left the hand beside the point: 15 of 60 points were 1 mm or
+  more off, up to 57.6 mm. A far cube needs the arm stretched, which is a
+  large step of the elbow, so far cubes are missed.
+- **What we changed.** `goto_pose` asks again with CaP-X's own function for
+  that, up to 15 times, until the answer no longer changes. When there is no
+  previous answer it gives the solver the joints the arm holds, as CaP-X does
+  for its LIBERO tasks.
+- **Where our change is.** `issues/capx-goto-pose-repeat-solver.patch`, a
+  change to CaP-X's `control.py`; the only place where this workshop changes
+  CaP-X itself. `scripts/capx_solver_patch_in_ryzers.sh` applies it inside a
+  run's container when the run is started with the word `solver-patch`; the
+  image stays as built.
+- **What it gained.** Every answer of the solver put the hand on its point (0
+  of 122 points off, against 15 of 60). Stacked: 10 and 10 of 10 against 9
+  and 10 of 10 before it. No gain in stacked trials is claimed: ten trials
+  cannot show one.
+- **Reported to CaP-X.**
+  [Issue 41](https://github.com/capgym/cap-x/issues/41). Measurements:
+  [why the hand misses a point](RESULTS.md#why-the-hand-misses-a-point-cap-x-asks-its-joint-solver-once-and-one-answer-may-not-move-a-joint-far-enough-6-december-2026) and
+  [the repair](RESULTS.md#the-repair-in-cap-x-itself-the-solver-is-asked-again-and-is-told-where-the-arm-stands-6-december-2026).
 
 <a id="stacked-per-repair"></a>
 ### Stacked trials with each repair added in turn
@@ -109,7 +259,7 @@ run first to time each kind are in `RESULTS.md`.
 ### How to read the counts of stacked trials
 
 The count of every ten-trial run is in the table above and in `RESULTS.md`,
-[The four repairs in short](RESULTS.md#repairs).
+[The four repairs in short](RESULTS.md#the-four-repairs-in-short-6-december-2026).
 
 - Twenty trials stacked out of twenty is two runs, not a success rate. The
   runs are too few to say how often a trial fails.
@@ -118,6 +268,7 @@ The count of every ten-trial run is in the table above and in `RESULTS.md`,
 - The CaP-X paper's figures for the same task, 100 trials each, are set
   beside these counts in [Finding 4](#finding-4).
 
+<a id="prompt-in-detail"></a>
 ### The prompt: what it holds, what it leaves out, and how the rule was added
 
 **What CaP-X sends the program writer** (read from the prompt CaP-X saved
@@ -175,10 +326,134 @@ called `get_object_pose`
 How many trials this gap costs was not measured, and nothing was changed
 for it.
 
+<a id="back-prompting"></a>
+### Is the gap to the human program due to back prompting? CaP-X's prompts and the paper, set beside our fixes
+
+**The hypothesis.** The large gap between CaP-X's human-written program and
+the programs a language model writes comes from back prompting. The human
+could try a program, read what went wrong and try again. The model writes one
+program and has no second try. Here "back prompting" means giving the model
+the result of its program (the text the program printed and its errors, or a
+description of the pictures) so that it can write again. The paper calls
+these settings M1 to M3.
+
+**What was read (7 December 2026).** The paper (arXiv 2603.22435, version 2),
+as text from its PDF: page 27 (Figure 17), appendix D, appendix H.4 with its
+Table 5 and appendix K.1; every passage quoted below was looked up again in
+that text. CaP-X's repository at commit `53e9966`: the task files for cube
+stacking and cube restacking, and `base.py`. No other published source of
+CaP-X's prompts was found, so the paper and the repository are the only
+sources of prompts here. Whether the prompts in the repository are the ones
+the paper's runs used is not known ([Finding 7](#finding-7)).
+
+**1. The human baseline is a feedback loop that ran before the test.** The
+paper (appendix K.1): the authors wrote one script per task and per setting
+and "iterated through normal trial-and-error—reading execution traces, fixing
+bugs, and updating the script—until the program achieved high reliability.
+Human-written code uses the same primitives as the model; what differs is the
+iterative refinement loop performed offline by a human." Cube stacking took
+"a few hours". The paper names the comparison itself as one "between static,
+single-turn code iterated on extensively by an experienced human and an
+interactive agent capable of online monitoring and recovery at deployment
+time". This agrees with the hypothesis.
+
+**2. Feedback at run time helps some models a great deal and this model
+hardly at all.** Cube stacking, percent of 100 trials stacked (the paper's
+Figure 17, page 27, read from the PDF; the full table is in
+[Finding 4](#finding-4)):
+
+| Who writes the program | S1: simulator's exact cube positions, one try | S2: cubes found by perception, one try | M1: S2 plus the text the program printed | M3: S2 plus a description of the pictures |
+|---|---|---|---|---|
+| Human expert | 98 | 73 | – | – |
+| Gemini-3-Pro | 97 | 37 | 67 | 87 |
+| GPT-5.2 | 95 | 45 | 69 | 73 |
+| GPT-OSS-120B | 98 | 48 | 51 | 83 |
+| **GPT-OSS-20B** | 83 | 29 | **30** | **51** |
+
+Text feedback (M1) changed the result for cube stacking by between -8 points
+(GPT-5.1, 48 to 40; o4-mini, 58 to 50) and +31 points (Claude Haiku 4.5, 10
+to 41); for GPT-OSS-20B by +1. The paper's text says feedback of the printed
+output "consistently improves performance across all models" and, further
+on, "in most models"; for this one task two of the twelve models lost. With a description of the pictures (M3) Gemini-3-Pro (87)
+passes the human program (73). The paper has no figure for the human program
+with feedback. So for large models back prompting does close the gap; for
+GPT-OSS-20B it does not, with text feedback.
+
+**3. The gap is widest where the model gets no feedback and the human had
+it.** With the simulator's exact positions (S1) the human program stacks 98 %
+and GPT-OSS-20B 83 %: 15 points apart. With the cubes found by perception
+(S2) it is 73 % against 29 %: 44 points. Both are one try, with no back
+prompting at run time. The human script of each setting was iterated in that
+setting (appendix K.1: "for each task and each tier"), so it can hold what
+its author found out about how perception and the functions behave; the
+model has to guess it. In this workshop, with CaP-X as shipped, the same gap appeared: the
+reference program stacked 37 of 60 trials (62 %) and GPT-OSS-20B 3 of 20
+(15 %).
+
+**4. What CaP-X's prompt carries of what the human program does.** The six
+Key rules of the cube stacking prompt
+([franka_pick_place.py:8-13](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/franka/franka_pick_place.py#L8-L13))
+set beside the human-written reference program in the same file:
+
+| CaP-X's prompt says | The reference program does |
+|---|---|
+| The extent is the full side length; use `extent[2]/2` (line 8) | Takes the extents (lines 20-21) and uses half of each (line 36) |
+| For placing, reuse the grasp quaternion (line 9) | `goto_pose(place_pos, pick_quat, ...)` (line 41) |
+| Always use `z_approach=0.1` (line 10) | Lines 25 and 41 |
+| After grasping, lift at least +0.2 m (line 11) | `post_pick_pos[2] += 0.2` (lines 27-30) |
+| The stacking height formula (line 12) | Line 36 |
+| Nothing is dropped from a height; descend with `z_approach` (line 13) | Lines 25 and 41 |
+| **Nothing** | **Moves the gripper +0.1 m up after the release (lines 44-47)** |
+
+Every step of the reference program but one is in the prompt as a rule. The
+step the program has after the release is not. The cube restacking task is
+the same: its prompt
+([franka_cube_restack.py:3-9](https://github.com/capgym/cap-x/blob/53e9966/capx/envs/tasks/franka/franka_cube_restack.py#L3-L9))
+has a goal, one sentence on using the cubes' extents for the placing height
+and no list of rules, and its reference program also has "# Retract after
+placing" (line 50), which the prompt does not mention. Repair 3 adds the
+missing step to the cube stacking prompt, so that the model is told what the
+reference program already does.
+
+**5. The authors added to prompts after seeing models fail, and a prompt for
+debugging did not help.** Appendix D: because "open source models" compiled
+poorly, "we added API usage examples in the docstring"; for cube stacking
+GPT-OSS-20B stacked 9 % with the examples (S3) and 4 % without (S4). Appendix
+H.4: a prompt that tells the model to verify and debug "did not empirically
+improve success rate": cube stacking 98 and 100 of 100, seven-task average
+68.29 and 65.43 %. Telling the model to check its work did not replace what
+the human found by running the program.
+
+**6. This workshop's counts, step by step**
+([the table](#stacked-per-repair)). With CaP-X as shipped the reference
+program stacked 4 to 9 of 10 and GPT-OSS-20B 1 and 2. With repairs 1 and 2
+(functions that serve both writers) the reference program stacked 10 of 10
+and GPT-OSS-20B 6 and 3. With repair 3, one sentence of the prompt,
+GPT-OSS-20B stacked 9 and 10. The part of the gap that belonged to the writer
+closed when the step that the reference program has and the prompt lacked was
+put in the prompt. No back prompting at run time was used in these runs.
+
+**Verdict.**
+
+- **In its literal form** (back prompting at run time closes the gap):
+  supported for large models, not for GPT-OSS-20B with text feedback (+1
+  point; +22 with a description of the pictures).
+- **In the form the paper itself states** (the human's advantage is iteration
+  during development): supported by the paper's own statement and by the
+  counts here. The reference program, the product of such iteration, has a
+  step the prompt lacks. Repairs 1, 2 and 4 fix functions for every writer,
+  and repair 3 puts that step in the prompt. In effect the four repairs are a
+  development-time iteration done once for this task, by us. That the
+  paper's authors found the same faults is not shown.
+- **Not tested.** GPT-OSS-20B with back prompting and the four repairs; the
+  human program with feedback (the paper leaves those cells empty); other
+  tasks; whether the paper's runs used the prompt in the repository. Every
+  count here is of runs of ten trials.
+
 ### Found on the way and not fixed
 
 These are listed with their places in CaP-X's code at the end of
-[The four repairs in short](RESULTS.md#repairs). None was reported to
+[The four repairs in short](RESULTS.md#the-four-repairs-in-short-6-december-2026). None was reported to
 CaP-X's authors.
 
 - The first picture of a trial is older than the simulator: it shows both
@@ -263,6 +538,13 @@ this file can show for it.
   Figure 17 (page 27) gives the result of every model in every test
   setting; see "The CaP-X paper's own figures for cube stacking" in
   [Finding 4](#finding-4).
+- Read on 7 December 2026 for [the back prompting section](#back-prompting)
+  and [the four repairs](#fixes): the paper's page 27 and appendices D, H.4
+  and K.1 as text from the PDF; CaP-X's task files for cube stacking and
+  restacking at commit `53e9966`, with every line number cited there, and
+  `control_privileged.py` lines 85 to 115 (which corrected the citation in
+  Finding 7 from lines 79 to 88 to lines 93 to 110). The links to CaP-X's
+  files in these two sections point at that commit.
 - Read on the evening of 6 December 2026 for [Finding 7](#finding-7),
   each as the text of the whole page (`pdftotext -layout`, one file per
   page): pages 3, 17, 27, 34, 40 to 43, 46, 48 to 51, 54 and 56 to 58 of
@@ -578,9 +860,9 @@ with it 9 of 10 trials stacked and none was finished wrongly.
 
 The record of every test named here is in `RESULTS.md`:
 [the runs](RESULTS.md#several-turns-with-picture-comparison-4-and-5-december-2026),
-[the picture models' answers](RESULTS.md#picture-model-tests),
-[what the position check printed](RESULTS.md#position-check-printed) and
-[the run with the check, program by program](RESULTS.md#position-check-run-detail).
+[the picture models' answers](RESULTS.md#the-two-picture-models-asked-about-saved-pictures-4-and-5-december-2026),
+[what the position check printed](RESULTS.md#what-the-position-check-printed-on-fixed-programs-4-december-2026) and
+[the run with the check, program by program](RESULTS.md#the-runs-with-the-position-check-program-by-program-5-december-2026).
 
 ### The run with CaP-X's settings unchanged, 4 December 2026
 
@@ -709,7 +991,7 @@ December. Writer, picture model and task were the same:
   import numpy at the program's end, and the writer then left the
   import out at the top. A sentence added to the first prompt removed
   that in a test of 20 programs without the robot
-  ([the programs one by one](RESULTS.md#position-check-run-detail)).
+  ([the programs one by one](RESULTS.md#the-runs-with-the-position-check-program-by-program-5-december-2026)).
 - What the comparison of the two days does not separate: besides the
   check, Gemma's picture detail differed (121 tokens per picture on 4
   December, 576 on 5 December), and whether the two runs start from the
@@ -744,7 +1026,7 @@ and no second judge for the descriptions. Further open points are under
 On 6 December 2026 this workshop measured four things in CaP-X as shipped
 that lose cube stacking trials, and repaired each. What was wrong, what
 was done and what it gained is in
-[the table of the four problems](#problems-and-fixes); the measurements
+[the four repairs](#fixes); the measurements
 are in [RESULTS.md](RESULTS.md). This finding says what the paper and
 CaP-X's own repository say about the same four things. Page numbers are
 those of the paper's PDF (version 2), read as named in "How this file
@@ -795,7 +1077,7 @@ was made".
   (`capx/integrations/franka/control.py:279-415`) and has no such
   filter. CaP-X's own setup with the simulator's values does not ask the
   planner at all: it grasps at the cube's center with the hand straight
-  down (`control_privileged.py:79-88`), which is the grasp this
+  down ([`control_privileged.py:93-110`](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control_privileged.py#L93-L110)), which is the grasp this
   workshop's repair makes from the camera.
 - A follow-up comment on
   [CaP-X issue 29](https://github.com/capgym/cap-x/issues/29) reports
@@ -830,7 +1112,7 @@ was made".
   does not remark on the step.
 - No report on this is open at CaP-X. A draft, with the one rule as a
   change to the task file, is in this workshop's folder `issues/`
-  ([the prompt in detail](#problems-and-fixes)).
+  ([the prompt in detail](#prompt-in-detail)).
 
 **4. The joint solver.**
 
@@ -1044,7 +1326,7 @@ figure of the baseline tables:
 - **The runs with several turns were not repeated with the four
   repairs.** In the one run with the position check 9 of 10 trials
   stacked, and a third of the writer's programs stopped with an error
-  ([the programs one by one](RESULTS.md#position-check-run-detail)).
+  ([the programs one by one](RESULTS.md#the-runs-with-the-position-check-program-by-program-5-december-2026)).
 - **Open at CaP-X, as read on 6 December 2026:** the solver change is
   reported ([issue 41](https://github.com/capgym/cap-x/issues/41)) and
   was not answered; no report on the prompt rule is open; the other
@@ -1105,5 +1387,5 @@ figure of the baseline tables:
   - What was not determined about the single programs of the runs with
     several turns (the stopped programs, the failed trial, the cube
     lost at the lift) is listed with them in
-    [RESULTS.md](RESULTS.md#position-check-run-detail). Those runs were
+    [RESULTS.md](RESULTS.md#the-runs-with-the-position-check-program-by-program-5-december-2026). Those runs were
     not repeated with the four repairs.

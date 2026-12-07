@@ -517,7 +517,7 @@ red cube:
 
 Both tests ask a picture model about pictures that CaP-X saved in the runs
 above and whose truth is known. No robot runs for them. What the results
-mean is in [RESEARCH.md](RESEARCH.md#finding-6), Finding 6. The scripts and
+mean is in [RESEARCH.md](RESEARCH.md#finding-6-a-picture-models-verdict-cannot-decide-when-the-stacking-is-finished), Finding 6. The scripts and
 all answers are kept on this computer in `runs/picture-judge-20261204/` and
 `runs/picture-compare-20261205/`, not in the repository.
 
