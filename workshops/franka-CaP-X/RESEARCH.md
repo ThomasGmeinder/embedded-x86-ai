@@ -21,6 +21,13 @@ with [How to read the counts of stacked trials](#reading-the-counts) and
 [Stacked trials with each repair added in turn](#stacked-per-repair)
 followed later the same evening.
 
+On 7 December 2026 a paragraph of [Finding 6](#finding-6) was brought up
+to date: it still gave a test of Gemini that Google's daily limit had cut
+off on 4 December as the state, although the test was completed on 5
+December. The comparison of the two picture models now stands in short at
+the head of that finding:
+[Gemma 4 E4B against Gemini 3.1 Flash-Lite](#gemma-against-gemini).
+
 - **CaP-X** (Code-as-Policy): a language model writes a Python program that
   moves the arm.
 - **GaP** (Graph-as-Policy): language models write a graph of skills. The
@@ -58,6 +65,13 @@ What works and what does not, in short. Every count is in
   of 10: the picture model's verdict could not decide when the stacking was
   finished. With a measured position check as the judge: 9 of 10
   ([Finding 6](#finding-6)).
+- **Gemma 4 E4B against Gemini 3.1 Flash-Lite as the picture model.** Asked
+  directly whether the red cube is on the green cube, Gemini was right in
+  114 of 114 answers and Gemma in 65 of 114. To the request CaP-X itself
+  sends in a run, Gemini was right in 21 of 30 answers and Gemma in 15 to
+  16 of 30. Nearly all of Gemma's errors are one error: it says
+  "stacked" when the red cube lies on the table near the green cube
+  ([the comparison](#gemma-against-gemini)).
 - **No VLA (vision-language-action model) is run here.** The arm is moved by
   the written program, SAM 3 and a joint solver. VLAs appear only as
   published figures ([Finding 4](#finding-4)).
@@ -603,6 +617,60 @@ What GaP does not give on a real arm, by its own documents:
 <a id="finding-6"></a>
 ## Finding 6: a picture model's verdict cannot decide when the stacking is finished
 
+<a id="gemma-against-gemini"></a>
+### In short: Gemma 4 E4B against Gemini 3.1 Flash-Lite on the cube stacking pictures
+
+Both picture models were asked about pictures that CaP-X saved in this
+workshop's runs and whose truth is known. Every picture was asked three
+times. Both tests are complete: every request was answered.
+
+| What the model was asked | Pictures | Gemma 4 E4B, on this computer | Gemini 3.1 Flash-Lite, at Google |
+|---|---|---|---|
+| **A direct question about one picture**: is the red cube on the green cube? (5 December) | 38 pictures, 114 answers per model | **65 of 114 right** | **114 of 114 right** |
+| **CaP-X's own request**, the one a run sends: describe what changed between the picture before a program and the picture after it (Gemma on 4 December, Gemini on 5 December) | The last two pictures of each of the ten trials of 4 December, 30 answers per model | **16 of 30 right** with the picture detail of the run (121 tokens per picture), 15 of 30 with more detail (576 tokens) | **21 of 30 right** |
+
+- **Both recognise a real stack.** To the direct question each was right in
+  39 of 39 answers. To CaP-X's request Gemma was right in 8 and 7 of 9,
+  Gemini in 9 of 9.
+- **They differ on a red cube that lies on the table near the green
+  cube.** Asked directly about the pictures of 5 December in which the
+  cubes are not stacked and their centers are at most 0.10 m apart, Gemma
+  was right in 11 of 42 answers, Gemini in 42 of 42. For the seven
+  trials of 4 December that did not stack (five with the cube beside,
+  two with the cubes apart) Gemma was right in 4 of 21, Gemini in 21 of
+  21. To CaP-X's request Gemma said "on top" in 13 of 15 answers for a
+  cube lying beside, Gemini in 9 of 15.
+- **Gemma makes one error, over and over.** It wrote STACKED in 88 of its
+  114 direct answers where 39 were due. It is right where the cubes are
+  stacked or far apart (11 of 12 for centers more than 0.10 m apart).
+- **With Gemini the request decides, not the picture.** To CaP-X's request
+  it called the cube "on top" in all three answers for three of the five
+  trials in which it lay beside. Asked the direct question about the last
+  picture of these same three trials, it answered NOT STACKED in 9 of 9.
+- **Time and availability** (direct question). Gemma, which runs on this
+  computer, answered in 0.7 seconds (median; longest 2.2). Gemini
+  answered in 1.3 seconds (median; longest 35.9). Google refused 49
+  tries during the 144 requests of 5 December; a relay of this workshop
+  sent each again, and all were answered. On 4 December Google's daily
+  limit of 500 requests had cut Gemini's first test off after 34 of 58
+  requests; the part of it that the figures above use was repeated in
+  full on 5 December.
+- **What follows.** For this question Gemini 3.1 Flash-Lite is clearly the
+  better picture model. Neither can be the judge inside CaP-X as it
+  ships, because a run sends CaP-X's own request, and to that request
+  Gemini too calls a cube lying beside "on top". This workshop therefore
+  decides "finished" from a measurement of the two cubes.
+
+How the answers were counted: a direct answer by its verdict STACKED or
+NOT STACKED (seven of Gemma's answers by their last words; counted
+strictly by the last line Gemma has 61 right). An answer to CaP-X's
+request is a description; it was read by the agent that wrote this
+finding, not by a second judge. The tests in full, with what they do not
+cover, are below: [the first test of 4 December](#picture-model-alone) and
+[the comparison of 5 December](#picture-models-compared).
+
+### The run and the tests in full
+
 Measured on 4 December 2026 with CaP-X's settings file
 `franka_robosuite_cube_stack_multiturn_vdm.yaml`, used unchanged. In
 these settings the program writer never gets a picture. After each
@@ -628,6 +696,7 @@ pictures CaP-X saved:
   or pushed the red cube, or let it go beside the green one. Why the
   grasps miss was not determined.
 
+<a id="picture-model-alone"></a>
 **The picture model was then tested alone**, on the saved pictures: the
 last pair of pictures of each of the ten trials, each asked three times,
 which makes 15 answers for the five beside trials, 6 for the two trials
@@ -648,11 +717,30 @@ The question of our own asked whether the green cube's top face is
 covered, whether the red cube rests on the table or on the green cube,
 and for a last line "STACKED" or "NOT STACKED".
 
-Gemini 3.1 Flash-Lite got CaP-X's request on the same pictures. Google's
-daily limit of 500 requests ended that test after 34 of 58 answers. For
-the beside trials 4 and 5 it said "on top" in 6 of 6 answers; trials 8,
-9 and 10 were not reached. For the cubes apart it was right in 6 of 6,
-for the stacked trials 2 and 6 in 6 of 6.
+**Gemini 3.1 Flash-Lite on the same request: cut off on 4 December,
+completed on 5 December.** (This paragraph was brought up to date on 7
+December 2026. Until then it gave only the cut-off test, as if trials 8
+to 10 had never been asked.)
+
+- On 4 December Gemini got CaP-X's request on the same pictures. Google's
+  daily limit of 500 requests for this model was reached, and the test
+  ended after 34 of its 58 requests: trials 1 to 6 in full and the first
+  three picture pairs of trial 7. For the beside trials 4 and 5 Gemini
+  said "on top" in 6 of 6 answers, for the cubes apart it was right in 6
+  of 6, for the stacked trials 2 and 6 in 6 of 6. Trials 8, 9 and 10
+  were not reached that day.
+- On 5 December, with a new day's requests, the last pair of pictures of
+  all ten trials was asked again, three times each, and all 30 requests
+  were answered. Gemini was right in 21 of the 30 answers: it said "on
+  top" for a cube lying beside in 9 of 15, never for the cubes apart,
+  and recognised the stack in 9 of 9. For the six trials already asked
+  in full on 4 December the verdicts were the same on both days. The
+  table with Gemma beside it is in
+  [the comparison of 5 December](#picture-models-compared).
+- Not asked again: the earlier picture pairs of a trial, which the test
+  of 4 December asked once each (28 of its 58 requests; Gemini answered
+  16 of them before the limit). The tables of this finding count only
+  the last pair of each trial.
 
 **More picture detail changes nothing.**
 
@@ -940,6 +1028,7 @@ what became of the red cube:
   fingers touch the cube when the gripper closes, and whether the arm
   arrives where the program sends it.
 
+<a id="picture-models-compared"></a>
 **The two picture models compared on one question, 5 December 2026.**
 "Is the red cube on the green cube?" was asked of both models on 38
 pictures whose truth is known:
