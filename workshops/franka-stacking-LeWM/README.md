@@ -15,7 +15,11 @@ decision of 5 December 2026): what others published, and the issues of the
 LeWM repositories on GitHub, show that LeWM as released does not move cubes
 reliably even with far more data (16 % of short cube moves after 20,000
 demonstrations; 2 % at picking up one cube with a Franka Panda). RESULTS.md
-has the sources.
+has the sources. [RESEARCH.md](RESEARCH.md) sums up the limits of LeWM that
+this workshop found and sets beside them what AMI Labs (Yann LeCun's company)
+and its authors have published since to address them: hierarchical planning
+(H-JEPA, ID-WM), embeddings that keep a resting object (Slow SVReg) and
+sparse embeddings (LpWM). None of them tests stacking.
 
 LeWM is a small model that learns, from camera pictures and actions, to predict
 the embedding (a vector of 192 numbers) of the next picture. The planner is CEM
@@ -298,6 +302,7 @@ check are derived in their scripts from measurements that their headers name.
 
 | Path | Holds |
 |---|---|
+| `RESEARCH.md` | the experiments in short, the limits of LeWM found, and AMI Labs' published work that addresses them |
 | `docker/` | the image's recipe, the patch of the library's training script, the build's own check |
 | `src/franka_lewm/env.py` | the scene |
 | `src/franka_lewm/expert.py` | the scripted behaviours |
