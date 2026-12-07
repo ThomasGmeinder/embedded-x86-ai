@@ -17,7 +17,7 @@ prove that the patch and those runs cannot drift apart:
 CaP-X's commits 53e9966 and acac62f on 6 December 2026; CaP-X is not part of
 this repository, so that check is not repeated here.)
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import sys

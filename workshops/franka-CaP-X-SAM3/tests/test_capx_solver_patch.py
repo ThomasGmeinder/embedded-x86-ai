@@ -24,7 +24,7 @@ prove:
 - the files a run with the word needs are where the run scripts take them
   from.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import contextlib

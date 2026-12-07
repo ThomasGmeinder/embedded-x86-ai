@@ -34,7 +34,7 @@ table is at z = 0, the camera looks straight down):
   span x 0.45..0.55, y -0.03375..0.075, z 0..0.1: center (0.5, 0.020625,
   0.05), sides 0.1 x 0.10875 x 0.1.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import contextlib

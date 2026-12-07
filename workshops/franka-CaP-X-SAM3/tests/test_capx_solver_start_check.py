@@ -12,7 +12,7 @@ image, where CaP-X and its solver library are. They prove:
   (1 degree or more); a target is reachable when one way did not miss it;
 - the summary counts the misses among the reachable targets apart.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import sys

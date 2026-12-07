@@ -12,7 +12,7 @@ process with a child in place of CaP-X, to prove:
 - the code that stops leftover CaP-X children kills the children of the
   CaP-X process and nothing else.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import argparse

@@ -29,7 +29,7 @@ camera at the depth 0.95):
 - without the mask's last point (column 46, row 44: x 0.075, y -0.05 in the
   robot-base frame) the box is the same, because other points lie as far out.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import contextlib

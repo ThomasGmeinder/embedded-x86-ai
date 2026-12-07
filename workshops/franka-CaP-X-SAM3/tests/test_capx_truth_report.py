@@ -28,7 +28,7 @@ else at its table height. While the gripper holds the red cube, "SAM 3"
 returns the green center off by (+2, +1, -9) mm, or, in the fooled trial, the
 place of the gripper body.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import contextlib

@@ -49,7 +49,7 @@ settings file and task file that has the same shape. They prove:
 - the written file names its results folder in the form the container script
   reads.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X/tests -v
+Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
 """
 
 import contextlib
