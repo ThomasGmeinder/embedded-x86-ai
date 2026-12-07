@@ -2,16 +2,27 @@
 
 A simulated Franka Panda arm puts a red cube on a green cube. The program
 that moves the arm is written by a language model, with CaP-X
-(Code-as-Policy) as AMD's [Ryzers](https://github.com/AMDResearch/Ryzers)
-package ships it and four repairs that this workshop measured one after the
-other. Every model runs on one AMD Ryzen AI Max+ PRO 395 chip; no hosted
-service is asked.
+(Code-as-Policy). Every model runs on one AMD Ryzen AI Max+ PRO 395 chip; no
+hosted service is asked.
+
+**Which CaP-X.** The code of
+[github.com/capgym/cap-x](https://github.com/capgym/cap-x) at commit
+`53e9966`. AMD's [Ryzers](https://github.com/AMDResearch/Ryzers) package
+builds that code into an image for this chip and changes none of the files
+in which the four faults are. "CaP-X as shipped" in this workshop means that
+code, unchanged.
+
+**What this workshop adds.** Four faults in that code lost most cube stacking
+trials. This workshop measured each one and repaired it. The repairs are in
+this folder; CaP-X's repository is not changed by them. One of the four is
+reported there ([issue 41](https://github.com/capgym/cap-x/issues/41)).
 
 > **What we fixed in CaP-X, and what each fix gained in cube stacking:
-> [RESEARCH.md, "What we fixed"](RESEARCH.md#what-we-fixed-and-what-each-fix-gained-in-cube-stacking).** With CaP-X as shipped,
+> [RESEARCH.md, "What we fixed"](RESEARCH.md#what-we-fixed-and-what-each-fix-gained-in-cube-stacking).**
+> With CaP-X as shipped in [capgym/cap-x](https://github.com/capgym/cap-x),
 > programs written by GPT-OSS-20B stacked the cube in 3 of 20 trials; with the
-> four repairs, in 20 of 20. For each repair the section names the codebase
-> and the lines it applies to, what was wrong, what was changed and where, and
+> four repairs, in 20 of 20. For each repair the section names the file and
+> the lines of CaP-X it applies to, what was wrong, what was changed and where, and
 > the stacked trials it added. It also tests the suspicion that the gap to
 > CaP-X's human-written program is due to back prompting
 > ([that section](RESEARCH.md#is-the-gap-to-the-human-program-due-to-back-prompting-cap-xs-prompts-and-the-paper-set-beside-our-fixes)).

@@ -6,7 +6,10 @@ the two methods' own papers and documents say, and beside what other
 papers report.
 
 - **CaP-X** (Code-as-Policy): a language model writes a Python program that
-  moves the arm.
+  moves the arm. Its code is
+  [github.com/capgym/cap-x](https://github.com/capgym/cap-x). "CaP-X as
+  shipped" in this file means that code at commit `53e9966`, unchanged; it
+  is the commit that AMD's Ryzers package builds into its image.
 - **GaP** (Graph-as-Policy): language models write a graph of skills. The
   graph is checked, stored, and then run.
 - **VLA** (vision-language-action model): a trained network that turns
@@ -61,11 +64,15 @@ What works and what does not, in short. Every count is in
 <a id="problems-and-fixes"></a>
 ## What we fixed, and what each fix gained in cube stacking
 
-**The short answer.** CaP-X as shipped loses most cube stacking trials for
-four reasons. Three are faults in CaP-X's functions: where the cube is taken
-to be, how the hand grasps it, and how the arm is told to reach a point. One
-is a missing sentence in CaP-X's prompt: what to do after the cube is let
-go. We repaired all four. With CaP-X as shipped, programs written by
+**The short answer.** CaP-X as shipped in
+[github.com/capgym/cap-x](https://github.com/capgym/cap-x) (commit `53e9966`)
+loses most cube stacking trials for four reasons. All four are in that
+repository's own code. Three are faults in CaP-X's functions: where the cube
+is taken to be, how the hand grasps it, and how the arm is told to reach a
+point. One is a missing sentence in CaP-X's prompt: what to do after the cube
+is let go. We repaired all four. The repairs are in this workshop's folder;
+CaP-X's repository is not changed by them, and repair 4 is reported there
+([issue 41](https://github.com/capgym/cap-x/issues/41)). With CaP-X as shipped, programs written by
 GPT-OSS-20B, a small language model that runs on this computer, stacked the
 cube in 3 of 20 trials (two runs of ten). With all four repairs they stacked
 it in 20 of 20 (two runs of ten). CaP-X's own human-written reference
@@ -78,7 +85,7 @@ what that step added to the repairs before it, counted in stacked trials.
 Ten trials per run show a large gain and cannot show a small one
 ([how to read the counts](#reading-the-counts)).
 
-| | What was fixed | Where in CaP-X (commit `53e9966`) | GPT-OSS-20B stacked, before → after | CaP-X's reference program stacked, before → after |
+| | What was fixed | Where in [capgym/cap-x](https://github.com/capgym/cap-x) at commit `53e9966` | GPT-OSS-20B stacked, before → after | CaP-X's reference program stacked, before → after |
 |---|---|---|---|---|
 | [1](#fix-1) | The cube's position | `get_object_pose`, [control.py:139-277](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L139-L277) | 3 of 20 → 9 of 20 (repairs 1 and 2 were added together for this writer) | 37 of 60 → 17 of 30: no gain alone |
 | [2](#fix-2) | The grasp | `sample_grasp_pose`, [control.py:279-415](https://github.com/capgym/cap-x/blob/53e9966/capx/integrations/franka/control.py#L279-L415) | (together with repair 1, above) | 17 of 30 → 30 of 30 |
@@ -100,7 +107,7 @@ language model's programs comes from back prompting is tested in
 | **Open3D**, [isl-org/Open3D](https://github.com/isl-org/Open3D), a library for 3D data | the version in the image (not read here) | Repair 1: CaP-X calls its `get_oriented_bounding_box()` at `control.py:248`, and the box it returned was the wrong one | No |
 | **Contact-GraspNet**, CaP-X's build [uynitsuj/contact_graspnet_pytorch](https://github.com/uynitsuj/contact_graspnet_pytorch) of NVIDIA's [NVlabs/contact_graspnet](https://github.com/NVlabs/contact_graspnet) | the build CaP-X uses | Repair 2: the grasp planner behind `sample_grasp_pose`, which takes its best-scored grasp (`control.py:393`) | No. Its server is still started; no grasp is asked from it |
 | **PyRoKI**, [chungmin99/pyroki](https://github.com/chungmin99/pyroki), a kinematics solver | the version in the image (not read here) | Repair 4: the joint solver, which CaP-X serves from [launch_pyroki_server.py](https://github.com/capgym/cap-x/blob/53e9966/capx/serving/launch_pyroki_server.py) | No |
-| **Ryzers**, [AMDResearch/Ryzers](https://github.com/AMDResearch/Ryzers) | commit `1c7893b`; package [packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx) | Builds the image that holds CaP-X | No |
+| **Ryzers**, [AMDResearch/Ryzers](https://github.com/AMDResearch/Ryzers) | commit `1c7893b`; package [packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx) | Builds the image that holds CaP-X: it clones `capgym/cap-x` and checks out commit `53e9966` (its `Dockerfile:66-67`). After that it adds one line to `capx/integrations/__init__.py`, changes one waiting time in `capx/envs/runner.py` and adds two files (`Dockerfile:151-179`). None of these is a file the repairs apply to | No |
 | **This workshop** | this folder | Where the repairs live: `scripts/capx_stack_check_config.py`, `scripts/capx_franka_api_with_fixes.py`, `scripts/capx_solver_patch_in_ryzers.sh` and the two patch files in `issues/` | – |
 
 <a id="fix-1"></a>

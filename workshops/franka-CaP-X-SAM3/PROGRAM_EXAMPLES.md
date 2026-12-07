@@ -1,7 +1,10 @@
 # CaP-X programs: written by a human and written by a language model
 
-CaP-X (Code-as-Policy) moves the robot by running a Python program. The
-program may call six functions that CaP-X provides:
+CaP-X (Code-as-Policy,
+[github.com/capgym/cap-x](https://github.com/capgym/cap-x)) moves the robot
+by running a Python program. "CaP-X as shipped" below means that
+repository's code at commit `53e9966`, unchanged. The program may call six
+functions that CaP-X provides:
 
 | Function | What it does |
 |---|---|

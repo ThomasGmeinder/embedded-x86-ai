@@ -6,7 +6,11 @@ under `~/.cache/stack-memory-agent-test/logs/`.
 
 ## CaP-X: put the red cube on the green cube, 10 trials per setup
 
-CaP-X commit `53e9966`, Ryzers commit `1c7893b`, image `ryzerdocker:latest`.
+CaP-X is the code of
+[github.com/capgym/cap-x](https://github.com/capgym/cap-x) at commit
+`53e9966`, as AMD's Ryzers package (commit `1c7893b`) builds it into the image
+`ryzerdocker:latest`. "CaP-X as shipped" and "CaP-X as released" below mean
+that code, unchanged.
 "Stacked" is the line "Task completed" of CaP-X's own `summaries.txt`.
 
 <a id="repairs"></a>
