@@ -1,32 +1,9 @@
 # Research: what CaP-X and GaP can add to controlling a Franka arm
 
-Written on 4 December 2026; the runs of 5 December 2026 and the
-comparison of the two picture models in [Finding 6](#finding-6) were
-added that day. On 6 December 2026 four causes of the failed cube
-stacking were measured and repaired; what the CaP-X paper and CaP-X's
-repository say about each is in [Finding 7](#finding-7), and sentences of
-the earlier findings that these measurements overtook are marked where
-they stand. The measured figures of this workshop are in
-[RESULTS.md](RESULTS.md); this file sets them beside what the two methods'
-own papers and documents say, and beside what other papers report.
-
-On the evening of 6 December 2026 three chapters and two lists were moved
-here from the workshop's [README](README.md), which now only points to them:
-[Models evaluated](#models-evaluated),
-[The problems found in CaP-X and in its prompt, and how they were fixed](#problems-and-fixes)
-with [How to read the counts of stacked trials](#reading-the-counts) and
-[Limits that this workshop measured](#limits), and
-[Other measured setups](#other-measured-setups) with the
-[rules of the baseline](#baseline-rules). The table
-[Stacked trials with each repair added in turn](#stacked-per-repair)
-followed later the same evening.
-
-On 7 December 2026 a paragraph of [Finding 6](#finding-6) was brought up
-to date: it still gave a test of Gemini that Google's daily limit had cut
-off on 4 December as the state, although the test was completed on 5
-December. The comparison of the two picture models now stands in short at
-the head of that finding:
-[Gemma 4 E4B against Gemini 3.1 Flash-Lite](#gemma-against-gemini).
+Written between 4 and 7 December 2026. The measured figures of this
+workshop are in [RESULTS.md](RESULTS.md); this file sets them beside what
+the two methods' own papers and documents say, and beside what other
+papers report.
 
 - **CaP-X** (Code-as-Policy): a language model writes a Python program that
   moves the arm.
@@ -136,16 +113,10 @@ The count of every ten-trial run is in the table above and in `RESULTS.md`,
 
 - Twenty trials stacked out of twenty is two runs, not a success rate. The
   runs are too few to say how often a trial fails.
-- The solver repair made every answer of the solver put the hand on its
-  point (0 of 122 points off, against 15 of 60 before). No gain in stacked
-  trials is claimed for it: ten trials cannot show one against 9 and 10 of
-  10.
-- Published beside it: the CaP-X paper
-  ([arXiv 2603.22435](https://arxiv.org/abs/2603.22435), simulation, 100
-  trials per figure) gives GPT-OSS-20B 29 % for Cube Stack with the cubes
-  found by perception models and 83 % with the simulator's own values, and
-  the human-written program 73 % and 98 % (its Figure 17, page 27; the
-  whole row is in [Finding 4](#finding-4)).
+- For the same reason no gain in stacked trials is claimed for the solver
+  repair: ten trials cannot show one against 9 and 10 of 10.
+- The CaP-X paper's figures for the same task, 100 trials each, are set
+  beside these counts in [Finding 4](#finding-4).
 
 ### The prompt: what it holds, what it leaves out, and how the rule was added
 
@@ -219,8 +190,6 @@ CaP-X's authors.
 - CaP-X's motion to a point ends with the hand still up to 7 mm from it.
   No lost trial was traced to this.
 - CaP-X keeps the solver's last answer from one trial to the next.
-- The solver alone still misses 6 of 490 targets. None occurred in the
-  robot runs.
 
 <a id="limits"></a>
 ### Limits that this workshop measured
@@ -254,24 +223,12 @@ Three facts carry this:
    shipped graphs succeeded in 15 of 15 runs with a local picture model.
    The local model wrote no valid graph for a bowl stacking task
    ([Finding 2](#finding-2)).
-3. **For cube stacking, the published code-writing methods already report
-   98 %** on the same simulator task, with large hosted models
-   ([Finding 4](#finding-4)). The low counts of this workshop (2 of 10)
-   come from the small local model that writes the program and from the
-   models that find the cubes, not from the method. With a hosted writer
-   over several turns the count was 3 of 10; there the decision when to
-   stop failed. With that decision taken from a measurement of the two
-   cubes instead of a picture model's description, the count was 9 of 10
-   in one run ([Finding 6](#finding-6)).
-
-   **Corrected on 6 December 2026.** The sentence above on where the low
-   counts come from was a guess and is wrong. Measured since
-   ([Finding 7](#finding-7)): SAM 3 finds the cubes; the losses came from
-   four things in CaP-X as shipped (the box it fits around the cube's
-   points, the grasp it takes from its grasp planner, a step its prompt
-   leaves out, and its joint solver being asked once). With these four
-   repaired, the same small local model, GPT-OSS-20B, stacked 10 of 10
-   twice, with one program per trial and no hosted model.
+3. **Cube stacking is already served by writing code.** Published methods
+   of that kind report 98 % on the same simulator task, with large hosted
+   models ([Finding 4](#finding-4)). Here, with four repairs to CaP-X as
+   shipped, programs written by the small local model GPT-OSS-20B stacked
+   10 of 10 twice, with one program per trial and no hosted model
+   ([Finding 7](#finding-7)).
 
 On 4 December 2026 the user reported that a parallel agent session had
 concluded that GaP adds no value for stacking, and decided that cube
@@ -377,6 +334,15 @@ What the figures do and do not show:
 - Both failed Gemini runs ended because Google did not answer.
 - A grocery run took 1,023 to 1,243 seconds for seven pick rounds, that
   is about two and a half to three minutes per round.
+- Gemma 4 E4B (`ggml-org/gemma-4-E4B-it-GGUF:Q4_0`) on the Radeon
+  answered one picture question in a median of about 7.5 seconds. With
+  Gemini from Google's free tier a grocery run took 1.5 times as long
+  (1,910 against 1,243 seconds), because Google refused or left
+  unanswered 130 tries in two runs.
+- GaP's README and documentation at the pinned commit give no success
+  percentage for these graphs. Its own bar for claiming one is
+  `gap benchmark --gate` with a pooled success rate of at least 0.90
+  (`docs/source/benchmarks/benchmarking.md:136`).
 - The GaP paper wrote its graphs with a hosted model: "For GaP and CaP-X,
   we use Gemini-3.1-Flash-Lite for LLM agents and VLM" (section 5.2). The
   Ryzers README's example uses `google/gemini-3.1-pro-preview`
@@ -390,9 +356,11 @@ What the figures do and do not show:
   inverse kinematics (joint angles computed from a target position).
 - **CaP-X replaces the engineer who writes the robot program.** The model
   writes the program for every trial, so every trial depends on the
-  writer. Measured here: with the simulator's own cube positions the
-  local GPT-OSS-20B stacked 9 of 10; with SAM 3 finding the cubes 2 of 10,
-  where CaP-X's human-written program reached 8 of 10.
+  writer and on the prompt it gets. Measured here with SAM 3 finding the
+  cubes: with CaP-X as shipped the local GPT-OSS-20B stacked 1 and 2 of
+  10 where CaP-X's human-written program stacked 4 to 9 of 10; with the
+  four repairs both stacked 10 of 10
+  ([the table](#stacked-per-repair)).
 - **GaP replaces hand-built task graphs.** The language model writes the
   graph once. While a graph runs, GaP asks only a picture model, to pick
   the target among detected boxes and to confirm a close-up. No file
@@ -415,18 +383,16 @@ Cube stacking in robosuite, the task of this workshop:
 | CaP-X paper, Table 4 | The same model after the paper's training (CaP-RL) | 44 % |
 | CaP-X paper, Table 4, real Franka, 25 trials | Human expert / Qwen / Qwen after training | 84 % / 12 % / 76 % |
 | RoboAuto paper, Table 11, 100 test scenes | RoboAuto / ASPIRE / CaP-Agent0 / RHO | 98 / 99 / 98 / 98 % |
-| This workshop, 10 trials, SAM 3 finds the cubes | CaP-X's reference program / GPT-OSS-20B local | 8 of 10 / 2 of 10 |
-| This workshop, 10 trials, SAM 3 finds the cubes, several turns ([Finding 6](#finding-6)) | Gemini 3.1 Flash-Lite, with Gemma 4 E4B local describing the pictures | 3 of 10 |
-| The same, with the position check of this workshop deciding "finished" ([Finding 6](#finding-6)) | Gemini 3.1 Flash-Lite | 9 of 10 |
+| This workshop, 10 trials per run, SAM 3 finds the cubes, CaP-X as shipped | CaP-X's reference program / GPT-OSS-20B local | 4 to 9 of 10 in six runs / 1 and 2 of 10 |
+| This workshop, the same with the four repairs ([every run](#stacked-per-repair)) | CaP-X's reference program / GPT-OSS-20B local | 10 of 10 / 10 of 10, twice |
 
 CaP-Agent0 is CaP-X's own agent with several turns, a skill library and
 several hosted models in parallel. RoboAuto's Table 11 comes from a
 search over programs with 45 rollouts on 15 training scenes before the
 test (its Table 2). Under which setting it ran CaP-Agent0 was not read.
 
-Ten trials place a method only roughly. CaP-X's reference program, the
-same program each time, stacked 8 of 10 in the run of this table and 6
-of 10 and 9 of 10 in two later runs ([Finding 6](#finding-6)).
+Ten trials place a method only roughly
+([how to read the counts](#reading-the-counts)).
 
 ### The CaP-X paper's own figures for cube stacking (read on 6 December 2026)
 
@@ -468,17 +434,17 @@ The settings (the paper's Table 1):
   parallel requests to three hosted models) reaches 98 % on cube
   stacking (the paper's Table 5).
 
-Set beside this workshop's counts (ten trials per run, from
-[RESULTS.md](RESULTS.md); the last two rows were brought to the state of
-the evening of 6 December 2026):
+Set beside this workshop's counts for the two settings measured in both
+(ten trials per run, from [RESULTS.md](RESULTS.md)):
 
 | Setting | Paper, human program | Here, CaP-X's reference program | Paper, GPT-OSS-20B | Here, GPT-OSS-20B |
 |---|---|---|---|---|
 | Cube positions from the simulator (S1) | 98 % | 10 of 10 | 83 % | 9 of 10 |
 | Cubes found with SAM 3, CaP-X as shipped (S2) | 73 % | 4 to 9 of 10 in six runs | 29 % | 1 and 2 of 10 |
-| The same with this workshop's cube position and grasp | – | 31 of 31 | – | 6 and 3 of 10 |
-| The same with the rule "move up after the release" in the prompt | – | – | – | 9 and 10 of 10 |
-| The same with CaP-X's `goto_pose` changed to ask its joint solver again, starting from the arm's joints | – | 10 of 10 | – | 10 and 10 of 10 |
+
+The paper has no figure for CaP-X with repairs. This workshop's counts
+with them are in
+[Stacked trials with each repair added in turn](#stacked-per-repair).
 
 What the paper says, and does not say, about these figures:
 
@@ -489,27 +455,11 @@ What the paper says, and does not say, about these figures:
 - For the step from S1 to S2 the paper names "compounding perception
   and control errors" that "can cause otherwise correct programs to fail
   during execution" (section 5). It does not break them down.
-- The words "retract" and "home_pose" are nowhere in the paper. Its one
-  printed program for this task (appendix E, a model after the paper's
-  training, in setting S1) ends at `open_gripper()`. (Two programs
-  printed for other stacking tasks do move the hand up after the
-  release; see [Finding 7](#finding-7).)
-- Under future work the paper names "relying solely on inverse
-  kinematics solutions that may be suboptimal when directly interpolated
-  to in joint space" (appendix A, page 17).
-- The three low-level `solve_ik` functions printed in appendix G (pages
-  40 to 43) ask the solver up to 15 times and stop when two answers
-  agree to 0.001. In the released code that loop stands commented out in
-  `goto_pose` (`capx/integrations/franka/control.py:459-471` and
-  `:486-498`), which asks once. An earlier version of this file said
-  that it was not measured whether this is why the hand stops beside the
-  point it is sent to. It was measured on 6 December 2026: it is one of
-  two causes ([Finding 7](#finding-7)).
 
 So CaP-X as shipped behaves here as the paper reports it, for the human
-program and for GPT-OSS-20B, within what ten trials can show. The rows
-with repairs are one to three runs of ten trials each; the paper's
-cells are 100 trials.
+program and for GPT-OSS-20B, within what ten trials can show. What the
+paper says about each of the four causes repaired here is in
+[Finding 7](#finding-7).
 
 GaP against other methods, the GaP paper's Table 1 (simulation, 100 task
 instances per cell; the numbers were read from the text version of the
@@ -617,8 +567,41 @@ What GaP does not give on a real arm, by its own documents:
 <a id="finding-6"></a>
 ## Finding 6: a picture model's verdict cannot decide when the stacking is finished
 
+In CaP-X's settings with several turns, a picture model describes what
+each program changed, and the program writer decides from that
+description whether the task is finished. Measured here, the description
+was wrong too often for that: the writer finished five of ten trials
+while the red cube lay beside the green cube. Gemini 3.1 Flash-Lite reads
+the pictures far better than Gemma 4 E4B, but to the request CaP-X sends
+it errs as well. A measured position check took the description's place;
+with it 9 of 10 trials stacked and none was finished wrongly.
+
+The record of every test named here is in `RESULTS.md`:
+[the runs](RESULTS.md#several-turns-with-picture-comparison-4-and-5-december-2026),
+[the picture models' answers](RESULTS.md#picture-model-tests),
+[what the position check printed](RESULTS.md#position-check-printed) and
+[the run with the check, program by program](RESULTS.md#position-check-run-detail).
+
+### The run with CaP-X's settings unchanged, 4 December 2026
+
+CaP-X's settings file `franka_robosuite_cube_stack_multiturn_vdm.yaml`
+was used as it ships. In these settings the program writer never gets a
+picture. After each program CaP-X sends the picture from before and the
+picture from after to a picture model, and hands that model's
+description to the writer as text. The writer then answers "finish" or
+writes another program (`capx/envs/trial.py:553-599`).
+
+Gemini 3.1 Flash-Lite (Google's free tier) wrote the programs, Gemma 4
+E4B on this computer described the pictures, SAM 3 found the cubes. 3 of
+10 trials stacked. Of the seven others:
+
+- In five the writer answered "finish" while the red cube lay on the
+  table beside the green cube, touching it or close to it.
+- In one the writer finished with the cubes far apart, and one ran until
+  the simulator's step limit.
+
 <a id="gemma-against-gemini"></a>
-### In short: Gemma 4 E4B against Gemini 3.1 Flash-Lite on the cube stacking pictures
+### Gemma 4 E4B against Gemini 3.1 Flash-Lite on the saved pictures
 
 Both picture models were asked about pictures that CaP-X saved in this
 workshop's runs and whose truth is known. Every picture was asked three
@@ -649,472 +632,123 @@ times. Both tests are complete: every request was answered.
   picture of these same three trials, it answered NOT STACKED in 9 of 9.
 - **Time and availability** (direct question). Gemma, which runs on this
   computer, answered in 0.7 seconds (median; longest 2.2). Gemini
-  answered in 1.3 seconds (median; longest 35.9). Google refused 49
+  answered in 1.3 seconds (median; longest 35.9), and Google refused 49
   tries during the 144 requests of 5 December; a relay of this workshop
-  sent each again, and all were answered. On 4 December Google's daily
-  limit of 500 requests had cut Gemini's first test off after 34 of 58
-  requests; the part of it that the figures above use was repeated in
-  full on 5 December.
-- **What follows.** For this question Gemini 3.1 Flash-Lite is clearly the
-  better picture model. Neither can be the judge inside CaP-X as it
-  ships, because a run sends CaP-X's own request, and to that request
-  Gemini too calls a cube lying beside "on top". This workshop therefore
-  decides "finished" from a measurement of the two cubes.
+  sent each again, and all were answered.
 
 How the answers were counted: a direct answer by its verdict STACKED or
 NOT STACKED (seven of Gemma's answers by their last words; counted
 strictly by the last line Gemma has 61 right). An answer to CaP-X's
 request is a description; it was read by the agent that wrote this
-finding, not by a second judge. The tests in full, with what they do not
-cover, are below: [the first test of 4 December](#picture-model-alone) and
-[the comparison of 5 December](#picture-models-compared).
+finding, not by a second judge.
 
-### The run and the tests in full
+### The picture shows the difference, and no change to the request made Gemma see it
 
-Measured on 4 December 2026 with CaP-X's settings file
-`franka_robosuite_cube_stack_multiturn_vdm.yaml`, used unchanged. In
-these settings the program writer never gets a picture. After each
-program CaP-X sends the picture from before and the picture from after
-to a picture model, and hands that model's description to the writer as
-text. The writer then answers "finish" or writes another program
-(`capx/envs/trial.py:553-599`).
+- **The picture is sufficient.** The camera looks down on the table at
+  an angle. A red cube that stands on the green cube hides it; a red
+  cube beside it does not. Counted in the last picture of each trial of
+  4 December, 13 to 50 % of the green pixels of the trial's first
+  picture were still visible in the three stacked trials, and 88 to
+  123 % in the seven others.
+- **Four changes to the request were tried on Gemma**, each on the same
+  30 picture pairs: more picture detail (576 instead of 121 tokens per
+  picture), both pictures before the text as Google's guide for Gemma 4
+  advises, thinking switched on, and a short question of our own about
+  the current picture only. Every variant gave 15 to 18 right answers
+  of 30. Each change moved the errors: with the pictures first Gemma
+  said "on top" for a cube lying beside in 6 of 15 answers instead of
+  13, and for cubes far apart in 3 of 6 instead of 0.
+- **The same picture got different answers when asked again.** To the
+  direct question Gemma was right three times out of three for 19 of
+  the 38 pictures and never for 13.
+- **CaP-X's request is fixed in its code**
+  (`capx/envs/trial.py:347-363`): the writer's whole first prompt, then
+  the question, then the two pictures. Changing it would need a program
+  between CaP-X and the model server that rewrites each request.
 
-**The run.** Gemini 3.1 Flash-Lite (Google's free tier) wrote the
-programs, Gemma 4 E4B on this computer described the pictures, SAM 3
-found the cubes. Result: 3 of 10 stacked (CaP-X's `summaries.txt`:
-average reward 0.316, 567.44 seconds).
+### The replacement: a measured position check
 
-**Why seven trials failed**, from the videos, the programs and the
-pictures CaP-X saved:
-
-- In five trials (4, 5, 8, 9 and 10) the writer answered "finish" while
-  the red cube lay on the table beside the green cube, touching it or
-  close to it. These are called the "beside" trials below.
-- In trial 1 the writer finished with the cubes far apart. Trial 3 ran
-  until the simulator's step limit.
-- Before that, the first program of most trials did not stack: it missed
-  or pushed the red cube, or let it go beside the green one. Why the
-  grasps miss was not determined.
-
-<a id="picture-model-alone"></a>
-**The picture model was then tested alone**, on the saved pictures: the
-last pair of pictures of each of the ten trials, each asked three times,
-which makes 15 answers for the five beside trials, 6 for the two trials
-with the cubes apart (1 and 3) and 9 for the three stacked trials (2, 6
-and 7). CaP-X's question was taken from its own source file. Every
-figure below comes from reading the answers; the reader was the agent
-that wrote this finding, not a second judge.
-
-| Model and request | Says "on top" for a cube lying beside (of 15) | Says "on top" for cubes apart (of 6) | Recognises a real stack (of 9) | Right answers (of 30) |
-|---|---|---|---|---|
-| Gemma 4 E4B, CaP-X's request, 121 tokens per picture (as in the run) | 13 | 0 | 8 | 16 |
-| The same with 576 tokens per picture | 13 | 0 | 7 | 15 |
-| 576 tokens, both pictures placed before the text | 6 | 3 | 6 | 18 |
-| 576 tokens, pictures before the text, thinking on | 11 | 2 | 9 | 17 |
-| 576 tokens, the current picture only, with a short question of our own | 11 | 2 | 9 | 17 |
-
-The question of our own asked whether the green cube's top face is
-covered, whether the red cube rests on the table or on the green cube,
-and for a last line "STACKED" or "NOT STACKED".
-
-**Gemini 3.1 Flash-Lite on the same request: cut off on 4 December,
-completed on 5 December.** (This paragraph was brought up to date on 7
-December 2026. Until then it gave only the cut-off test, as if trials 8
-to 10 had never been asked.)
-
-- On 4 December Gemini got CaP-X's request on the same pictures. Google's
-  daily limit of 500 requests for this model was reached, and the test
-  ended after 34 of its 58 requests: trials 1 to 6 in full and the first
-  three picture pairs of trial 7. For the beside trials 4 and 5 Gemini
-  said "on top" in 6 of 6 answers, for the cubes apart it was right in 6
-  of 6, for the stacked trials 2 and 6 in 6 of 6. Trials 8, 9 and 10
-  were not reached that day.
-- On 5 December, with a new day's requests, the last pair of pictures of
-  all ten trials was asked again, three times each, and all 30 requests
-  were answered. Gemini was right in 21 of the 30 answers: it said "on
-  top" for a cube lying beside in 9 of 15, never for the cubes apart,
-  and recognised the stack in 9 of 9. For the six trials already asked
-  in full on 4 December the verdicts were the same on both days. The
-  table with Gemma beside it is in
-  [the comparison of 5 December](#picture-models-compared).
-- Not asked again: the earlier picture pairs of a trial, which the test
-  of 4 December asked once each (28 of its 58 requests; Gemini answered
-  16 of them before the limit). The tables of this finding count only
-  the last pair of each trial.
-
-**More picture detail changes nothing.**
-
-- llama.cpp gives Gemma 4 between 40 and 280 tokens per picture unless
-  told otherwise (`tools/mtmd/clip.cpp:1443`). CaP-X's picture of 512 by
-  512 pixels then takes 121 tokens (measured: 123 prompt tokens with the
-  two markers around a picture). The robot run used this default.
-- Google names 70, 140, 280, 560 and 1120 as the supported budgets. With
-  560 (`--image-min-tokens 560 --image-max-tokens 560`) llama.cpp
-  enlarges the picture to 1152 by 1152 pixels and it takes 576 tokens
-  (measured: 578). All of a picture's tokens must fit into one batch, so
-  the server needs `-ub 1024`; without it, it aborts on the first
-  picture. The host script of this workshop now starts Gemma this way.
-- The enlargement is interpolation and adds no detail. CaP-X renders 512
-  by 512 pixels, fixed in its code
-  (`capx/envs/simulators/robosuite_base.py:57-58`).
-
-**The picture itself is sufficient.** The camera (`robot0_robotview`,
-`robosuite_base.py:53`) looks down on the table at an angle. A red cube
-that stands on the green cube hides it; a red cube beside it does not.
-Green pixels visible in a trial's last picture, as a share of its first
-picture:
-
-| What the last picture shows | Trials | Green pixels still visible |
-|---|---|---|
-| Red cube stacked on the green cube | 2, 6, 7 | 32 %, 50 %, 13 % |
-| Red cube beside the green cube | 4, 5, 8, 9, 10 | 120 %, 101 %, 90 %, 94 %, 123 % |
-| Cubes apart | 1, 3 | 101 %, 88 % |
-
-**Google's guide for Gemma 4, set beside what CaP-X sends:**
-
-- Sampling (temperature 1.0, top-p 0.95, top-k 64): met. The server
-  reports these as its defaults, read from the model file, and CaP-X
-  sends temperature 1.0.
-- "Image content before the text": not met. CaP-X sends the writer's
-  whole first prompt before the pictures: 388 words in trial 5, with the
-  list of robot functions and the line "ONLY write the executable Python
-  code". Then comes the question, then the two pictures
-  (`capx/envs/trial.py:347-363`).
-- Thinking: a switch in the guide. It was off in the run.
-- Token budget: see above.
-- The guide gives no advice on how to word a question about where
-  objects are.
-
-**What this shows.**
-
-- Every variant lands between 15 and 18 right answers of 30. Each change
-  moves the errors: the pictures-first order halves the wrong "on top"
-  for a cube lying beside, and starts calling cubes that are far apart
-  "on top".
-- The same picture gets different answers when asked again.
-- Thinking costs time: about 14 seconds per answer against about 5.
-- CaP-X's request is fixed in its code. Changing its order would need a
-  program between CaP-X and the model server that rewrites each request.
-
-The scripts and all answers of these tests are kept on this computer in
-`runs/picture-judge-20261204/`. That folder is not in the repository.
-
-**The replacement, built and measured the same evening: a position
-check.** Seven lines are added to the end of a program. They move the
-arm to its home pose, out of the camera's view, ask CaP-X's
-`get_object_pose` (SAM 3 and the depth camera) where both cubes are, and
-print one line, for example:
+Seven lines are added to the end of every program. They move the arm to
+its home pose, out of the camera's view, ask CaP-X's `get_object_pose`
+(SAM 3 and the depth camera) where both cubes are, and print one line,
+for example:
 
     STACK CHECK: the red cube center is 0.045 m above the green cube center; horizontal distance 0.015 m; verdict: STACKED
 
-To see what the check prints, two fixed programs were run with the
-lines added, with no model asked at all (CaP-X's option
-`--use-oracle-code`): CaP-X's own reference program for this task, and
-the same program changed in one place so that it sets the red cube down
-on the table next to the green cube. "Stacked" in the table is CaP-X's
-own "task completed", which it takes from the simulator.
+- The verdict is STACKED when the red center is at least 0.02 m above
+  the green center and the two centers are at most 0.04 m apart
+  horizontally. Both limits were set from 16 trials of two fixed
+  programs, with no model asked: CaP-X's reference program, and a copy
+  of it changed to set the red cube down on the table next to the green
+  cube.
+- In 15 further trials of the same two programs the verdict was the
+  same as CaP-X's own "task completed" every time.
+- For a run with a program writer, the first prompt tells the writer to
+  end every program with these lines, and the prompt after each turn
+  tells it to answer "finish" only on the verdict STACKED. No file of
+  CaP-X is edited. The picture description still reaches the writer,
+  because CaP-X builds that part of the question itself.
 
-| Trials | What CaP-X reported | Red center above green center | Horizontal distance of the centers |
-|---|---|---|---|
-| 16 trials used to set the limits | 6 stacked | +0.040 to +0.052 m | 0.008 to 0.026 m |
-| | 10 not stacked | −0.009 to −0.002 m | 0.060 to 0.223 m |
-| 15 further trials, run after the limits were set | 9 stacked | +0.041 to +0.057 m | 0.002 to 0.015 m |
-| | 6 not stacked | −0.010 to −0.007 m | 0.081 to 0.341 m |
-
-- The limits: the verdict is STACKED when the red center is at least
-  0.02 m above the green center and the two centers are at most 0.04 m
-  apart horizontally. Each limit lies about in the middle of the gap
-  that the first 16 trials left.
-- In the 15 further trials the verdict was the same as CaP-X's "task
-  completed" every time.
-- The ten trials of the changed program (five in each group of the
-  table) all read −0.010 to −0.002 m, with the centers 0.060 to 0.216 m
-  apart. That the red cube lay beside the green one in them is taken
-  from the program and these distances; their videos were not looked at.
-- The reference program itself stacked 0 of 1, 6 of 10 and 9 of 10 in
-  these runs, and 8 of 10 in the earlier run of
-  [RESULTS.md](RESULTS.md). Why its trials fail was not determined.
-- A trial of a fixed program took about 17 seconds (the first of a run
-  27 to 28), ten trials 211 and 219 seconds.
-
-The logs of these runs are kept on this computer in
-`runs/capx-position-measure-20261204-*` and
-`runs/capx-position-measure-beside-20261204-*`, not in the repository.
-
-**The run with the position check and a program writer, 5 December
-2026.** For such a run the script `scripts/capx_stack_check_config.py`
-writes a settings file from CaP-X's own: the first prompt tells the
-writer to end every program with the check lines, and the prompt after
-each turn tells it to answer "finish" only on the verdict STACKED. The
-picture description still reaches the writer, because CaP-X builds that
-part of the question itself. Writer, picture model and task were those
-of the run of 4 December.
+The run of 5 December 2026 with the check, set beside the run of 4
+December. Writer, picture model and task were the same:
 
 | | 4 December, CaP-X's settings unchanged | 5 December, with the position check |
 |---|---|---|
 | Stacked (CaP-X's "task completed") | 3 of 10 | 9 of 10 |
-| Average reward | 0.316 | 0.911 |
 | "Finish" answers while the cubes were not stacked | 6 | 0 |
 | Programs per trial, average | 3.9 | 3.7 |
 | Time for the ten trials | 567.44 s | 859.23 s |
-| Requests to Google that were answered | 48 | 46 |
 
 - Each of the nine "finish" answers followed a check line with the
-  verdict STACKED, and CaP-X counted each of these trials as completed.
-- In trials 3, 4 and 7 the first program stacked the cubes. The six
-  other successful trials needed two to six programs.
+  verdict STACKED. In the one failed trial every check line said NOT
+  STACKED, and the writer never answered "finish".
 - The writer kept the check lines: 36 of the 37 programs end with them
   unchanged.
-- 12 of the 37 programs stopped with an error and printed no check line:
-  6 took a wrong number of values from a robot function ("too many
-  values to unpack"; 8 such errors on 4 December), 4 used `np` without
-  importing numpy, and in 2 the grasp sampler returned no grasp. The
-  four `np` errors are new. The reason, tested later that day (see
-  "Why programs stopped" below): the check lines import numpy at the
-  end of the program, and the writer then leaves the import out at the
-  top.
-- The one failed trial (2): nine programs, three of them stopped by an
-  error, the last one cut off by the simulator's step limit. Every
-  check line said NOT STACKED (centers 0.060 to 0.166 m apart) and the
-  writer never answered "finish". All 301 frames of the trial's video
-  were looked at on 5 December; the programs are numbered 1 to 9:
-  - Programs 4 and 6 carried the red cube to the green cube and lost it
-    there. In program 4 the red cube sat off-center on the green cube
-    with the gripper open for four frames and came off in the frame in
-    which the arm left for its home pose; SAM 3's position of the green
-    cube was 0.046 m further on afterwards. In program 6 the red cube
-    came off while the gripper opened.
-  - Programs 7 and 8 closed the gripper without taking the red cube
-    along. The cube stayed on the table against the green cube (its
-    measured position changed by less than 0.01 m) while the empty
-    gripper went to the green cube and opened.
-  - Program 8 measured the green cube after the grasp, with the arm in
-    the camera's view: 0.040 to 0.043 m away from the readings before
-    and after.
-  - What the writer's programs do differently from CaP-X's reference
-    program: they place with the fixed orientation "gripper straight
-    down" and not with the grasp's orientation, so the hand turns with
-    the cube in it (by 63 and 46 degrees in programs 4 and 6, of which
-    24 and 10 degrees are tilt, computed from the printed grasp
-    orientations); they do not lift the cube after the grasp; they do
-    not move up after opening the gripper. Whether these three
-    differences cause the losses was not tested.
-  An earlier version of this file said that four programs "picked and
-  placed"; that was read from the check lines and from every tenth
-  frame, and is wrong for programs 7 and 8.
-- Before the ten trials a single trial was run and timed: stacked on its
-  fourth program, 150.99 seconds, 5 requests to Google.
+- 12 of the 37 programs stopped with an error before the check line.
+  Four of these errors came from the check lines themselves: they
+  import numpy at the program's end, and the writer then left the
+  import out at the top. A sentence added to the first prompt removed
+  that in a test of 20 programs without the robot
+  ([the programs one by one](RESULTS.md#position-check-run-detail)).
+- What the comparison of the two days does not separate: besides the
+  check, Gemma's picture detail differed (121 tokens per picture on 4
+  December, 576 on 5 December), and whether the two runs start from the
+  same ten cube layouts is not verified. It is one run of ten trials.
+- These runs were made before the four repairs of
+  [Finding 7](#finding-7) and were not repeated with them.
 
-What the comparison of the two days does not separate: besides the
-position check, Gemma's token budget per picture differed (121 on 4
-December, 560 on 5 December), and whether the two runs start from the
-same ten cube layouts is not verified. It is one run of ten trials;
-CaP-X's fixed reference program alone ranged from 6 to 9 of 10 between
-runs. What the run does show is that the wrong "finish" answers are
-gone. The logs are in `runs/capx-position-check-20261205-090739/` and
-`runs/timed-start/position-check-20261205/` on this computer.
+### What follows
 
-**Three rules for moving the cube in the first prompt, one trial, 5
-December 2026.** The kind of run `position-check-rules` of the same
-script adds three rules to the first prompt, the three steps named
-above for the failed trial 2: lift the cube 0.2 m after the grasp, place
-with the grasp's orientation, move the gripper 0.1 m up after opening
-it. All else is the run with the position check.
+- For the question "is the red cube on the green cube?" Gemini 3.1
+  Flash-Lite is clearly the better picture model.
+- Neither can be the judge inside CaP-X as it ships, because a run sends
+  CaP-X's own request, and to that request Gemini too calls a cube lying
+  beside "on top". This workshop therefore decides "finished" from a
+  measurement of the two cubes.
+- The CaP-X paper met the same fault: "one failure case was inaccurate
+  verification of task completion". Its remedy, a prompt that tells the
+  writer to verify and debug, "did not empirically improve success
+  rate": without and with that prompt, cube stacking 98 and 100 of 100,
+  the average over seven tasks 68.29 and 65.43 % (appendix H.4, Table 5,
+  page 48, whose two rows are named "3M" and "3M + debug"). The pages
+  read here report no attempt to decide by a measurement of the cubes.
 
-- The trial stacked on its third program (CaP-X: 127.87 seconds; 4
-  requests to Google).
-- All three programs hold the three steps.
-- Programs 1 and 2 lost the red cube during the lift. In the trial's
-  video the cube is in the closed gripper above the table in frames 20
-  and 74 and on the table in frames 21 and 76. The arm then went to the
-  green cube with an empty gripper (check lines: centers 0.152 and
-  0.115 m apart). In the frames before the loss the cube sits turned
-  between the fingers. Why it fell was not determined.
-- Program 3 carried the cube over, set it down and moved up; the check
-  read 0.058 m above and 0.026 m apart.
-
-Set beside the 11 trials without the rules (the single timed trial and
-the ten trials), counted per program:
-
-| | Without the rules | With the rules |
-|---|---|---|
-| Trials stacked | 10 of 11 | 1 of 1 |
-| Programs | 41 | 3 |
-| Stopped with an error or by the step limit | 13 | 0 |
-| Ran to the check line | 28 | 3 |
-| Of these, verdict STACKED | 10 | 1 |
-
-- One trial decides nothing: three programs stand against 41.
-- The three steps are not what the successful programs have in common.
-  Of the ten programs that stacked without the rules, seven did not
-  lift the cube after the grasp.
-- Four programs without the rules already held all three steps (trial 1
-  of the ten-trial run, programs 2 to 5; the lift was 0.2 m once and
-  0.1 m three times). One stopped with an error, two left the centers
-  0.095 and 0.085 m apart, one stacked. Together with the rules trial
-  that is two stacks in six such programs that ran to the check; the
-  other programs stacked in 9 of 25.
-- So the results so far show no gain from the rules. They show that the
-  writer follows them, and a loss the rules do not address: the cube
-  falling out of the gripper during the lift.
-
-Which program holds which step was read from its `goto_pose` calls by
-the agent that wrote this finding. A run of ten trials with the rules
-was not made (the user's decision of 5 December 2026). The video and
-the frame sheets are in `runs/capx-position-check-rules-20261205-105607/`
-on this computer.
-
-**Why programs stopped, and a first line for the numpy import, 5
-December 2026.** The 13 stopped programs of the 11 trials without the
-rules, read from CaP-X's record of each trial:
-
-| Programs | What stopped them | Where |
-|---|---|---|
-| 4 | `name 'np' is not defined` | The first program of trials 1, 2, 8 and 9 of the ten-trial run. Each stopped after `close_gripper`, with the gripper closed on the red cube |
-| 2 | `sample_grasp_pose` found no grasp ("argmax of an empty sequence", `capx/integrations/franka/control.py:393`) | The second program of trials 2 and 9, each directly after an `np` error |
-| 6 | "too many values to unpack": the program takes two values from `get_object_pose`, which returns three | Trials 1, 2, 5 and 6, first to fifth program |
-| 1 | The simulator's step limit | Trial 2, ninth program |
-
-- The `np` error comes from the check lines of this workshop. They
-  begin with `import numpy as np` and stand at the program's end. In
-  the six runs with CaP-X's settings unchanged (20 trials, 56 programs,
-  no check lines) no program stopped on `np` and none found no grasp.
-- Tested without the robot: CaP-X's first prompt of the ten-trial run
-  was sent to the writer 20 times as it was, and 20 times with one
-  sentence added before the check lines ("every program you write must
-  begin with the line import numpy as np as its very first line"),
-  taking turns, with the settings CaP-X sends. Each returned program
-  was parsed, not run.
-
-  | First prompt | Programs | Use `np` before importing it | Begin with the import |
-  |---|---|---|---|
-  | As in the run of the morning | 20 | 10 | 3 |
-  | With the sentence on the first line | 20 | 0 | 20 |
-
-  The sentence is now in the first prompt of both kinds of run that
-  have a writer (`FIRST_PROMPT_ADDITION` in
-  `scripts/capx_stack_check_config.py`). The check lines keep their own
-  import. The 40 requests took two minutes; Google refused 14 tries and
-  the relay sent each again.
-- Not shown by this test: a robot trial with the new sentence has not
-  been run. Whether the two missing grasps go away with the `np` error
-  is not tested either; they are counted with it here only because
-  each followed one directly.
-- The unpack error is the writer's own: with CaP-X's settings unchanged
-  it stopped 8 of the 39 programs of the ten-trial run of 4 December.
-  Nothing was changed for it.
-
-**The cube lost at the lift: looked for in the stored numbers, not
-found.** For the 26 programs of the 11 trials without the rules that
-printed a grasp and a check line, the grasp CaP-X chose was set beside
-what became of the red cube:
-
-| What became of the red cube | Programs | Tilt of the grasp against "straight down", median (range) | Grasp point from the cube's measured center, sideways / below, median |
-|---|---|---|---|
-| Stacked | 10 | 21.9° (4.2° to 23.5°) | 13 mm / 11 mm |
-| Set down beside the green cube | 6 | 21.2° (2.5° to 24.4°) | 18 mm / 14 mm |
-| Stayed where it was (moved less than 20 mm) | 4 | 17.4° (4.5° to 25.5°) | 14 mm / 12 mm |
-| Ended somewhere else | 2 | 14.4° (9.0° to 14.4°) | 10 mm / 21 mm |
-| Not stacked, no measurement of the cube before the grasp | 4 | 30.7° (21.6° to 38.1°) | – |
-
-- The three programs of the trial with the rules had the same tilt
-  (20.6°, 21.2° and 21.2°); the first two lost the cube, the third
-  stacked.
-- Neither the tilt nor the place of the grasp on the cube separates the
-  programs that stacked from those that left the cube behind. So the
-  cube is also left behind without the rules (4 of these 26 programs),
-  and the lift of the rules is not shown to be the cause.
-- Not measured, and what a next step would have to measure: where the
-  fingers touch the cube when the gripper closes, and whether the arm
-  arrives where the program sends it.
-
-<a id="picture-models-compared"></a>
-**The two picture models compared on one question, 5 December 2026.**
-"Is the red cube on the green cube?" was asked of both models on 38
-pictures whose truth is known:
-
-- the last picture of each of the ten trials of 4 December (truth:
-  CaP-X's "task completed"; 3 stacked, 7 not);
-- every picture that a program of the 11 trials of 5 December without
-  the rules left after printing a check line (28 pictures; truth: the
-  check's verdict; 10 stacked, 18 not).
-
-All 38 were also looked at on one sheet, and each picture shows what its
-truth says. Each picture was asked three times, which makes 114 answers
-per model. The request was the picture followed by the question of our
-own described above (is the top face of the green cube covered, does
-the red cube rest on the table or on the green cube, and a last line
-"STACKED" or "NOT STACKED"). Gemma 4 E4B ran on this computer as the
-host script starts it: llama.cpp, thinking off, token budget 560.
-Gemini 3.1 Flash-Lite was asked through Google's API with no setting of
-its own changed. Both got temperature 1.0, as CaP-X sends it.
-
-| Pictures | Answers | Gemma 4 E4B right | Gemini 3.1 Flash-Lite right |
-|---|---|---|---|
-| Stacked | 39 | 39 | 39 |
-| Not stacked, 4 December (five beside, two apart) | 21 | 4 | 21 |
-| Not stacked, 5 December, centers up to 0.10 m apart | 42 | 11 | 42 |
-| Not stacked, 5 December, centers further apart | 12 | 11 | 12 |
-| All | 114 | 65 | 114 |
-
-- Gemma wrote STACKED in 88 of its 114 answers; 39 were due. It is
-  right where the cubes are stacked or far apart. In 45 of its 49 wrong
-  answers it wrote both that the top face of the green cube is visible
-  and that the red cube rests on the green cube.
-- Gemma answered right three times out of three for 19 of the 38
-  pictures and never for 13; Gemini answered right three times for all
-  38.
-- Seven of Gemma's answers put the verdict at the end of a sentence's
-  line and not on a line of its own. They are counted here by their
-  last words. Counted strictly by the last line Gemma has 61 right, 46
-  wrong and 7 without a verdict.
-- The same question on the ten pictures of 4 December gave Gemma 17 of
-  30 the day before and 13 of 30 this time.
-- Seconds per answer, median and longest: Gemma 0.7 and 2.2, Gemini 1.3
-  and 35.9. Over the 144 requests of this test Google refused 49 tries
-  with "too many requests" (HTTP 429) and left one without an answer
-  for 30 seconds. The relay sent each again and all 144 were answered.
-
-CaP-X's own request, which is what a run sends (the first prompt, the
-question, the picture before, the picture after), was put to Gemini on
-the last pair of pictures of each trial of 4 December, three times
-each. The 30 descriptions were read as for the table of the first test,
-by the same reader:
-
-| Model | Says "on top" for a cube lying beside (of 15) | Says "on top" for cubes apart (of 6) | Recognises a real stack (of 9) | Right answers (of 30) |
-|---|---|---|---|---|
-| Gemini 3.1 Flash-Lite, CaP-X's request | 9 | 0 | 9 | 21 |
-| Gemma 4 E4B, CaP-X's request, 576 tokens per picture (from the first test) | 13 | 0 | 7 | 15 |
-
-- Gemini's nine wrong answers are all three answers for each of the
-  beside trials 4, 5 and 9 ("placed on top of the green cube"). For the
-  beside trials 8 and 10 it wrote "next to" or "adjacent" in all six.
-- The last pictures of trials 4, 5 and 9 are among the 38 pictures.
-  Asked the direct question about that one picture, Gemini answered
-  NOT STACKED in 9 of 9. With Gemini the request decides the answer,
-  not the picture.
-
-What this comparison does not cover: one camera view, one wording of
-the direct question, one compressed version of Gemma (`Q4_0`), Gemini
-with its default settings, and no second judge for the 30 descriptions.
-The scripts and all answers are in `runs/picture-compare-20261205/` on
-this computer, not in the repository.
+Not covered: one camera view, one wording of the direct question, one
+compressed version of Gemma (`Q4_0`), Gemini with its default settings,
+and no second judge for the descriptions. Further open points are under
+[Not verified, not found](#not-verified-not-found).
 
 <a id="finding-7"></a>
 ## Finding 7: four causes of the failed stacking, each set beside the CaP-X paper and CaP-X's repository
 
 On 6 December 2026 this workshop measured four things in CaP-X as shipped
-that lose cube stacking trials, and repaired each. The measurements are
-in [RESULTS.md](RESULTS.md); this finding says what the paper and CaP-X's
-own repository say about the same four things. Page numbers are those of
-the paper's PDF (version 2), read as named in "How this file was made".
-
-| Cause in CaP-X as shipped | Measured here | Repair | Stacked before and after (ten trials per run) |
-|---|---|---|---|
-| The cube's position is the center of a box that open3d fits around the cube's points | The box's center was 7 to 17 mm from the cube's center and moved by millimeters when the points were moved by 0.001 mm | The center of a box along the robot base's axes around the same points: within 1.5 mm in each direction | Reference program: 4 to 9 of 10 in six runs before; 5, 6 and 6 of 10 after. This repair alone gained nothing |
-| The grasp is the best-scored one of the grasp planner (Contact-GraspNet) | The planner's grasps were tilted against "straight down" (2.5 to 38 degrees in the programs of 5 December) | Straight down at the measured center, the hand turned to the cube's faces | Reference program: 17 of 31 with the planner, 31 of 31 with the straight-down grasp |
-| The prompt has no rule for what to do after the release | Where `home_pose` is offered, all 32 saved programs by GPT-OSS-20B ended with it, 23 of them straight after the release, from the placing height; the hand then took the cube along | One rule added to the prompt: move the hand straight up first | GPT-OSS-20B: 6 and 3 of 10 before, 9 and 10 of 10 after |
-| `goto_pose` asks the joint solver once per target, and never tells it where the arm stands | The solver's answer was 1 mm or more off the target for 15 of 60 targets | CaP-X's own function for asking again, and the arm's joints for the first question | Off the target for 0 of 122 targets. Stacked 10 and 10 of 10; no gain in stacked trials is claimed against 9 and 10 of 10 |
+that lose cube stacking trials, and repaired each. What was wrong, what
+was done and what it gained is in
+[the table of the four problems](#problems-and-fixes); the measurements
+are in [RESULTS.md](RESULTS.md). This finding says what the paper and
+CaP-X's own repository say about the same four things. Page numbers are
+those of the paper's PDF (version 2), read as named in "How this file
+was made".
 
 **1. The cube's position.**
 
@@ -1179,15 +813,16 @@ the paper's PDF (version 2), read as named in "How this file was made".
   commit in CaP-X's history, the release (`823fcc5`, 24 March 2026). The
   pages of the paper read here do not say who wrote the task prompts or
   how.
-- The paper's human programs were improved by trial and error: "an
-  author wrote a single Python script … and iterated through normal
-  trial-and-error … until the program achieved high reliability"; for
-  Cube Lift and Cube Stack this took "a few hours (<1 day)" (appendix
-  K.1, pages 57 to 58). Whether the reference program shipped in the
-  task file is that script is not said; the reporter of issue 29 asks
+- The paper's human programs were improved by trial and error until
+  they were reliable (appendix K.1, pages 57 to 58; quoted in
+  [Finding 4](#finding-4)). Whether the reference program shipped in the
+  task file is such a script is not said; the reporter of issue 29 asks
   CaP-X's authors just that. The shipped reference program moves the
   hand 0.1 m up after the release. The prompt's six rules name every
   other step of that program and not this one.
+- The words "retract" and "home_pose" are nowhere in the paper. Its one
+  printed program for this task (appendix E, a model after the paper's
+  training, in setting S1) ends at `open_gripper()`.
 - Two programs by Gemini-3-Pro that the paper prints in full, written
   with the low-level functions for other stacking tasks, both move the
   hand up after the release: "# Move to Post-Place (Lift Up)" (appendix
@@ -1214,7 +849,8 @@ the paper's PDF (version 2), read as named in "How this file was made".
   `solve_ik_with_convergence` (`capx/integrations/franka/common.py:66-98`).
   The released high-level `goto_pose`, the one the cube stacking prompt
   offers, asks once; the loop stands there commented out
-  (`control.py:459-471` and `:486-498`).
+  (`control.py:459-471` and `:486-498`). This workshop's repair makes
+  `goto_pose` call that function.
 - Measured here: asking again was not enough on its own. Asked for 490
   targets without a robot, the solver missed 38 as released, 38 when
   asked again, and 6 when it was also given the arm's joints for the
@@ -1242,15 +878,6 @@ of 10, 37 of 60 together. Both lie below the paper's figure; neither
 report knows the settings of the paper's runs (that comment asks
 CaP-X's authors for them).
 
-**Deciding "finished"** ([Finding 6](#finding-6)). The paper met the
-same fault: "one failure case was inaccurate verification of task
-completion". Its remedy, a prompt that tells the writer to verify and
-debug, "did not empirically improve success rate": without and with
-that prompt, cube stacking 98 and 100 of 100, the average over seven
-tasks 68.29 and 65.43 % (appendix H.4, Table 5, page 48, whose two rows
-are named "3M" and "3M + debug"). The pages read here report no attempt
-to decide by a measurement of the cubes.
-
 **Speed.** The paper's Table 9 (page 58; Gemini-3-Pro, cube stacking, 20
 trials): with one program per trial and the cubes found by perception
 models, 9.6 s to write the program and 20.0 s for the whole trial. Here,
@@ -1260,9 +887,8 @@ repair, that is 38 to 45 s per trial.
 
 **What this finding does not show.**
 
-- Every count here is from one task, cube stacking, in simulation. No
-  other task of CaP-X was run with any of the four repairs, and no real
-  robot.
+- What the repairs themselves do not cover is listed under
+  [Limits that this workshop measured](#limits).
 - The repairs were measured in the order they were found, each on top of
   the ones before. What each would gain alone was measured only for the
   cube position (nothing).
@@ -1308,32 +934,12 @@ the pictures, 3 of 10; with a measured position check added to every
 program, 9 of 10 ([Finding 6](#finding-6)).
 
 **GaP, its two shipped graphs**, 4 December
-([the runs](RESULTS.md#gap-graph-as-policy)):
-
-| Graph | Picture model | Succeeded |
-|---|---|---:|
-| Soup can into the basket | Gemma 4 E4B, local | 10 of 10 |
-| Grocery packing | Gemma 4 E4B, local | 5 of 5 |
-| Soup can into the basket | Gemini 3.1 Flash-Lite, Google free tier | 9 of 10, twice |
-| Grocery packing | Gemini 3.1 Flash-Lite, Google free tier | 2 of 2 |
-
-- The ten soup-can runs are not ten independent trials: GaP starts every run
-  from the same scene and replays the picture model's answers from the first
-  run that got them. Both failed Gemini runs ended because Google did not
-  answer.
-- Gemma 4 E4B (`ggml-org/gemma-4-E4B-it-GGUF:Q4_0`) on the Radeon answered
-  one picture question in a median of about 7.5 seconds. The same graphs
-  with Gemini from Google's free tier took 1.5 times as long per grocery run
-  (1,910 against 1,243 seconds), because Google refused or left unanswered
-  130 tries in two runs.
-- GaP ships no cube stacking task. Asked to write a graph for LIBERO's task
-  "stack the middle black bowl on the back black bowl" (LIBERO is a published
-  set of simulated robot tasks), Gemma 4 E4B wrote three graphs and GaP
-  rejected all three, so no generated graph was run.
-- GaP's README and documentation at the pinned commit give no success
-  percentage for these graphs. Its own bar for claiming one is
-  `gap benchmark --gate` with a pooled success rate of at least 0.90
-  (`docs/source/benchmarks/benchmarking.md:136`).
+([the runs](RESULTS.md#gap-graph-as-policy)): with Gemma 4 E4B on this
+computer as the picture model, the soup-can graph succeeded in 10 of 10
+runs and the grocery graph in 5 of 5; with Gemini 3.1 Flash-Lite from
+Google's free tier, in 9 of 10 twice and in 2 of 2. Writing a new graph
+with Gemma 4 E4B gave no valid graph. The table, and what these counts do
+and do not show, are in [Finding 2](#finding-2).
 
 How to run these setups, from the workshop folder:
 
@@ -1419,9 +1025,6 @@ figure of the baseline tables:
 
 ## What follows for this workshop
 
-State of 6 December 2026, which overtakes the first and the fourth point
-of the list below:
-
 - **Cube stacking with CaP-X works on this computer with a small local
   model.** With the four repairs of [Finding 7](#finding-7), programs
   written by GPT-OSS-20B stacked 10 of 10 in two runs, one program per
@@ -1432,45 +1035,21 @@ of the list below:
   two of them itself (straight-down grasps are more reliable; the solver
   loop of its low-level functions), and other people have reported
   related faults on CaP-X's repository.
-- **Open:** the solver change is reported to CaP-X (issue 41) and not
-  answered yet; no report on the prompt rule is open; the other faults
-  found on the way (the
-  box fit, the stale first picture, the cube orientation read in the
-  wrong order) have no report yet; and every count is ten trials per run
-  on one task.
-
-The list as written on 4 and 5 December 2026:
-
-- **Cube stacking goes on with CaP-X** (the user's decision). What the
-  published 98 % have and this workshop's 2 of 10 lacks is a stronger
-  program writer and a search over programs before the test.
-- **The decision "finished" should rest on a measurement, not on a
-  picture model's description** ([Finding 6](#finding-6)). The
-  replacement: every program ends by moving the arm out of the camera's
-  view and printing how far the red cube's center is above the green
-  cube's center, as SAM 3 and the depth camera measure it, and the
-  writer may finish only on that figure. It is built and has unit
-  tests. On fixed programs its verdict agreed with CaP-X's own result
-  in 15 of 15 trials. In its one run with a program writer 9 of 10
-  trials stacked and no trial was finished wrongly.
-- **Of the two picture models only Gemini tells a stack from a cube
-  lying beside, and only when asked directly.** On 38 pictures Gemini
-  3.1 Flash-Lite answered a direct question right in 114 of 114
-  answers, Gemma 4 E4B in 65. To CaP-X's own request, the one a run
-  sends, Gemini still said "on top" for three of the five beside
-  trials. So the position check stays the basis of "finished" with
-  either model.
-- **What now limits the count is the programs, not the stop decision.**
-  A third of the writer's programs stopped with an error. Four of these
-  errors, each in a trial's first program, came from where the check
-  lines import numpy; a sentence in the first prompt removed that in a
-  test of 20 programs without the robot (10 of 20 before, 0 of 20
-  after). In the one
-  failed trial the red cube came off the green cube twice at the
-  release, and twice the gripper closed without taking it along. Three
-  rules for moving the cube, added to the prompt, were followed by the
-  writer in one trial; the results so far show no gain from them, and
-  in that trial the cube fell out of the gripper twice during the lift.
+- **With several turns, "finished" rests on a measurement, not on a
+  picture model's description** ([Finding 6](#finding-6)). Every program
+  ends with the position check, and the writer may finish only on its
+  verdict. Gemini 3.1 Flash-Lite reads the pictures far better than
+  Gemma 4 E4B, but to CaP-X's own request it errs too, so the check
+  stays with either model.
+- **The runs with several turns were not repeated with the four
+  repairs.** In the one run with the position check 9 of 10 trials
+  stacked, and a third of the writer's programs stopped with an error
+  ([the programs one by one](RESULTS.md#position-check-run-detail)).
+- **Open at CaP-X, as read on 6 December 2026:** the solver change is
+  reported ([issue 41](https://github.com/capgym/cap-x/issues/41)) and
+  was not answered; no report on the prompt rule is open; the other
+  faults found on the way (the box fit, the stale first picture, the
+  cube orientation read in the wrong order) have no report.
 - **GaP stays in this workshop as a measured baseline.** If it is used
   further, its strengths point to packing and sorting jobs, to steering
   a VLA, and to producing training episodes, not to stacking.
@@ -1510,58 +1089,21 @@ The list as written on 4 and 5 December 2026:
   - Three requests left untested: thinking with CaP-X's order unchanged,
     the question of our own with thinking, and the guide's detection
     format ("detect red cube and green cube", answered with boxes).
-  - Why the first program of a trial misses the grasp. (Measured on 6
-    December 2026 for programs with one program per trial: the cube
-    position, the grasp planner's grasp and the solver's single answer,
-    [Finding 7](#finding-7). The runs with several turns were not
-    repeated with the repairs.)
   - The answers were read by one reader. A second judge with a written
     rubric did not grade them.
   - How much the 9 of 10 with the position check varies from run to
-    run. It was run once.
+    run. It was run once; a repeat was not run (the user's decision of
+    5 December 2026).
   - How much of the step from 3 to 9 of 10 is due to the position check
     alone. Gemma's token budget per picture changed between the two
     runs as well.
-  - Whether a robot run with the sentence on the first line has fewer
-    stopped programs and more stacked trials. The sentence was tested
-    on the writer's first program without the robot; no trial has been
-    run with it.
-  - Whether the two programs in which the grasp sampler found no grasp
-    failed because the program before them stopped with the gripper
-    closed on the cube.
-  - In the failed trial 2: whether placing with the grasp's
-    orientation, a lift after the grasp and a move up after opening
-    would have kept the red cube on the green one; and why two grasps
-    closed without taking the cube along.
-  - Whether the three rules for moving the cube change the share of
-    stacked trials. One trial was run with them.
-  - Why the red cube fell out of the gripper during the lift in two
-    programs of that trial, and whether the lift itself causes it. The
-    grasp's tilt and its place on the cube do not explain it; where the
-    fingers touch the cube was not measured.
   - What the check prints while the gripper still holds the red cube
     above the green cube. That case was not measured; by its numbers
     the check could call it STACKED.
   - What the check prints when SAM 3 does not find a cube after the
     program. Not seen in the 31 trials.
-  - The cubes' real sizes. The limits come from the measured gaps, not
-    from the sizes.
-
-## Unfinished
-
-- The run with the position check has been made once. A repeat was not
-  run (the user's decision of 5 December 2026).
-- The errors in the writer's programs of that run were read one by one.
-  For the `np` error a sentence was added to the first prompt and
-  tested on the writer alone; no robot trial has been run with it. The
-  "too many values to unpack" error was left as it is.
-- Trial 2's video was looked at frame by frame. One change to the
-  prompt, three rules for moving the cube, was tested in a single
-  trial; a run of ten trials with it was not made.
-- Why a closed gripper leaves the cube behind or loses it at the lift
-  is not known for the grasp planner's grasps. With the straight-down
-  grasp at the measured center (6 December 2026) the reference program
-  completed 31 of 31 trials.
-- Of [Finding 7](#finding-7): the runs with several turns were not
-  repeated with the four repairs; no task other than cube stacking was
-  run with them.
+  - What was not determined about the single programs of the runs with
+    several turns (the stopped programs, the failed trial, the cube
+    lost at the lift) is listed with them in
+    [RESULTS.md](RESULTS.md#position-check-run-detail). Those runs were
+    not repeated with the four repairs.

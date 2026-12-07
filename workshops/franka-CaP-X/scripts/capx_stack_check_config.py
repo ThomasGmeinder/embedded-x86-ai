@@ -154,7 +154,8 @@ print("STACK CHECK: the red cube center is", check_height, "m above the green cu
 # Its first sentence is there because the check lines import numpy at the
 # program's end: in the runs of 5 December 2026 without that sentence, 4 of 11
 # first programs used np before that import and stopped with "name 'np' is not
-# defined", each with the gripper closed on the cube (RESEARCH.md, Finding 6).
+# defined", each with the gripper closed on the cube (RESULTS.md, "The runs
+# with the position check, program by program").
 # The check lines keep their own import, so that a program without the first
 # line that uses no numpy of its own still runs to the check.
 FIRST_LINE = "import numpy as np"
@@ -166,7 +167,8 @@ Position check: every program you write must end with exactly the following line
 # What position-check-rules adds to CaP-X's first prompt, before the position
 # check. The three rules are the three things CaP-X's reference program
 # (ORACLE_CODE) does and the writer's programs in the failed trial 2 of 5
-# December 2026 did not do (RESEARCH.md, Finding 6): there the hand turned by
+# December 2026 did not do (RESULTS.md, "The runs with the position check,
+# program by program"): there the hand turned by
 # 63 and 46 degrees with the cube in it, the cube was never lifted, and the
 # arm left for its home pose from the placing height. The first rule begins
 # with CaP-X's own sentence, from the "Key rules" of the prompt in its task file
