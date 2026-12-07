@@ -3,7 +3,10 @@
 CaP-X (Code-as-Policy,
 [github.com/capgym/cap-x](https://github.com/capgym/cap-x)) moves the robot
 by running a Python program. "CaP-X as shipped" below means that
-repository's code at commit `53e9966`, unchanged. The program may call six
+repository's code at commit `53e9966`, unchanged. It is also the code that
+AMD's Ryzers package
+([packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx))
+builds into the image the trials below ran in. The program may call six
 functions that CaP-X provides:
 
 | Function | What it does |

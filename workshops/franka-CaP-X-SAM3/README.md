@@ -7,19 +7,32 @@ hosted service is asked.
 
 **Which CaP-X.** The code of
 [github.com/capgym/cap-x](https://github.com/capgym/cap-x) at commit
-`53e9966`. AMD's [Ryzers](https://github.com/AMDResearch/Ryzers) package
-builds that code into an image for this chip and changes none of the files
-in which the four faults are. "CaP-X as shipped" in this workshop means that
-code, unchanged.
+`53e9966`, run in the image that AMD's Ryzers package
+[packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx)
+builds for this chip. "CaP-X as shipped" in this workshop means that code,
+unchanged.
 
-**What this workshop adds.** Four faults in that code lost most cube stacking
-trials. This workshop measured each one and repaired it. The repairs are in
-this folder; CaP-X's repository is not changed by them. One of the four is
-reported there ([issue 41](https://github.com/capgym/cap-x/issues/41)).
+**Where the faults are.** Four faults in that code lost most cube stacking
+trials. They are in both places:
+
+- **In [capgym/cap-x](https://github.com/capgym/cap-x):** all four are in
+  that repository's own code.
+- **In AMD's [Ryzers package for CaP-X](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx):**
+  the package builds that commit and changes none of the files the faults
+  are in, so its image has all four. Every cube stacking trial of this
+  workshop ran in that image. The package on GitHub was still the same on
+  7 December 2026 (Ryzers commit `1c7893b`).
+
+**What this workshop adds.** It measured each fault and repaired it. The
+repairs are in this folder; neither CaP-X's repository nor the Ryzers
+package is changed by them. One of the four is reported to CaP-X
+([issue 41](https://github.com/capgym/cap-x/issues/41)); none is reported
+to Ryzers.
 
 > **What we fixed in CaP-X, and what each fix gained in cube stacking:
 > [RESEARCH.md, "What we fixed"](RESEARCH.md#what-we-fixed-and-what-each-fix-gained-in-cube-stacking).**
-> With CaP-X as shipped in [capgym/cap-x](https://github.com/capgym/cap-x),
+> With CaP-X as shipped in [capgym/cap-x](https://github.com/capgym/cap-x)
+> and built by the Ryzers package,
 > programs written by GPT-OSS-20B stacked the cube in 3 of 20 trials; with the
 > four repairs, in 20 of 20. For each repair the section names the file and
 > the lines of CaP-X it applies to, what was wrong, what was changed and where, and
@@ -607,3 +620,8 @@ papers measured, with the numbers read from their texts, is in
   grasp (repair 2), the step missing from the task prompt (repair 3; a draft
   is in `issues/`), and the faults listed at the end of
   [the four repairs in short](RESULTS.md#the-four-repairs-in-short-6-december-2026).
+- Nothing about the four faults is reported to Ryzers, whose package builds
+  this CaP-X code and so has them too. Its six issues were listed on
+  7 December 2026; the one from this workshop,
+  [Ryzers issue 110](https://github.com/AMDResearch/Ryzers/issues/110), is
+  about the default model name of the GaP package.

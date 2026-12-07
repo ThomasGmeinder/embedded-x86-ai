@@ -8,8 +8,12 @@ papers report.
 - **CaP-X** (Code-as-Policy): a language model writes a Python program that
   moves the arm. Its code is
   [github.com/capgym/cap-x](https://github.com/capgym/cap-x). "CaP-X as
-  shipped" in this file means that code at commit `53e9966`, unchanged; it
-  is the commit that AMD's Ryzers package builds into its image.
+  shipped" in this file means that code at commit `53e9966`, unchanged. It
+  is the commit that AMD's Ryzers package
+  ([packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx))
+  builds into its image, so what this file finds wrong in CaP-X as shipped
+  is in that package's image too
+  ([the codebases](#the-codebases-the-repairs-apply-to)).
 - **GaP** (Graph-as-Policy): language models write a graph of skills. The
   graph is checked, stored, and then run.
 - **VLA** (vision-language-action model): a trained network that turns
@@ -37,8 +41,9 @@ What works and what does not, in short. Every count is in
   grasps were off the cube's center and tilted; the reference program lost
   most of its failed trials there. For the cubes a straight-down grasp takes
   its place ([the measurement](RESULTS.md#the-reference-program-with-a-straight-down-grasp-instead-of-cap-xs-grasp-planner-6-december-2026)).
-- **OWLv2 with SAM 2**, the other way CaP-X ships to find the cubes, was
-  measured as shipped only (1 and 3 of 10 with GPT-OSS-20B) and not repaired.
+- **OWLv2 with SAM 2**, CaP-X's other way to find the cubes, for which the
+  Ryzers package adds the settings file, was measured as shipped only (1 and
+  3 of 10 with GPT-OSS-20B) and not repaired.
 - **A picture model as the judge of the stacking.** CaP-X's settings with
   several turns and a picture comparison (Gemini 3.1 Flash-Lite writing the
   programs, Gemma 4 E4B on this computer comparing the pictures) stacked 3
@@ -67,12 +72,18 @@ What works and what does not, in short. Every count is in
 **The short answer.** CaP-X as shipped in
 [github.com/capgym/cap-x](https://github.com/capgym/cap-x) (commit `53e9966`)
 loses most cube stacking trials for four reasons. All four are in that
-repository's own code. Three are faults in CaP-X's functions: where the cube
-is taken to be, how the hand grasps it, and how the arm is told to reach a
-point. One is a missing sentence in CaP-X's prompt: what to do after the cube
-is let go. We repaired all four. The repairs are in this workshop's folder;
-CaP-X's repository is not changed by them, and repair 4 is reported there
-([issue 41](https://github.com/capgym/cap-x/issues/41)). With CaP-X as shipped, programs written by
+repository's own code. They are also in the image that AMD's Ryzers package
+([packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx))
+builds: the package takes that commit and changes none of the files
+concerned ([the codebases](#the-codebases-the-repairs-apply-to)), and every
+cube stacking trial of this workshop ran in that image. Three are faults in
+CaP-X's functions: where the cube is taken to be, how the hand grasps it,
+and how the arm is told to reach a point. One is a missing sentence in
+CaP-X's prompt: what to do after the cube is let go. We repaired all four.
+The repairs are in this workshop's folder; neither CaP-X's repository nor
+the Ryzers package is changed by them. Repair 4 is reported to CaP-X
+([issue 41](https://github.com/capgym/cap-x/issues/41)); nothing is reported
+to Ryzers. With CaP-X as shipped, programs written by
 GPT-OSS-20B, a small language model that runs on this computer, stacked the
 cube in 3 of 20 trials (two runs of ten). With all four repairs they stacked
 it in 20 of 20 (two runs of ten). CaP-X's own human-written reference
@@ -107,7 +118,7 @@ language model's programs comes from back prompting is tested in
 | **Open3D**, [isl-org/Open3D](https://github.com/isl-org/Open3D), a library for 3D data | the version in the image (not read here) | Repair 1: CaP-X calls its `get_oriented_bounding_box()` at `control.py:248`, and the box it returned was the wrong one | No |
 | **Contact-GraspNet**, CaP-X's build [uynitsuj/contact_graspnet_pytorch](https://github.com/uynitsuj/contact_graspnet_pytorch) of NVIDIA's [NVlabs/contact_graspnet](https://github.com/NVlabs/contact_graspnet) | the build CaP-X uses | Repair 2: the grasp planner behind `sample_grasp_pose`, which takes its best-scored grasp (`control.py:393`) | No. Its server is still started; no grasp is asked from it |
 | **PyRoKI**, [chungmin99/pyroki](https://github.com/chungmin99/pyroki), a kinematics solver | the version in the image (not read here) | Repair 4: the joint solver, which CaP-X serves from [launch_pyroki_server.py](https://github.com/capgym/cap-x/blob/53e9966/capx/serving/launch_pyroki_server.py) | No |
-| **Ryzers**, [AMDResearch/Ryzers](https://github.com/AMDResearch/Ryzers) | commit `1c7893b`; package [packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx) | Builds the image that holds CaP-X: it clones `capgym/cap-x` and checks out commit `53e9966` (its `Dockerfile:66-67`). After that it adds one line to `capx/integrations/__init__.py`, changes one waiting time in `capx/envs/runner.py` and adds two files (`Dockerfile:151-179`). None of these is a file the repairs apply to | No |
+| **Ryzers**, [AMDResearch/Ryzers](https://github.com/AMDResearch/Ryzers) | commit `1c7893b`, still the newest of its `main` branch on 7 December 2026, with the same build file; package [packages/robotics/capx](https://github.com/AMDResearch/Ryzers/tree/main/packages/robotics/capx) | Builds the image that holds CaP-X: it clones `capgym/cap-x` and checks out commit `53e9966` (its `Dockerfile:66-67`). After that it adds one line to `capx/integrations/__init__.py`, changes one waiting time in `capx/envs/runner.py` and adds two files (`Dockerfile:151-179`). None of these is a file the repairs apply to. **So the image has all four faults**, and every cube stacking trial of this workshop ran in it. One of the two added files is the package's own settings file `franka_robosuite_cube_stack_sam2.yaml`: OWLv2 and SAM 2 find the cubes, the functions are CaP-X's same set. It was measured as shipped only: the reference program stacked 5 of 10 twice, GPT-OSS-20B 3 and 1 of 10. Which of the faults lose trials there was not measured. Nothing about the four faults is reported to Ryzers | No |
 | **This workshop** | this folder | Where the repairs live: `scripts/capx_stack_check_config.py`, `scripts/capx_franka_api_with_fixes.py`, `scripts/capx_solver_patch_in_ryzers.sh` and the two patch files in `issues/` | – |
 
 <a id="fix-1"></a>
