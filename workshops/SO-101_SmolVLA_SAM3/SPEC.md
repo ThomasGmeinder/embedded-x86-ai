@@ -192,7 +192,8 @@ Terms used throughout:
   key `backend` chooses one of two sections of the same build,
   `backends.npu` and `backends.igpu`, which name the same things the
   same way (`model`, `context`, `ready_timeout_s`); the llama.cpp build
-  and its graphics override are `backends.igpu.build`. What both
+  and its graphics override are `backends.igpu.build` (the override is
+  gone since 2026-12-09: section 5.1, the amendment of that date). What both
   backends share is in `server` (host and ports) and `request`
   (temperature, answer length, time limit). A result's recorded server
   settings carry the new names: `context` (before: `ctx_size`,
@@ -680,6 +681,19 @@ flowchart LR
   same bytes as before. The graphics override is set in the environment
   of the server process only. The worker process and its launcher are
   gone: the client is asked in the main process.
+
+  Amendment, 2026-12-09 (the user: "move the whole … workshop to latest
+  ROCM 10.2"): `llama-server` is built for this machine's own graphics
+  target, `gfx1151`, against the system ROCm 10.2.0, which
+  `scripts/setup_voice.sh` finds through `hipconfig` as llama.cpp's
+  `docs/build.md` says. There is no graphics override any more: not in
+  `configs/models.toml`, not in the server's environment. The build for
+  `gfx1100` with the override had been the proven way on this machine
+  (`DEVELOPMENT_LEDGER.md`, "the proven way on this machine"); the ROCm
+  10.2.0 on this machine is installed for `gfx1151` only, and a server
+  built the old way against it ended at its first request. The script takes
+  an existing server only when its build folder names this target and
+  this ROCm (TESTING_LEDGER.md, 2026-12-09).
 - The rule (user, 2026-11-21, 16:01): the branch is the working
   reference and is followed closely. The listening loop, the speech
   detection, the windows, the filter for repeated commands, the server

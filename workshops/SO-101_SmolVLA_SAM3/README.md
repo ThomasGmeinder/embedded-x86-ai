@@ -116,6 +116,10 @@ Measured on ten random layouts (three commands each, `TESTING_LEDGER.md`,
 | the other two cubes painted over by SAM 3's outlines, cubes given as colours | 9 of 10 | 29 of 30 |
 | the same, each cube named by a typed sentence through Gemma 4 | 9 of 10 | 29 of 30 |
 
+These counts were measured on 2026-11-22 with SmolVLA on ROCm 10.1.0. They
+were not measured again after SmolVLA's environment moved to ROCm 10.2.0 on
+2026-12-09.
+
 Typed, all 30 phrasings (ten per colour: pick up, put, grab, place, move,
 take; box, bin, container or no place; with fillers) gave their cube, and all
 7 sentences that should move nothing were refused. In a synthetic voice 34 of
@@ -334,7 +338,7 @@ checkpoint = "Harrysunshine/so101-smolvla-sim-real-10task"
 | `[command]` `backend` | where Gemma 4 E4B runs: `npu` (as in git) or `igpu` |
 | `[command.npu]` | FastFlowLM: the model tag, the program, the lowest version that works, the power mode, how long a start may take |
 | `[command.igpu]` | `llama-server`: the Hugging Face repository and the two model files, the context length, the request slots, how long a start may take |
-| `[command.igpu.build]` | the llama.cpp build of `scripts/setup_voice.sh`: repository, commit, the graphics target and the override the server runs under |
+| `[command.igpu.build]` | the llama.cpp build of `scripts/setup_voice.sh`: repository, commit, the release of the system ROCm it is built against, the graphics target |
 | `[outlines]` | SAM 3: the checkout of `sam3-tracker-rocm`, its commit, the model directory, the compiled model files; `device` |
 | `[motion]` | SmolVLA: the checkpoint; `device` |
 
@@ -377,21 +381,18 @@ The other settings of the workshop:
 
 ## Environment
 
-Run these commands from this directory. The system ROCm (Radeon Open Compute) install is left as it is. This machine's integrated GPU is gfx1151. TorchCodec, LeRobot's video decoder, needs the system `ffmpeg` package.
+Run these commands from this directory. Since 2026-12-09 the workshop is on ROCm (Radeon Open Compute, AMD's compute stack) 10.2.0, with one exception: the SAM 3 environment, `.venv-sam3`, is on ROCm 10.1.0, the only release the SAM 3 reference accepts at its commit (`SUPPORTED_STACK` in its `tracker/ort_plugin_ep.py`). The Python environments bring ROCm as Python packages and do not read a system ROCm. The one part that needs ROCm 10.2.0 installed on the system is the `igpu` voice backend: `scripts/setup_voice.sh` builds llama.cpp's server against it and finds it through `hipconfig`. No command here changes the system's ROCm. This machine's integrated GPU is gfx1151. TorchCodec, LeRobot's video decoder, needs the system `ffmpeg` package.
 
-The pins come from the [ROCm 10.1.0 pip install](https://rocm.docs.amd.com/en/docs-10.1.0/install/rocm.html) and the [PyTorch for ROCm 10.1.0](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html?rocm-ver=10.1.0) page for gfx1151. The constraint file keeps those wheels when LeRobot is installed.
+The pins come from the [ROCm 10.2.0 pip install](https://rocm.docs.amd.com/en/docs-10.2.0/install/rocm.html) and the [PyTorch for ROCm 10.2.0](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html?rocm-ver=10.2.0) page for gfx1151. The constraint file keeps those wheels when LeRobot is installed.
 
 ```bash
 uv venv --python 3.12 .venv
-# --prerelease=allow: the torchvision pin is a pre-release (0.29.0a0), and its
-# device package is one too. Without the option uv refuses that package and
-# installs nothing ("pre-releases weren't enabled", uv 0.11.29).
-uv pip install --python .venv/bin/python --prerelease=allow \
+uv pip install --python .venv/bin/python \
   --index-url https://stable.repo.amd.com/rocm/whl-next/ \
-  "rocm[libraries,device-gfx1151]==10.1.0" \
-  "torch[device-gfx1151]==2.14.0+rocm10.1.0" \
-  "torchvision[device-gfx1151]==0.29.0a0+rocm10.1.0" \
-  "torchaudio==2.11.0.3+rocm10.1.0"
+  "rocm[libraries,device-gfx1151]==10.2.0" \
+  "torch[device-gfx1151]==2.14.0+rocm10.2.0" \
+  "torchvision[device-gfx1151]==0.29.0+rocm10.2.0" \
+  "torchaudio==2.11.0.3+rocm10.2.0"
 
 # The file is replaced only when the versions could be read. If the install
 # above failed, it stays as it is in git, and the LeRobot install below then
@@ -425,7 +426,9 @@ uv pip install --python .venv/bin/python -r pyproject.toml --extra test
 # (the Ubuntu 24.04 .deb of https://github.com/ROCm/FastFlowLM/releases) with the NPU driver
 # (workshops/ryzen-ai-always-on/README.md, the XRT section); the script pulls the Gemma 4
 # model into FastFlowLM's store (~/.config/flm/models). igpu: llama.cpp built with HIP under
-# third_party/, the two Gemma files into the Hugging Face cache (~/.cache/huggingface).
+# third_party/ against the system ROCm 10.2.0, for this machine's own graphics target
+# (both named in configs/models.toml), the two Gemma files into the Hugging Face cache
+# (~/.cache/huggingface).
 # No model is stored in the workshop. Runs again without redoing what is done; --check only
 # says what is missing; --backend igpu|npu sets up the other backend.
 ./scripts/setup_voice.sh
