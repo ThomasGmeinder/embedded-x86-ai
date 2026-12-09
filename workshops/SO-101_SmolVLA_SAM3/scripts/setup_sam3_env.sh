@@ -4,12 +4,19 @@
 # No Docker. The reference's container takes ROCm 10.1 (AMD's compute stack)
 # from system packages; here it comes from Python packages, as in .venv.
 #
+# This environment stays on ROCm 10.1.0 while .venv is on ROCm 10.2.0: at its
+# commit the reference accepts MIGraphX 2.18.0 for ROCm 10.1.0 and nothing else
+# (SUPPORTED_STACK in its tracker/ort_plugin_ep.py) and refuses to finish a model
+# build with another. It moves when the reference has a release for ROCm 10.2
+# (README.md, "Which ROCm release each part runs on").
+#
 # Sources, none of them copied into this script:
 #   configs/models.toml, section [outlines]         where the checkout is, and its commit
 #   <checkout>/docker/rocm101/build.sh              wheel addresses and SHA256 checksums
 #   <checkout>/docker/rocm101/runtime-constraints.txt   versions of the other packages
 #   <checkout>/requirements.txt                     the reference's package list
-#   README.md, "Environment"                        the ROCm and Torch install command
+#   README.md, "Environment"                        the form of the ROCm and Torch install command;
+#                                                   this environment's 10.1.0 pins are named below
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -38,7 +45,7 @@ if [[ ! -x .venv-sam3/bin/python ]]; then
 fi
 python=.venv-sam3/bin/python
 
-echo "== 1 of 3: ROCm 10.1.0 and Torch as Python packages (README.md, Environment)"
+echo "== 1 of 3: ROCm 10.1.0 and Torch as Python packages (the one release the SAM 3 reference accepts)"
 # torchvision's device package is named here as well: its version 0.29.0a0 counts
 # as a pre-release, and uv accepts a pre-release only for a package named directly.
 uv pip install --system-certs --python "$python" \

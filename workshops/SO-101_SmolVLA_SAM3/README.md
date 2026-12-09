@@ -82,7 +82,7 @@ skips stage 1.
 | 1. Listen to the environment | The microphone's sound, in frames of 20 ms | Silero's network, convolution layers followed by an LSTM (long short-term memory, a recurrent layer), does VAD (voice activity detection): it gives every frame a probability of speech. A buffer keeps the newest sound and which speech no request has held yet. Nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s, cut at the speaker's last short pause, and only when new speech has arrived. (The batch runner's synthetic voice sends one 6 s clip per sentence instead.) | Silero VAD 6.2.3, on the CPU (ONNX Runtime), `src/so101_smolvla_sam3/voice/microphone.py`; the buffer is a program, `src/so101_smolvla_sam3/voice/continuous.py` |
 | 2. Understand the command | The sound from stage 1, or the typed sentence | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla_sam3/voice/intents.py`); the shape is held by a pattern in the request. A command is delivered once per spoken sentence, `stop` every time. `stop` is recognised and shown; it does not interrupt a pick that is running (`SPEC.md`, section 10). | Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla_sam3/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
 | 3. Choose the cube | Gemma's fields | The one colour in the object field selects the cube. "The cube", "red ball", two colours, a question or another command are refused and nothing moves. The place is recorded but not used, because a pick always ends in the bin. | `src/so101_smolvla_sam3/cube_commands.py` |
-| 4. Outline the cubes | Both camera pictures, each time SmolVLA plans (every 50 steps) | SAM 3 outlines everything that matches the phrase "cube"; the colour inside an outline tells which cube it is. | SAM 3, `sam3-tracker-rocm` compiled with MIGraphX, in `.venv-sam3` |
+| 4. Outline the cubes | Both camera pictures, each time SmolVLA plans (every 50 steps) | SAM 3 outlines everything that matches the phrase "cube"; the colour inside an outline tells which cube it is. | SAM 3, `sam3-tracker-rocm` compiled with MIGraphX, in `.venv-sam3` (on ROCm 10.1.0; the rest of the workshop is on 10.2.0: [Environment](#which-rocm-release-each-part-runs-on)) |
 | 5. Hide the other cubes | The chosen cube and SAM 3's outlines | The two cubes the command does not name are painted over with the empty table and bin, in the top and the wrist picture. | `src/so101_smolvla_sam3/picture_editor.py` |
 | 6. Move the arm | The edited pictures and the trained sentence | SmolVLA predicts 50 joint targets per plan, 400 steps per command. The simulator's rule decides when the cube counts as placed. | SmolVLA `Harrysunshine/so101-smolvla-sim-real-10task`, SAPIEN twin |
 
@@ -116,9 +116,10 @@ Measured on ten random layouts (three commands each, `TESTING_LEDGER.md`,
 | the other two cubes painted over by SAM 3's outlines, cubes given as colours | 9 of 10 | 29 of 30 |
 | the same, each cube named by a typed sentence through Gemma 4 | 9 of 10 | 29 of 30 |
 
-These counts were measured on 2026-11-22 with SmolVLA on ROCm 10.1.0. They
-were not measured again after SmolVLA's environment moved to ROCm 10.2.0 on
-2026-12-09.
+These counts were measured on 2026-11-22 with SmolVLA and SAM 3 on ROCm
+10.1.0. They were not measured again after SmolVLA's environment moved to
+ROCm 10.2.0 on 2026-12-09; SAM 3 is on ROCm 10.1.0 as before
+([Which ROCm release each part runs on](#which-rocm-release-each-part-runs-on)).
 
 Typed, all 30 phrasings (ten per colour: pick up, put, grab, place, move,
 take; box, bin, container or no place; with fillers) gave their cube, and all
@@ -283,9 +284,9 @@ worth of work. The column "Dedicated CPUs" is that measured placement.
 <tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Gemma 4 E4B with its audio encoder</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">understands user intent and produces robot commands</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">FastFlowLM <code>flm serve gemma4e-flash:e4b</code> (Q4_1, XDNA 2 through the <code>amdxdna</code> driver and XRT), a child of the main process, on a port of <code>configs/voice.toml</code> (8082 for the demo and the voice notebook, 8083 for the batch runner and the tests). The answer is read as it is written, and the call (command, object, place) comes first in it: the pick starts when the call is complete, the words Gemma heard follow. Seconds over 37 sentences, median (<a href="TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening">the ledger</a>): to the call 0.80 typed, 1.45 spoken; to the end of the answer 1.50 and 2.17. With a speaker who does not stop talking, a command's call came 1.30 to 2.60 s after its last word. The NPU decodes at 13 to 14 tokens per second; the answer is a line of plain words whose call is three to seven tokens</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; at most two threads busy</td></tr>
 <tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">espeak-ng (the test's synthetic voice) and the Gemma client</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">speaks a test sentence, sends text or speech to Gemma</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process (<code>so101_smolvla_sam3.voice</code>, <code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Choosing the cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">a program, <code>cube_commands.py</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">picks the cube the command names; refuses a command that names no single cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
-<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Outlines</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SAM 3 (<code>sam3-tracker-rocm</code>, 504 px, compiled with MIGraphX; mask decoder and memory encoder in PyTorch)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">finds every cube in both camera pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">ONNX Runtime MIGraphX EP and torch (ROCm), the SAM 3 worker (<code>.venv-sam3</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9; a quarter of one processor</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Outlines</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SAM 3 (<code>sam3-tracker-rocm</code>, 504 px, compiled with MIGraphX; mask decoder and memory encoder in PyTorch)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">finds every cube in both camera pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">ONNX Runtime MIGraphX EP and torch (ROCm 10.1.0), the SAM 3 worker (<code>.venv-sam3</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9; a quarter of one processor</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Picture editing</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">a program, <code>picture_editor.py</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">hides the cubes that were not named, in both camera pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NumPy, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
-<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Motion</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SmolVLA, <code>Harrysunshine/so101-smolvla-sim-real-10task</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">moves the arm: 50 joint targets per plan from the edited pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">torch (ROCm) through LeRobot, the main process (<code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, torch capped to 4 threads: 0.6 of a processor instead of 12 spinning</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Motion</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SmolVLA, <code>Harrysunshine/so101-smolvla-sim-real-10task</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">moves the arm: 50 joint targets per plan from the edited pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">torch (ROCm 10.2.0) through LeRobot, the main process (<code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, torch capped to 4 threads: 0.6 of a processor instead of 12 spinning</td></tr>
 <tr><td rowspan="2" valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Digital twin</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SAPIEN with PhysX</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">simulates the arm, the cubes and the bin; renders both cameras; judges a placed cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (SAPIEN's GPU path needs CUDA)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">the SAPIEN worker (<code>.venv-sapien</code>), framed pipe protocol</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, capped to 4 threads: 0.3 of a processor instead of 3.6</td></tr>
 <tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo (the default one-cube twin)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">simulates the arm and the table scene</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (rendering through EGL: <code>MUJOCO_GL=egl</code> in <code>sim.py</code> and the scripts)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9 when it is the twin of a run</td></tr>
 <tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Videos</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">x264, preset ultrafast</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">writes the video clips of a layout and of the whole run</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)"><code>ffmpeg</code>, a child of the main process, at the end of a layout</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9; about four processors for a few seconds, while the twin is idle</td></tr>
@@ -381,7 +382,25 @@ The other settings of the workshop:
 
 ## Environment
 
-Run these commands from this directory. Since 2026-12-09 the workshop is on ROCm (Radeon Open Compute, AMD's compute stack) 10.2.0, with one exception: the SAM 3 environment, `.venv-sam3`, is on ROCm 10.1.0, the only release the SAM 3 reference accepts at its commit (`SUPPORTED_STACK` in its `tracker/ort_plugin_ep.py`). The Python environments bring ROCm as Python packages and do not read a system ROCm. The one part that needs ROCm 10.2.0 installed on the system is the `igpu` voice backend: `scripts/setup_voice.sh` builds llama.cpp's server against it and finds it through `hipconfig`. No command here changes the system's ROCm. This machine's integrated GPU is gfx1151. TorchCodec, LeRobot's video decoder, needs the system `ffmpeg` package.
+Run these commands from this directory.
+
+### Which ROCm release each part runs on
+
+Since 2026-12-09 the workshop is on ROCm (Radeon Open Compute, AMD's compute stack) 10.2.0, **except SAM 3, which stays on ROCm 10.1.0**.
+
+| Part | Runs in | ROCm release | Where that ROCm comes from |
+|---|---|---|---|
+| SmolVLA (the arm's motion) and the rest of the main process | `.venv` | 10.2.0 | Python packages: the install commands below |
+| Gemma 4 on the integrated graphics (the `igpu` voice backend) | `llama-server`, built under `third_party/` | 10.2.0 | the ROCm installed on the system, found through `hipconfig` |
+| **SAM 3 (the outlines)** | `.venv-sam3` | **10.1.0**, with MIGraphX 2.18.0 | Python packages: `scripts/setup_sam3_env.sh` |
+
+Gemma 4 on the NPU (FastFlowLM, the backend as it is in git) and the SAPIEN twin (`.venv-sapien`, on the CPU) do not use ROCm.
+
+Why SAM 3 is the exception: the reference `sam3-tracker-rocm` v0.4.0-rc1 accepts exactly one combination, MIGraphX 2.18.0 for ROCm 10.1.0 with its plug-in for ONNX Runtime (`SUPPORTED_STACK` in its `tracker/ort_plugin_ep.py`), and refuses to finish a model build with any other. Its development branch named the same combination on 2026-12-09. AMD's MIGraphX for ROCm 10.2.0 is 2.19.0. SAM 3 moves to ROCm 10.2 when the reference has a release for it; SAM 3 on ROCm 10.2.0 was not tried here. The two releases run side by side: each environment brings its own ROCm as Python packages and SAM 3 is a process of its own, and the full test run of 2026-12-09 ran with this mix ([Tests](#tests)).
+
+The Python environments do not read a system ROCm. The one part that needs ROCm 10.2.0 installed on the system is the `igpu` voice backend: `scripts/setup_voice.sh` builds llama.cpp's server against it. No command here changes the system's ROCm. This machine's integrated GPU is gfx1151. TorchCodec, LeRobot's video decoder, needs the system `ffmpeg` package.
+
+### The main environment, `.venv`, and the voice path
 
 The pins come from the [ROCm 10.2.0 pip install](https://rocm.docs.amd.com/en/docs-10.2.0/install/rocm.html) and the [PyTorch for ROCm 10.2.0](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html?rocm-ver=10.2.0) page for gfx1151. The constraint file keeps those wheels when LeRobot is installed.
 
@@ -463,7 +482,8 @@ What the three-cube use case and the live demo need beside this:
   the `[outlines]` section of `configs/models.toml` says
   (`~/GitHub/sam3-tracker-rocm-v0.4.0-rc1`) and at the commit named there.
   `./scripts/setup_sam3_env.sh` builds its Python environment, `.venv-sam3`,
-  without Docker. The model then has to be compiled once for this machine's
+  without Docker, on ROCm 10.1.0 with MIGraphX 2.18.0, not on the 10.2.0 of
+  `.venv` ([why](#which-rocm-release-each-part-runs-on)). The model then has to be compiled once for this machine's
   graphics, at 504 pixels; the build's commands, what failed first and the fix
   are in `TESTING_LEDGER.md`,
   ["The fast SAM 3 model built"](TESTING_LEDGER.md#t-2026-11-22-fast-sam3-built).
@@ -476,7 +496,7 @@ What the three-cube use case and the live demo need beside this:
 env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s
 ```
 
-The whole suite takes about 15 minutes on this machine (905 s on 2026-12-01)
+The whole suite takes about 16 minutes on this machine (990 s on 2026-12-09)
 and uses the real Gemma 4, SAM 3, SmolVLA and the SAPIEN twin where a test is
 about them; such a test is skipped, with the reason, when its setup is not on
 the machine. It opens the microphone and, for a few of its tests, the small
@@ -484,11 +504,25 @@ utilization window on the screen: leave that window alone while the suite
 runs, a click on its "×" fails the test that opened it. Leave the desktop
 alone as well: one test first checks that the graphics are less than 10 %
 busy and fails when an editor or a browser is drawing. The last full run, on
-2026-12-01, after the demo's picture moved from notebook widgets to its own
-page ([the ledger](TESTING_LEDGER.md#t-2026-12-01-demo-page-and-six-stages)):
-325 passed, 4 failed, 1 expected failure. One failure is that check (the
-graphics 12 % busy, the editor in use while the suite ran). The other three
-are known, the same as on 2026-11-27:
+2026-12-09, after SmolVLA's environment and the voice server of the
+integrated graphics moved to ROCm 10.2.0, with SAM 3 on ROCm 10.1.0
+([the ledger](TESTING_LEDGER.md#t-2026-12-09-rocm-10-2)):
+327 passed, 5 failed, 1 expected failure. One failure is that check (the
+graphics 24 % busy before the test).
+
+One failure is new: the demo notebook's test
+(`tests/test_demo_notebook.py`). SmolVLA's first plan failed in MIOpen, the
+convolution library PyTorch uses on AMD graphics, which could not time its
+candidate kernels ("Invalid elapsed time"). On that day the same timing
+failed on this machine under ROCm 10.1.0 as well; there SmolVLA's
+convolution was answered from a result MIOpen had stored in November, and
+the MIOpen of ROCm 10.2.0 has none stored yet. An open report at AMD
+([ROCm/MIOpen issue 3964](https://github.com/ROCm/MIOpen/issues/3964)) says
+the timing of graphics work is wrong after the machine was suspended, until
+its next restart; this machine had been suspended four times since its
+start. The test was not yet run again after a restart.
+
+The other three are known, the same as on 2026-11-27:
 
 - the spoken cube test on the NPU: the question "is the red cube in the box"
   picks the red cube;

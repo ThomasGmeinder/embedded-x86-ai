@@ -1012,6 +1012,27 @@ and the two sections before it; meaning:
 Not measured: the reference's own demo, and SAM 3 on balls and
 cylinders ("cube" is the only phrase in use).
 
+**Amendment, 2026-12-09, to this section.** `.venv-sam3` stays on ROCm
+10.1.0 with MIGraphX 2.18.0. On this day SmolVLA's environment, `.venv`,
+and the voice server of the integrated graphics moved to ROCm 10.2.0
+(section 5.1, the amendment of this date); SAM 3 did not, by the user's
+decision of this day. The reason is the reference: at its commit it
+accepts MIGraphX `2.18.0+rocm10.1.0` with its plug-in for ONNX Runtime and
+nothing else (`SUPPORTED_STACK` in its `tracker/ort_plugin_ep.py`, lines 29
+to 33), and the last step of its model build refuses to write the manifest
+with another combination (`export/write_artifact_manifest.py`, lines 369 to
+375). Without that manifest this workshop's worker does not start. The
+reference's development branch named the same combination on this day.
+AMD's MIGraphX for ROCm 10.2.0 is 2.19.0. SAM 3 moves when the reference
+has a release for ROCm 10.2. Not tried: SAM 3 with MIGraphX 2.19.0. The
+two releases run side by side, because each environment brings its own
+ROCm as Python packages and the worker is a process of its own; the full
+test run of this day ran with this mix. This environment's pins are named
+in `scripts/setup_sam3_env.sh`; which part runs on which release is in
+`README.md`,
+["Which ROCm release each part runs on"](README.md#which-rocm-release-each-part-runs-on).
+Detail: [`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-12-09-rocm-10-2).
+
 <a id="s-5-3-scene-facts-and-choosing"></a>
 ### 5.3 Scene facts and choosing the target
 
