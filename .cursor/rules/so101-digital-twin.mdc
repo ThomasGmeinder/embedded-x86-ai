@@ -1,12 +1,12 @@
 ---
 description: The SO-101 twin matches the real robot and is controlled the same way
-globs: workshops/so101-smolvla/**
+globs: workshops/SO-101_SmolVLA_SAM3/**
 alwaysApply: false
 ---
 
 # SO-101 digital twin
 
-The twin in `workshops/so101-smolvla` stays as close as possible to the real SO-101 and is controlled the same way. A difference that only makes a video look smoother is not allowed.
+The twin in `workshops/SO-101_SmolVLA_SAM3` stays as close as possible to the real SO-101 and is controlled the same way. A difference that only makes a video look smoother is not allowed.
 
 Control matches the published robot. One absolute joint target per tick, in order, from the checkpoint chunk. LeRobot `select_action` queues those raw targets and pops one. Do that. Do not average, filter, or delay a target before `command`. The five-sample average that was added to hide 1–2° reversals was a hack. It is gone.
 

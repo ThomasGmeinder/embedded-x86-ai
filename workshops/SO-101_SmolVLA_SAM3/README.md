@@ -1,0 +1,808 @@
+# SO-101 SmolVLA digital twins
+
+Two separate simulated SO-101 environments evaluate a SmolVLA checkpoint
+fine-tuned in the upstream SAPIEN training environment.
+
+## Models evaluated
+
+What works and what does not, model by model, is in `RESEARCH.md`, section
+["Models evaluated in this workshop: what works and what does not"](RESEARCH.md#r-models-evaluated-what-works-and-what-does-not),
+with the literature it follows from. In short: the checkpoint puts one cube
+into the bin (10 of 10 in the SAPIEN twin), stacks its one trained pair
+unreliably (24 of 60), and cannot choose between objects by the sentence.
+
+## Use case: pick the cube the user names and place it in the bin
+
+Three cubes, red, green and blue, lie on the table beside a bin. The user says
+or types which cube goes next, in their own words: "grab the green one and
+drop it in the box". The arm picks that cube, places it in the bin and waits
+for the next command.
+
+### Why SAM 3 is needed
+
+The VLA (SmolVLA, the checkpoint as published) is
+confused by a picture with several objects to choose from: the sentence does
+not steer it, and a second cube pulls the gripper towards itself. It works
+when it sees a single object. Measured here with two and with three cubes
+(`RESEARCH.md`, ["Models evaluated in this workshop"](RESEARCH.md#r-models-evaluated-what-works-and-what-does-not);
+`DEVELOPMENT_LEDGER.md`, ["Several objects in one scene"](DEVELOPMENT_LEDGER.md#d-2026-11-20-several-objects-in-one-scene))
+and the same in the published work on this class of model
+(`RESEARCH.md`, [Finding 1](RESEARCH.md#r-finding-1)). The way out that the
+literature supports is to decide outside the VLA which object is meant and to
+paint every other object over with background before the pictures reach it
+([Main conclusion](RESEARCH.md#r-main-conclusion), [Finding 6](RESEARCH.md#r-finding-6),
+[Finding 8](RESEARCH.md#r-finding-8)). SAM 3 provides the outlines that make
+that painting possible: it finds every cube in both camera pictures, and the
+colour inside each outline says which cube it is. Nothing in the checkpoint
+was changed and nothing was fine-tuned. Built and measured in the SAPIEN twin
+on 2026-11-22; the design is `SPEC.md`, sections 3, 4.7 and 6.
+
+### Flow diagram
+
+```mermaid
+flowchart TD
+  UV(["🎤 User voice:<br/>'put the green<br/>cube in the bin'"]):::input
+  UT(["⌨️ User text:<br/>'put the green<br/>cube in the bin'"]):::input
+  L["<b>1. Listening to<br/>the environment</b><br/>Silero VAD and<br/>the audio buffer,<br/>on the CPU"]:::model
+  G["<b>2. Command<br/>to fields</b><br/>Gemma 4 E4B,<br/>FastFlowLM<br/>on the NPU"]:::model
+  F["fields:<br/>pick_place,<br/>object<br/>green cube,<br/>place bin"]
+  C["<b>3. Which cube</b><br/>cube_<br/>commands.py:<br/>the green cube"]:::program
+  T(["📷 top camera"]):::input
+  W(["📷 wrist camera"]):::input
+  M["<b>4. Outlines</b><br/>SAM 3,<br/>sam3-tracker-<br/>rocm"]:::model
+  O["outlines of red,<br/>green and blue"]
+  E["<b>5. Editing</b><br/>picture_editor.py"]:::program
+  P["pictures with<br/>the green cube<br/>only"]
+  X["sentence:<br/>'Pick up a cube<br/>and place<br/>in the bin'"]
+  VLA["<b>6. Motion</b><br/>SmolVLA,<br/>so101-smolvla-<br/>sim-real-10task"]:::model
+  J["50 joint targets<br/>per plan"]
+  A(["🦾 arm:<br/>green cube<br/>into the bin"]):::input
+  UV --> L --> G
+  UT --> G
+  G --> F --> C --> E
+  T --> M
+  W --> M
+  M --> O --> E
+  E --> P --> VLA
+  X --> VLA
+  VLA --> J --> A
+  classDef model fill:#efdcff,stroke:#7b3fa0,stroke-width:2px,color:#000
+  classDef program fill:#dff0df,stroke:#3b7a3b,stroke-width:2px,color:#000
+  classDef input fill:#fffbe6,stroke:#8a7a2a,color:#000
+```
+
+Purple boxes are the stages an AI model runs (four models: Silero VAD, Gemma 4,
+SAM 3 and SmolVLA), green boxes the two stages that are programs, yellow
+rounded boxes the inputs and the output; the plain boxes are what passes
+between them. The numbers are the stages of the table below. A typed sentence
+skips stage 1.
+
+| Stage | Input | What happens | Model or program |
+|---|---|---|---|
+| 1. Listen to the environment | The microphone's sound, in frames of 20 ms | Silero's network, convolution layers followed by an LSTM (long short-term memory, a recurrent layer), does VAD (voice activity detection): it gives every frame a probability of speech. A buffer keeps the newest sound and which speech no request has held yet. Nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s, cut at the speaker's last short pause, and only when new speech has arrived. (The batch runner's synthetic voice sends one 6 s clip per sentence instead.) | Silero VAD 6.2.3, on the CPU (ONNX Runtime), `src/so101_smolvla_sam3/voice/microphone.py`; the buffer is a program, `src/so101_smolvla_sam3/voice/continuous.py` |
+| 2. Understand the command | The sound from stage 1, or the typed sentence | Gemma 4 answers in one fixed shape, a line of plain words: the command with its object and place (`pick red cube box`), a colon, and what it heard. The words an object and a place can be made of are a closed list (`src/so101_smolvla_sam3/voice/intents.py`); the shape is held by a pattern in the request. A command is delivered once per spoken sentence, `stop` every time. `stop` is recognised and shown; it does not interrupt a pick that is running (`SPEC.md`, section 10). | Gemma 4 E4B, run by FastFlowLM on the NPU (the neural processing unit), through this workshop's voice client, `src/so101_smolvla_sam3/voice/`. The integrated graphics is the other choice: [Configuration](#configuration) |
+| 3. Choose the cube | Gemma's fields | The one colour in the object field selects the cube. "The cube", "red ball", two colours, a question or another command are refused and nothing moves. The place is recorded but not used, because a pick always ends in the bin. | `src/so101_smolvla_sam3/cube_commands.py` |
+| 4. Outline the cubes | Both camera pictures, each time SmolVLA plans (every 50 steps) | SAM 3 outlines everything that matches the phrase "cube"; the colour inside an outline tells which cube it is. | SAM 3, `sam3-tracker-rocm` compiled with MIGraphX, in `.venv-sam3` |
+| 5. Hide the other cubes | The chosen cube and SAM 3's outlines | The two cubes the command does not name are painted over with the empty table and bin, in the top and the wrist picture. | `src/so101_smolvla_sam3/picture_editor.py` |
+| 6. Move the arm | The edited pictures and the trained sentence | SmolVLA predicts 50 joint targets per plan, 400 steps per command. The simulator's rule decides when the cube counts as placed. | SmolVLA `Harrysunshine/so101-smolvla-sim-real-10task`, SAPIEN twin |
+
+### Automated testing
+
+The first layout of the run of 2026-11-22, 17:12, with the fast SAM 3
+(`vla_testing/random-three-cubes-sapien-others-painted-sam3-fast-20261122-171213`,
+seed 0, the cubes commanded as colours in the order blue, red, green, all
+three placed). The moving picture is the run's video at 1280 pixels wide and
+10 frames per second; on GitHub a click on it pauses and resumes it. The
+video itself, 1920 pixels wide at 30 frames per second, is
+[media/three-cubes-sam3-fast/seed-00000-feeds.mp4](media/three-cubes-sam3-fast/seed-00000-feeds.mp4);
+GitHub shows no player for a video file in a repository, only a download.
+
+![The three-cube run, seed 0: both cameras, SAM 3's outlines and the pictures given to SmolVLA](media/three-cubes-sam3-fast/seed-00000-feeds.gif)
+
+Each row is one camera, top and wrist, with three pictures: the scene as the
+camera takes it at every step; the outlines SAM 3 gave when SmolVLA last
+planned, tinted by what was done with each (target, painted over, not used);
+and the picture SmolVLA was given. The caption carries the command. The run
+commanded by typed sentences through Gemma ended identically, step for step,
+on this layout and the nine others.
+
+Measured on ten random layouts (three commands each, `TESTING_LEDGER.md`,
+[the fast SAM 3 run](TESTING_LEDGER.md#t-2026-11-22-fast-sam3-run) and
+[the run commanded by sentences](TESTING_LEDGER.md#t-2026-11-22-gemma-commands)):
+
+| Pictures given to SmolVLA | Layouts with all three cubes in the bin | Commands whose cube was in the bin |
+|---|---:|---:|
+| as the cameras take them (no SAM 3, no editing) | 0 of 10 | 1 of 30 |
+| the other two cubes painted over by SAM 3's outlines, cubes given as colours | 9 of 10 | 29 of 30 |
+| the same, each cube named by a typed sentence through Gemma 4 | 9 of 10 | 29 of 30 |
+
+Typed, all 30 phrasings (ten per colour: pick up, put, grab, place, move,
+take; box, bin, container or no place; with fillers) gave their cube, and all
+7 sentences that should move nothing were refused. In a synthetic voice 34 of
+the 37 give what they should, on both backends (33 on the integrated graphics
+in the full suite's run; measured again on 2026-11-27 with the plain-word
+answer,
+[the ledger](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening)).
+On the NPU two picks lose their colour and are refused, and a question ("is
+the red cube in the box") becomes a pick of the red cube; the negation ("do
+not pick up the red cube"), which also picked red until then, is refused. On
+the integrated graphics two picks are answered "blue cube", and the same
+question picks red. That is a known weak point of the spoken form (`SPEC.md`,
+section 10), held by a test that stays red until it is fixed.
+
+To run it (the SAPIEN twin and the SAM 3 environment set up; with
+`--sentences`, also the voice path, `./scripts/setup_voice.sh` in the
+Environment section; the Gemma server is started on port 8083 and stopped by
+the run):
+
+```bash
+# the cubes commanded as colours, no Gemma: the run of the video above
+./scripts/run_sapien_rollout.sh --task pick-place-three-cubes --pictures others-painted \
+  --outlines sam3 --count 10
+# the cubes named by the test's own sentences through Gemma 4
+./scripts/run_sapien_rollout.sh --task pick-place-three-cubes --pictures others-painted \
+  --outlines sam3 --sentences built-in --count 10
+# your own sentences: a JSON list of layouts, each a list of sentences
+./scripts/run_sapien_rollout.sh --task pick-place-three-cubes --pictures others-painted \
+  --outlines sam3 --sentences my_sentences.json --count 1
+# the same sentences said by the synthetic voice
+./scripts/run_sapien_rollout.sh --task pick-place-three-cubes --pictures others-painted \
+  --outlines sam3 --sentences built-in --spoken --count 1
+```
+
+The run folder under `vla_testing/` holds, per layout, a `feeds.mp4` with a
+row per camera: the picture as taken, SAM 3's outlines with what was done with
+each, and the picture SmolVLA was given; its `REPORT.md` lists every sentence,
+what Gemma heard, its call and the cube chosen.
+
+### Live demo
+
+`notebooks/pick_place_demo.ipynb` runs the same use case with a person at the
+microphone: say which cube goes next and watch the six pictures of the feeds
+video live, with a voice meter, the transcript of what Gemma heard and called,
+the command's progress and the gripper's jaw opening, beside the utilization
+and power window. The pick-and-place loop is the one the test runs
+(`src/so101_smolvla_sam3/pick_place.py`); the notebook, the batch runner and the
+tests share it. `notebooks/run_notebooks.sh` registers the kernel and opens
+JupyterLab; `tests/test_demo_notebook.py` runs the notebook against the real
+Gemma, SAM 3 and SAPIEN.
+
+The picture, the text box and the buttons are no notebook widgets. A small
+server inside the notebook's kernel (`src/so101_smolvla_sam3/demo_page.py`, on
+127.0.0.1 only, its address guarded by a random token) streams the picture,
+each frame pushed when it is drawn, and takes the typed command and the
+buttons; the cell shows an ordinary output that points at it. So the demo
+stays on the screen, and usable, when the notebook is moved into another
+editor window: the editor draws the output again there and it connects again.
+(Widgets do not: the Jupyter extension of VS Code and Cursor never loads them
+from a running kernel, and until 2026-12-01 the picture and the "stop
+everything" button vanished on such a move while the demo ran on.) Running
+the live cell a second time is safe: it shows the same picture again and
+opens no second microphone. With the editor connected to another machine, the
+editor has to forward the server's port to yours (VS Code does that by itself
+for a port a notebook's kernel opens, when its port forwarding is on); not
+tried here.
+
+One thing the demo does and the batch runner does not: a command whose 400
+steps end while the cube is still in the gripper goes on until the
+simulator's rule says the cube is placed, and ends there. A command that ends
+without its cube placed, after its 400 steps with the gripper empty or at
+1000 steps, has given up: a program, not SmolVLA, opens the gripper and
+drives the arm back to the pose the layout started in, and the transcript
+says so. The batch
+runner's commands stay 400 steps, so its measurements are unchanged.
+
+## Summary of employed AI methods and models
+
+The demo chains five AI methods on one AMD Ryzen AI Max+ PRO 395 processor.
+Silero VAD, a small neural network for voice activity detection (VAD),
+detects on the CPU when someone speaks. Gemma 4 E4B, a multimodal language
+model, turns the spoken or typed sentence directly into a robot command on
+the NPU. SAM 3, a promptable segmentation model, outlines every cube in both
+camera pictures on the integrated GPU. A picture editor then hides the cubes
+that the command does not name, so the object is selected outside the policy.
+SmolVLA, a vision-language-action model (VLA) trained by imitation learning,
+moves the arm from the edited pictures on the integrated GPU. Each method is
+state of the art (SOTA) by its authors' published results; the list below
+gives the key fact for each, with its source under [References](#references).
+
+- **Voice activity detection: Silero VAD.** A convolution and LSTM network
+  gives every frame of microphone sound a probability of speech, so the demo
+  listens hands-free. Silero VAD version 6 scores 0.95 to 0.97 on three test
+  sets where the WebRTC detector scores 0.73 to 0.86 (area under the ROC
+  curve; 1.0 is perfect) ([References, Models](#models)).
+- **Spoken language understanding: Gemma 4 E4B.** One model takes the sound
+  itself and writes the command, with no separate speech recognition step, so
+  users speak in their own words. Google DeepMind designs the family "to
+  deliver frontier-level performance at each size" and its small models for
+  "efficient local execution on laptops and mobile devices"
+  ([References, Models](#models)).
+- **Promptable concept segmentation: SAM 3.** Given the noun phrase "cube",
+  it outlines every matching object, without any training in this workshop.
+  Its paper reports that it "doubles the accuracy of existing systems" in
+  this task ([References, Models](#models)).
+- **Selecting the object outside the policy: the picture editor.** It paints
+  the cubes that the command does not name over with background before the
+  pictures reach the policy. Here 29 of 30 commands placed their cube with
+  it, against 1 of 30 without it. The approach follows the published work of
+  2024 to 2026
+  ([References, Published work the design follows](#published-work-the-design-follows)).
+- **Visuomotor control: SmolVLA, a VLA.** Trained by imitation learning on
+  3,698 recorded episodes, it predicts the next 50 joint targets as one
+  continuous trajectory, so a skill is taught by demonstration instead of
+  programmed. Its paper reports "performance comparable to VLAs that are 10x
+  larger" from 450 million parameters ([References, Models](#models)).
+
+Three limits that this workshop measured:
+
+- SmolVLA alone does not choose between objects by the sentence
+  ([Why SAM 3 is needed](#why-sam-3-is-needed)).
+- 34 of 37 spoken test sentences are understood correctly
+  ([Automated testing](#automated-testing)).
+- In the MuJoCo twin the joint targets jitter inside a chunk of 50
+  (`RESEARCH.md`, [Finding 9](RESEARCH.md#r-finding-9)).
+
+## Compute placement
+
+A run is four processes: the main one (`.venv`: the runner, the Gemma client,
+the picture editing and SmolVLA), the Gemma server (FastFlowLM's `flm serve`),
+the SAM 3 worker (`.venv-sam3`) and the SAPIEN worker (`.venv-sapien`). Gemma
+runs on the NPU (the neural processing unit); SAM 3 and SmolVLA share the
+integrated graphics processor (iGPU). The simulator, the picture editing and
+the video encoding are on the processor cores. The machine (AMD Ryzen AI Max+
+PRO 395) has 16 cores with two threads each, so 32 logical processors, in two
+L3 cache complexes: processors 0 to 15 and 16 to 31, and an XDNA 2 NPU. The
+utilization table shows the NPU held at 97 to 99 % and about 2.2 W for as long
+as the server holds the model, between requests as well as during one; it does
+not show the requests themselves.
+
+This is the placement of the settings as they are in git: `backend = "npu"` in
+`configs/models.toml`. Gemma can run on the integrated graphics instead, beside
+SAM 3 and SmolVLA; that is one line of that file ([Configuration](#configuration)).
+
+The launchers pin nothing yet: every process may use all 32 processors.
+Measured on one full layout (`TESTING_LEDGER.md`,
+[the measurement](TESTING_LEDGER.md#t-2026-11-22-core-placement)): with the
+default thread pools the run keeps about 16 processors busy, twelve of them
+torch's worker threads spinning in the main process while the policy runs on
+the graphics processor. Pinned to five physical cores (processors 0 to 9) with
+the pools capped to four threads (`OMP_NUM_THREADS=4`), the same layout
+finished 12 s sooner, with the same result step for step, on 1.7 processors'
+worth of work. The column "Dedicated CPUs" is that measured placement.
+
+<table style="border-collapse: collapse">
+<thead>
+<tr><th style="background-color: rgba(128, 128, 128, 0.2); border: 1px solid rgba(128, 128, 128, 0.4)">Task</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Model or algorithm</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">What it does</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Runs on</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Runtime and process</th><th style="border: 1px solid rgba(128, 128, 128, 0.4)">Dedicated CPUs (measured, to be applied)</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="3" valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Voice command</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Microphone and VAD (voice activity detection): 20 ms frames, Silero's network (convolution layers and an LSTM, on ONNX Runtime) gates each frame; nothing waits for the speaker to stop: whenever Gemma is free it gets the newest 3 s of sound, cut at the speaker's last short pause, with quiet background talk silenced (the demo and the voice notebook)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">hears the room, decides which sound is speech</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the microphone thread of the main process (<code>so101_smolvla_sam3.voice.microphone</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; a fraction of one processor</td></tr>
+<tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Gemma 4 E4B with its audio encoder</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">understands user intent and produces robot commands</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">FastFlowLM <code>flm serve gemma4e-flash:e4b</code> (Q4_1, XDNA 2 through the <code>amdxdna</code> driver and XRT), a child of the main process, on a port of <code>configs/voice.toml</code> (8082 for the demo and the voice notebook, 8083 for the batch runner and the tests). The answer is read as it is written, and the call (command, object, place) comes first in it: the pick starts when the call is complete, the words Gemma heard follow. Seconds over 37 sentences, median (<a href="TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening">the ledger</a>): to the call 0.80 typed, 1.45 spoken; to the end of the answer 1.50 and 2.17. With a speaker who does not stop talking, a command's call came 1.30 to 2.60 s after its last word. The NPU decodes at 13 to 14 tokens per second; the answer is a line of plain words whose call is three to seven tokens</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run; at most two threads busy</td></tr>
+<tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">espeak-ng (the test's synthetic voice) and the Gemma client</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">speaks a test sentence, sends text or speech to Gemma</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process (<code>so101_smolvla_sam3.voice</code>, <code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Choosing the cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">a program, <code>cube_commands.py</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">picks the cube the command names; refuses a command that names no single cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">Python, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Outlines</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SAM 3 (<code>sam3-tracker-rocm</code>, 504 px, compiled with MIGraphX; mask decoder and memory encoder in PyTorch)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">finds every cube in both camera pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">ONNX Runtime MIGraphX EP and torch (ROCm), the SAM 3 worker (<code>.venv-sam3</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9; a quarter of one processor</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Picture editing</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">a program, <code>picture_editor.py</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">hides the cubes that were not named, in both camera pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">NumPy, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, with the run</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Motion</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SmolVLA, <code>Harrysunshine/so101-smolvla-sim-real-10task</code></td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">moves the arm: 50 joint targets per plan from the edited pictures</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">iGPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">torch (ROCm) through LeRobot, the main process (<code>.venv</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, torch capped to 4 threads: 0.6 of a processor instead of 12 spinning</td></tr>
+<tr><td rowspan="2" valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Digital twin</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">SAPIEN with PhysX</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">simulates the arm, the cubes and the bin; renders both cameras; judges a placed cube</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (SAPIEN's GPU path needs CUDA)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">the SAPIEN worker (<code>.venv-sapien</code>), framed pipe protocol</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9, capped to 4 threads: 0.3 of a processor instead of 3.6</td></tr>
+<tr><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo (the default one-cube twin)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">simulates the arm and the table scene</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (rendering through EGL: <code>MUJOCO_GL=egl</code> in <code>sim.py</code> and the scripts)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">MuJoCo, the main process</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9 when it is the twin of a run</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Videos</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">x264, preset ultrafast</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">writes the video clips of a layout and of the whole run</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)"><code>ffmpeg</code>, a child of the main process, at the end of a layout</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">0 to 9; about four processors for a few seconds, while the twin is idle</td></tr>
+<tr><td valign="middle" style="background-color: rgba(128, 128, 128, 0.2); vertical-align: middle; border: 1px solid rgba(128, 128, 128, 0.4)">Utilization table</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">the sampler and a Qt Quick scene</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">shows utilization and power of CPU, iGPU and NPU, twice a second</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">CPU (drawn by the iGPU, 0.02 % of it)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">PySide6, its own process (<code>utilization_window.py</code>)</td><td style="border: 1px solid rgba(128, 128, 128, 0.4)">10 to 31, outside the run, with the desktop</td></tr>
+</tbody>
+</table>
+
+Why five cores are enough: the run's useful work is 1.7 processors' worth,
+plus four for a few seconds of video encoding per layout. The rest of what
+the default configuration consumes is worker threads spinning: torch opens 32
+OpenMP threads in the main process and PhysX 16 in the SAPIEN worker, and the
+spinning threads of each process fight over the processors. Pinned to five
+cores without the cap, the layout took 202 s instead of 142 s; with the cap,
+130 s. The other eleven cores, the whole second L3 complex among them, stay
+free for the desktop, your own Gemma server and anything else. One layout
+cannot claim the 12 s gain, which is within the spread between layouts; the
+drop in processor load is certain. To apply it: `taskset -c 0-9` and
+`OMP_NUM_THREADS=4` in `scripts/run_sapien_rollout.sh`, then a ten-layout run.
+
+## Configuration
+
+Which model does what, and on which processor, is set in one file:
+`configs/models.toml`. It is TOML (the format of `pyproject.toml`), with the
+reason for each value as a comment beside it. Nothing else decides it: there
+is no command-line switch and no environment variable for it in the demo, the
+runner or the notebooks.
+
+```toml
+[command]                # Gemma 4 E4B: the sentence, spoken or typed, to fields
+backend = "npu"          # "npu" or "igpu": which of the two sections below is used
+
+[command.npu]            # FastFlowLM (flm serve) on the NPU
+model = "gemma4e-flash:e4b"
+
+[command.igpu]           # llama-server (llama.cpp) on the integrated graphics
+repo = "ggml-org/gemma-4-E4B-it-GGUF"
+model = "gemma-4-E4B-it-Q4_0.gguf"
+
+[outlines]               # SAM 3: the cubes in both camera pictures
+device = "igpu"
+checkout = "~/GitHub/sam3-tracker-rocm-v0.4.0-rc1"
+
+[motion]                 # SmolVLA: the arm
+device = "igpu"
+checkpoint = "Harrysunshine/so101-smolvla-sim-real-10task"
+```
+
+| Section of `configs/models.toml` | What it sets |
+|---|---|
+| `[command]` `backend` | where Gemma 4 E4B runs: `npu` (as in git) or `igpu` |
+| `[command.npu]` | FastFlowLM: the model tag, the program, the lowest version that works, the power mode, how long a start may take |
+| `[command.igpu]` | `llama-server`: the Hugging Face repository and the two model files, the context length, the request slots, how long a start may take |
+| `[command.igpu.build]` | the llama.cpp build of `scripts/setup_voice.sh`: repository, commit, the graphics target and the override the server runs under |
+| `[outlines]` | SAM 3: the checkout of `sam3-tracker-rocm`, its commit, the model directory, the compiled model files; `device` |
+| `[motion]` | SmolVLA: the checkpoint; `device` |
+
+Gemma is the one model with a choice of processor. To move it to the
+integrated graphics: set `backend = "igpu"`, then run
+`./scripts/setup_voice.sh` once (it builds `llama-server` and downloads the two
+model files if they are not there). The two sections use the same names for
+the same things (`model`, `context`, `ready_timeout_s`). Measured side by side
+over the same 37 sentences, with the plain-word answer
+([the ledger](TESTING_LEDGER.md#t-2026-11-27-plain-words-and-continuous-listening)):
+the NPU answers a typed sentence in 1.50 s (median) and a spoken one in
+2.17 s, with the command known after 0.80 s and 1.45 s; the integrated
+graphics answers in 0.42 s and 0.56 s, with the command known after 0.21 s
+and 0.35 s. On the integrated graphics Gemma shares the processor with SAM 3
+and SmolVLA. (The first measurement, of 2026-11-23, with a longer answer:
+3.13 s and 3.76 s on the NPU, 0.93 s and 1.07 s on the integrated graphics,
+[the ledger](TESTING_LEDGER.md#t-2026-11-23-gemma-npu).)
+
+`device` of `[outlines]` and `[motion]` states where SAM 3 and SmolVLA run,
+the integrated graphics. It is not a switch: neither runs on the NPU today,
+and another value is refused when the file is read.
+
+Who reads the file: `src/so101_smolvla_sam3/models.py` (`load_models`, the only
+reader in Python: the voice settings, the checkpoint loader, the tests and
+through them the demo, the batch runner and the notebooks),
+`scripts/setup_voice.sh` and `scripts/sam3_reference_settings.sh` (one
+`setting` function each). `./scripts/setup_voice.sh --check` says whether
+everything the chosen backend needs is on the machine; `--backend igpu|npu`
+sets up or checks the other one without changing the file.
+
+The other settings of the workshop:
+
+| File | What it holds | Read by |
+|---|---|---|
+| `configs/voice.toml` | the voice path around the model: the Gemma server's address and ports (`[server]`), one request's temperature, answer length and time limit (`[request]`), the microphone session (`[listening]`), the test's espeak-ng voice (`[synthetic_voice]`) | `src/so101_smolvla_sam3/voice/settings.py` (`load_settings`) |
+| `configs/sim.toml` | the MuJoCo twin: the two cameras, the task sentence, cube places | `vla_test.py`, `record.py`, `export_episodes.py` |
+| `configs/contract.yaml` | a record, not a setting: what `scripts/write_contract.py` measured of the SmolVLA base checkpoint | written by that script |
+| `configs/sapien_stack_recording_rig.json`, `configs/sapien_stack_initial_states.json` | measured data of the stacking scene: the recording rig's cameras and joint zero points, the start states of the recordings. The rig file names the picture of the real table the stacking twin shows behind the arm, `assets/sapien_stack_recording_table.png` | `stack_recording_rig.py`, `stack_initial_states.py` |
+| `src/so101_smolvla_sam3/sapien_config.py` | the SAPIEN twin: the pinned commit, where its checkout lies, the tasks, picture sizes | the SAPIEN worker and client, `scripts/setup_sapien_env.sh`, `notebooks/run_notebooks.sh` |
+
+## Environment
+
+Run these commands from this directory. The system ROCm (Radeon Open Compute) install is left as it is. This machine's integrated GPU is gfx1151. TorchCodec, LeRobot's video decoder, needs the system `ffmpeg` package.
+
+The pins come from the [ROCm 10.1.0 pip install](https://rocm.docs.amd.com/en/docs-10.1.0/install/rocm.html) and the [PyTorch for ROCm 10.1.0](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html?rocm-ver=10.1.0) page for gfx1151. The constraint file keeps those wheels when LeRobot is installed.
+
+```bash
+uv venv --python 3.12 .venv
+# --prerelease=allow: the torchvision pin is a pre-release (0.29.0a0), and its
+# device package is one too. Without the option uv refuses that package and
+# installs nothing ("pre-releases weren't enabled", uv 0.11.29).
+uv pip install --python .venv/bin/python --prerelease=allow \
+  --index-url https://stable.repo.amd.com/rocm/whl-next/ \
+  "rocm[libraries,device-gfx1151]==10.1.0" \
+  "torch[device-gfx1151]==2.14.0+rocm10.1.0" \
+  "torchvision[device-gfx1151]==0.29.0a0+rocm10.1.0" \
+  "torchaudio==2.11.0.3+rocm10.1.0"
+
+# The file is replaced only when the versions could be read. If the install
+# above failed, it stays as it is in git, and the LeRobot install below then
+# fails on those pins instead of fetching the PyPI torch with the NVIDIA CUDA stack.
+.venv/bin/python - <<'PY' > constraints.new && mv constraints.new constraints.txt
+import importlib.metadata as m
+for pkg in ("torch", "torchvision", "torchaudio", "numpy", "triton"):
+    print(f"{pkg}=={m.version(pkg)}")
+PY
+
+export UV_OVERRIDE="$PWD/constraints.txt"
+export PIP_CONSTRAINT="$PWD/constraints.txt"
+uv pip install --python .venv/bin/python "lerobot[smolvla,training]"
+
+.venv/bin/python -m rocm_sdk test
+.venv/bin/python -c "import torch, torchvision; assert torch.version.hip; assert '+rocm' in torchvision.__version__; assert torch.cuda.is_available()"
+
+# The utilization and power table (section below) draws with Qt 6.
+uv pip install --python .venv/bin/python "PySide6-Essentials==6.12.0"
+
+# The workshop's own packages, read from pyproject.toml: MuJoCo (the one-cube twin; every
+# program here imports it, the demo notebook too), PyYAML and the others it lists, and
+# pytest for the Tests section. Neither the ROCm wheels nor LeRobot bring MuJoCo or pytest.
+uv pip install --python .venv/bin/python -r pyproject.toml --extra test
+
+# The Gemma 4 voice path (src/so101_smolvla_sam3/voice; the model and where it runs in
+# configs/models.toml, the rest of its settings in configs/voice.toml): the
+# packages into .venv (requests, scipy, sounddevice, onnxruntime, silero-vad with its model,
+# huggingface_hub; ipykernel, jupyterlab and nbconvert for the notebooks), then the backend
+# of the settings. npu (the default): FastFlowLM 1.0.10 or later must be installed first
+# (the Ubuntu 24.04 .deb of https://github.com/ROCm/FastFlowLM/releases) with the NPU driver
+# (workshops/ryzen-ai-always-on/README.md, the XRT section); the script pulls the Gemma 4
+# model into FastFlowLM's store (~/.config/flm/models). igpu: llama.cpp built with HIP under
+# third_party/, the two Gemma files into the Hugging Face cache (~/.cache/huggingface).
+# No model is stored in the workshop. Runs again without redoing what is done; --check only
+# says what is missing; --backend igpu|npu sets up the other backend.
+./scripts/setup_voice.sh
+
+# The notebooks' kernel, "SO-101 SmolVLA notebooks": registered once per user account, as a
+# file under ~/.local/share/jupyter/kernels that names this .venv and src/. It stays through
+# restarts of the machine and a rebuilt .venv. The same command sets up the SAPIEN twin
+# (scripts/setup_sapien_env.sh) when it is missing. Nothing has to be run again after a
+# restart of the machine.
+./notebooks/run_notebooks.sh --kernel-only
+```
+
+The voice notebook, `notebooks/voice_control_test.ipynb`, runs in this same
+environment; `notebooks/run_notebooks.sh` registers its kernel and starts
+JupyterLab there.
+
+`constraints.txt` is in git with the three Torch pins. The command above
+writes it again for your machine and adds the versions of numpy and triton.
+
+What the three-cube use case and the live demo need beside this:
+
+- **espeak-ng**, the speech synthesiser of the test's voice
+  (`libespeak-ng.so.1`): `sudo apt install espeak-ng`. `scripts/setup_voice.sh`
+  does not install or check it; the demo notebook's first cell names it when
+  it is missing.
+- **The SAPIEN twin**: `./scripts/setup_sapien_env.sh` (section
+  [SAPIEN policy backend](#sapien-policy-backend)). The simulator's source is
+  checked out in the workshop, under `third_party/` (not in git), where a
+  restart of the machine leaves it; `notebooks/run_notebooks.sh` runs that
+  script when the checkout or `.venv-sapien` is missing.
+- **SAM 3**: the reference `sam3-tracker-rocm` v0.4.0-rc1, checked out where
+  the `[outlines]` section of `configs/models.toml` says
+  (`~/GitHub/sam3-tracker-rocm-v0.4.0-rc1`) and at the commit named there.
+  `./scripts/setup_sam3_env.sh` builds its Python environment, `.venv-sam3`,
+  without Docker. The model then has to be compiled once for this machine's
+  graphics, at 504 pixels; the build's commands, what failed first and the fix
+  are in `TESTING_LEDGER.md`,
+  ["The fast SAM 3 model built"](TESTING_LEDGER.md#t-2026-11-22-fast-sam3-built).
+  `scripts/run_sam3_reference.sh` is how every command of the reference is
+  run.
+
+## Tests
+
+```bash
+env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s
+```
+
+The whole suite takes about 15 minutes on this machine (905 s on 2026-12-01)
+and uses the real Gemma 4, SAM 3, SmolVLA and the SAPIEN twin where a test is
+about them; such a test is skipped, with the reason, when its setup is not on
+the machine. It opens the microphone and, for a few of its tests, the small
+utilization window on the screen: leave that window alone while the suite
+runs, a click on its "×" fails the test that opened it. Leave the desktop
+alone as well: one test first checks that the graphics are less than 10 %
+busy and fails when an editor or a browser is drawing. The last full run, on
+2026-12-01, after the demo's picture moved from notebook widgets to its own
+page ([the ledger](TESTING_LEDGER.md#t-2026-12-01-demo-page-and-six-stages)):
+325 passed, 4 failed, 1 expected failure. One failure is that check (the
+graphics 12 % busy, the editor in use while the suite ran). The other three
+are known, the same as on 2026-11-27:
+
+- the spoken cube test on the NPU: the question "is the red cube in the box"
+  picks the red cube;
+- the same test on the integrated graphics: that question, and two picks
+  answered "blue cube";
+- the voice notebook's typed table: 29 of 30 on the NPU ("pick up the yellow
+  cylinder" comes back without its colour).
+
+## Utilization and power table
+
+A small always-on-top table named "Utilization and power", three rows and two
+columns, read twice a second from the kernel's own files on the machine it
+runs on. Beside its name it shows the processor's name as the kernel reports
+it (on this machine "AMD RYZEN AI MAX+ PRO 395"): the three rows are parts of
+that one chip, the APU (accelerated processing unit). Its card is opaque, a
+dark green close to black, so the table reads the same whatever lies behind
+it; only the window around the card's rounded corners is see-through.
+
+| Row | Utilization | Power |
+|---|---|---|
+| CPU | `/proc/stat`, the difference of two readings; busy is all time minus idle minus iowait (psutil's definition; `top` counts iowait as busy) | the firmware's `average_all_core_power`: the cores only, not the caches, memory controller or fabric |
+| iGPU | the graphics driver's `gpu_busy_percent`: the share of the interval in which the graphics engine was not idle (graphics and compute; the video engine is not in it) | the firmware's `average_gfx_power` |
+| NPU | the mean of the firmware's eight per-column busy values, one bar and one number like the other two rows | the firmware's `average_ipu_power` ("IPU" is the firmware's name for the NPU) |
+
+The firmware values come from the platform firmware's metrics table, which the
+`amdgpu` driver hands out as `/sys/class/drm/card<N>/device/gpu_metrics`
+(format 3.0, `struct gpu_metrics_v3_0`). Three things to know when reading it:
+
+- The three power rows do not add up to the whole chip: about 20 to 30 W go
+  to the rest of the chip (memory controller, fabric, display, caches).
+- Every value is filtered by the firmware over about one second, so the table
+  lags a load by that much. "100 % busy" means the engine was never idle in
+  the interval, not that it was saturated.
+- The table cannot tell which program loads the graphics. With SAM 3 and
+  SmolVLA on the graphics together (and Gemma too, on the `igpu` backend),
+  each one's share has to come from timing its stage.
+- The NPU row reads 97 to 99 % busy and about 2.2 W whenever FastFlowLM holds
+  the Gemma model (the `npu` backend), whether a request runs or not: the
+  firmware's busy values follow the held NPU context, not the work. A request
+  shows as the seconds the transcript prints, not in this table.
+
+```bash
+./scripts/run_utilization_meters.sh                       # the table on this screen
+PYTHONPATH=src .venv/bin/python -m so101_smolvla_sam3.utilization --once --json   # one reading, no window
+PYTHONPATH=src python3 -m so101_smolvla_sam3.utilization_meters close             # end a running table
+```
+
+From a notebook or another Python program (standard library only, so any
+Python on the machine; the notebook `notebooks/voice_control_test.ipynb`,
+section 9, has the two cells):
+
+```python
+from so101_smolvla_sam3.utilization_meters import open_meters, close_meters
+open_meters()    # starts the window program if none runs; returns its facts
+close_meters()   # ends it, from any process
+```
+
+When the robot stack runs on a remote machine, start the table there through
+an SSH connection with X11 forwarding; it draws on your screen, which needs an
+X server (a Linux desktop has one; on GNOME with Wayland it is XWayland):
+
+```bash
+ssh -o ForwardX11=yes -o ForwardX11Trusted=yes <machine> <checkout>/workshops/SO-101_SmolVLA_SAM3/scripts/run_utilization_meters.sh
+```
+
+Trusted X11 forwarding gives programs on the remote machine full access to
+your display; that is a property of the SSH connection, not of the table.
+The window is used with the mouse only: the × closes it, a drag moves it. It
+has no entry in the task bar, and on a monitor with fractional scaling under
+GNOME 46 it is enlarged by the desktop and looks softer. Measured on this
+machine (`TESTING_LEDGER.md`, [the section on the meters](TESTING_LEDGER.md#t-2026-11-22-utilization-meters)):
+the window's own graphics time is 0.02 % of the interval with the
+graphics-processor renderer, which it uses on a local display; on a forwarded
+display it uses Qt Quick's software renderer.
+
+## SAPIEN policy backend
+
+MuJoCo and SAPIEN are two separate digital twins:
+
+- The MuJoCo twin uses this repository's MJCF robot, scene, collision model,
+  physics, position controller, cameras, and placement check.
+- The SAPIEN twin uses the pinned upstream KIT URDF, independently constructed
+  scene and collisions, PhysX physics, damped proportional-derivative
+  controller, cameras, and native success check.
+
+They share the checkpoint-facing six-value state/action convention and nominal
+camera calibration. They do not share geometry, simulator state, controllers,
+physics, or task state. MuJoCo remains the default. The complete original
+`SO101PickPlaceCube40-v1` SAPIEN environment is available as an alternative
+policy-evaluation backend:
+
+```bash
+./scripts/setup_sapien_env.sh
+make random BACKEND=sapien COUNT=10 STEPS=300
+make random BACKEND=mujoco COUNT=10 STEPS=300
+```
+
+Random regressions are written to timestamped `random-sapien-*` and
+`random-MuJoCo-*` directories.
+
+On this AMD machine the two engines run in separate processes:
+
+- SmolVLA inference runs on the integrated GPU through ROCm.
+- SAPIEN/PhysX physics, control, and rendering run on the CPU. SAPIEN GPU
+  acceleration requires NVIDIA CUDA and is not used here.
+
+The setup script checks out `Xbotics-SO101-Sim` at commit
+`239b38e076387b11d5c0b0da29487edcbde5f905` in `third_party/Xbotics-SO101-Sim`
+(in this folder, not in git) and creates `.venv-sapien`; the place and the
+commit are named once, in `src/so101_smolvla_sam3/sapien_config.py`. A setup made
+before 2026-11-30 has the checkout under `/tmp`, which a restart of the
+machine empties: run the script once more, and it is set up in the new place.
+The SAPIEN worker owns the complete simulation and
+returns the state and both 640×480 camera observations to the ROCm policy
+process through a versioned binary protocol.
+
+For explicit output and seeds:
+
+```bash
+./scripts/run_sapien_rollout.sh \
+  --count 1 \
+  --steps 300 \
+  --environment-seed-base 0 \
+  --policy-seed-base 0 \
+  --output vla_testing/sapien-seed0
+```
+
+Each completed episode contains `result.json`, `trajectory.npz`,
+`policy-observations.npz`, top/wrist videos, a combined `rollout.mp4`, and a
+`COMPLETE.json` marker written last. The batch directory also contains a report
+and accumulated videos.
+
+## Licences
+
+This workshop's own code and documents are BSD 3-Clause, as the repository's
+`LICENSE` and this folder's `pyproject.toml` say. Everything below is other
+people's material. Each licence was read on 2026-11-29 from the place named
+in its row. This is a record for readers, not legal advice.
+
+**In this repository**
+
+Four groups of files in this folder are other people's work or are made from
+it, and keep their own licence: the SO-101 robot model (Apache-2.0), the
+printed camera holders (Apache-2.0), two mesh files from the simulator
+`Xbotics-SO101-Sim` (MIT), and three files made from real-robot recordings
+of a ModelScope data set (Apache-2.0). Which files, where each comes from,
+what was changed here and the notices their licences ask for are in one
+place: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+**Downloaded or installed during setup; none of it is in this repository**
+
+| What | Licence | Read from |
+|---|---|---|
+| The SmolVLA checkpoint [`Harrysunshine/so101-smolvla-sim-real-10task`](https://huggingface.co/Harrysunshine/so101-smolvla-sim-real-10task) | Apache-2.0 | its model card, revision `7d9501d` |
+| Its base model [`lerobot/smolvla_base`](https://huggingface.co/lerobot/smolvla_base), and that model's language model [`HuggingFaceTB/SmolVLM2-500M-Video-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM2-500M-Video-Instruct) | Apache-2.0 | their model cards |
+| The simulated training set [`Harrysunshine/so101-sim-pickplace-v2`](https://huggingface.co/datasets/Harrysunshine/so101-sim-pickplace-v2) (`scripts/training_frame.py` reads one frame of it) | Apache-2.0 | its card |
+| The real-robot recordings the checkpoint was also trained on, as this workshop reads them: [`zhuzhuangtian/so101-pick-place-tasks`](https://modelscope.cn/datasets/zhuzhuangtian/so101-pick-place-tasks) on ModelScope. Not downloaded by any script here; three files made from them are in this repository (`THIRD_PARTY_NOTICES.md`, section 4) | Apache-2.0 | its licence field and card |
+| LeRobot 0.7.0, MuJoCo, Hugging Face Hub, OpenCV | Apache-2.0 | each package's metadata in `.venv` |
+| PyTorch (the ROCm build) | Apache-2.0, BSD and MIT parts, as the package declares | package metadata |
+| The simulator [`Xbotics-SO101-Sim`](https://github.com/Xbotics-Embodied-AI-club/Xbotics-SO101-Sim), at the commit `scripts/setup_sapien_env.sh` checks out (named in `src/so101_smolvla_sam3/sapien_config.py`). Two of its mesh files are in this repository: `THIRD_PARTY_NOTICES.md`, section 3 | MIT, with a NOTICE for the parts taken from `squint` (MIT) | its `LICENSE` and `NOTICE` |
+| SAPIEN 3.0.3 | MIT | package metadata in `.venv-sapien` |
+| ManiSkill 3.0.1 | its code: Apache-2.0, with a third-party notice for PyTorch3D (BSD). Its assets: CC BY-NC 4.0, by the package's own description ("The assets are licensed under CC BY-NC 4.0"). The SAPIEN scenes use one of them at run time, the table model: see below the table | the files `LICENSE` and `LICENSE-3RD-PARTY` and the description in the installed package |
+| [`sam3-tracker-rocm`](https://github.com/harrysungit/sam3-tracker-rocm) v0.4.0-rc1, the code | Apache-2.0 | its `LICENSE` |
+| The SAM 3 model files | the SAM License, Meta's own terms (last updated 2025-11-19); its conditions were not analysed here | `model/sam3/LICENSE` in that checkout |
+| The Gemma 4 E4B files [`ggml-org/gemma-4-E4B-it-GGUF`](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF) (the `igpu` backend) | Apache-2.0 | its model card |
+| FastFlowLM and its Gemma 4 build (the `npu` backend) | an AMD project (`github.com/ROCm/FastFlowLM`); no third-party question, on the user's word of 2026-11-29. Its licence file was not read here | – |
+| llama.cpp, at the commit of `configs/models.toml` | MIT | `third_party/llama.cpp/LICENSE` |
+| Silero VAD 6.2.3, ONNX Runtime, sounddevice | MIT | package metadata |
+| PySide6-Essentials (the utilization table) | LGPL-3.0-only, or GPL-2.0-only, or GPL-3.0-only | package metadata |
+| espeak-ng 1.51, the speech synthesiser of the test voice (the system package `libespeak-ng1`; no script here installs it) | GNU General Public License (GPL), version 3 or later; two of its source files under BSD-style terms. How the workshop uses it: see below the table | `/usr/share/doc/libespeak-ng1/copyright` |
+
+Two things follow for this repository. The files named in
+`THIRD_PARTY_NOTICES.md` stay under their own licences: the BSD 3-Clause of
+the workshop does not replace them. And the checkpoint's model card names its 2,200 real
+recordings only as "SO-101 teleoperation data on ModelScope, nine tasks";
+that they are `zhuzhuangtian/so101-pick-place-tasks` is this workshop's
+reading of the tasks and counts (`DEVELOPMENT_LEDGER.md`, "The ten
+sentences"), and the merged set the checkpoint was trained on,
+`xbotics/so101-sim-real-10task`, is not public.
+
+Two of the rows above restrict use more than the others, and both are in
+use:
+
+- **ManiSkill's assets, CC BY-NC 4.0 (no commercial use).** The SAPIEN
+  scenes build their table with ManiSkill's `TableSceneBuilder`, which loads
+  the model `table.glb` from the installed package: directly in
+  `src/so101_smolvla_sam3/sapien_stack_env.py` for the stacking scenes, and through
+  the simulator's `so101_sim/tasks/place.py` for the bin scenes, the
+  three-cube scene of the use case among them. No file of ManiSkill is in
+  this repository. The two recordings in `media/three-cubes-sam3-fast/` are
+  recordings of such a scene. The model file carries no licence note of its
+  own; whether "the assets" of ManiSkill's statement includes it, and what
+  that means for this use, was not settled here.
+- **espeak-ng, GPL version 3 or later.** It is not in this repository. The
+  workshop's code calls it through its C library:
+  `src/so101_smolvla_sam3/voice/espeak_once.py` loads the library and makes one
+  sentence in a process of its own, which `voice/speech.py` starts and reads
+  the samples from; `voice/speech.py` and `voice/settings.py` also load the
+  library in the main process, only to see whether it is installed. It is
+  used by the tests, by the batch runner's `--spoken`, by the voice notebook,
+  and by the readiness check the demo notebook runs before it starts, so the
+  demo does not start without it. No sound made with it is stored in git.
+
+## References
+
+The sources this workshop builds on and the published work its design
+follows. Each entry was checked on 2026-12-01: every paper and page was
+opened to confirm its title, authors and address, and every repository was
+looked up by its address. What each paper measured, with the numbers read
+from its text, is in `RESEARCH.md`; the licences are in
+[Licences](#licences).
+
+### Models
+
+- **SmolVLA**, the policy that moves the arm. M. Shukor, D. Aubakirova,
+  F. Capuano et al., "SmolVLA: A Vision-Language-Action Model for Affordable
+  and Efficient Robotics", 2025.
+  [arXiv:2506.01844](https://arxiv.org/abs/2506.01844). The checkpoint used
+  here is
+  [`Harrysunshine/so101-smolvla-sim-real-10task`](https://huggingface.co/Harrysunshine/so101-smolvla-sim-real-10task),
+  fine-tuned from
+  [`lerobot/smolvla_base`](https://huggingface.co/lerobot/smolvla_base).
+- **SAM 3**, which outlines the cubes. N. Carion, L. Gustafson, Y.-T. Hu et
+  al., "SAM 3: Segment Anything with Concepts", 2025.
+  [arXiv:2511.16719](https://arxiv.org/abs/2511.16719). Code:
+  [facebookresearch/sam3](https://github.com/facebookresearch/sam3). The build
+  for AMD processors that this workshop runs:
+  [harrysungit/sam3-tracker-rocm](https://github.com/harrysungit/sam3-tracker-rocm).
+- **Gemma 4 E4B**, which turns a spoken or typed sentence into a command.
+  Google DeepMind, "Gemma prompt formatting and control tokens" (covers
+  function calling and audio input):
+  [gemma.ai/get-started/prompt-formatting](https://gemma.ai/get-started/prompt-formatting/).
+  Its model card, with the family's description and benchmark results:
+  [`google/gemma-4-E4B-it`](https://huggingface.co/google/gemma-4-E4B-it).
+  Model files for the integrated graphics:
+  [`ggml-org/gemma-4-E4B-it-GGUF`](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF).
+- **Silero VAD**, the voice activity detection in front of Gemma:
+  [snakers4/silero-vad](https://github.com/snakers4/silero-vad). Its
+  developers' comparison with other detectors:
+  [Quality Metrics](https://github.com/snakers4/silero-vad/wiki/Quality-Metrics).
+
+### Robot and simulators
+
+- **SO-101 arm**: [TheRobotStudio/SO-ARM100](https://github.com/TheRobotStudio/SO-ARM100),
+  the arm's open hardware repository; the printed camera holders in
+  `assets/so_arm_mounts/` come from it. The robot model of the
+  MuJoCo twin comes from
+  [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie),
+  model `robotstudio_so101`.
+- **SAPIEN twin**:
+  [Xbotics-SO101-Sim](https://github.com/Xbotics-Embodied-AI-club/Xbotics-SO101-Sim),
+  the simulator of the checkpoint's authors. It is built on ManiSkill 3:
+  S. Tao, F. Xiang, A. Shukla et al., "ManiSkill3: GPU Parallelized Robotics
+  Simulation and Rendering for Generalizable Embodied AI", 2024.
+  [arXiv:2410.00425](https://arxiv.org/abs/2410.00425). Code:
+  [mani-skill/ManiSkill](https://github.com/mani-skill/ManiSkill) and
+  [haosulab/SAPIEN](https://github.com/haosulab/SAPIEN).
+- **MuJoCo**, the default one-cube twin:
+  [google-deepmind/mujoco](https://github.com/google-deepmind/mujoco).
+- **LeRobot**, the library the policy is loaded and run with:
+  [huggingface/lerobot](https://github.com/huggingface/lerobot).
+
+### Runtimes
+
+- **FastFlowLM**, which runs Gemma on the NPU:
+  [ROCm/FastFlowLM](https://github.com/ROCm/FastFlowLM).
+- **llama.cpp**, which runs Gemma on the integrated graphics
+  (`llama-server`): [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp).
+- **ONNX Runtime**, which runs Silero VAD and, with MIGraphX, SAM 3:
+  [onnxruntime.ai](https://onnxruntime.ai/) and
+  [ROCm/AMDMIGraphX](https://github.com/ROCm/AMDMIGraphX).
+- **ROCm and PyTorch for ROCm**: the two install pages linked in
+  [Environment](#environment).
+
+### Published work the design follows
+
+The design rests on one conclusion: something other than the policy decides
+which object is meant, and the policy is shown only that object
+(`RESEARCH.md`, [Main conclusion](RESEARCH.md#r-main-conclusion)).
+
+- **A policy alone picks the named object unreliably.** D. Emukpere,
+  R. Deffayet, J.-M. Renders et al., "Robust Skills, Brittle Grounding:
+  Diagnosing Restricted Generalization in Vision-Language Action Policies via
+  Multi-Object Picking", 2026.
+  [arXiv:2602.24143](https://arxiv.org/abs/2602.24143).
+  ([Finding 1](RESEARCH.md#r-finding-1))
+- **Deciding outside the policy and handing it a mask works.** H. Yu, H. Lin,
+  J. Zhang et al., "MaskWAM: Unifying Mask Prompting and Prediction for
+  World-Action Models", 2026.
+  [arXiv:2606.13515](https://arxiv.org/abs/2606.13515).
+  ([Main conclusion](RESEARCH.md#r-main-conclusion))
+- **The other objects can be removed from an unchanged policy's pictures at
+  run time.** This is what the workshop does with SAM 3 and the picture
+  editor. ([Finding 8](RESEARCH.md#r-finding-8))
+  - S. Song, S. Kodagoda, M. Carmichael et al., "Overcoming Visual Clutter in
+    Vision Language Action Models via Concept-Gated Visual Distillation"
+    (CGVD), 2026. [arXiv:2603.10340](https://arxiv.org/abs/2603.10340).
+  - A. J. Hancock, A. Z. Ren, A. Majumdar et al., "Run-time Observation
+    Interventions Make Vision-Language-Action Models More Visually Robust"
+    (called BYOVLA in `RESEARCH.md`), 2024.
+    [arXiv:2410.01971](https://arxiv.org/abs/2410.01971).
+  - R. Mirjalili, T. Jülg, F. Walter et al., "Augmented Reality for RObots
+    (ARRO): Pointing Visuomotor Policies Towards Visual Robustness", 2025.
+    [arXiv:2505.08627](https://arxiv.org/abs/2505.08627).
+- **The same idea with a policy trained on the blanked-out pictures.** K. Vo,
+  T. Hanyu, Y. Ikebe et al., "Clutter-Robust Vision-Language-Action Models
+  through Object-Centric and Geometry Grounding" (called OBEYED-VLA in
+  `RESEARCH.md`), 2025. [arXiv:2512.22519](https://arxiv.org/abs/2512.22519).
+  ([Finding 6](RESEARCH.md#r-finding-6))
+- **Measurements on a real SO-101.** T. Hickok, "SO-101 Bench: Accessible
+  Spatial Manipulation", 2026.
+  [arXiv:2610.36420](https://arxiv.org/abs/2610.36420).
+  ([Finding 5](RESEARCH.md#r-finding-5),
+  [SO-101 Bench](RESEARCH.md#r-so-101-bench))
+- **How many of the 50 predicted actions to play before looking again.**
+  K. Black, M. Y. Galliker, S. Levine et al., "Real-Time Execution of Action
+  Chunking Flow Policies", 2025.
+  [arXiv:2506.07339](https://arxiv.org/abs/2506.07339). LeRobot's page on it:
+  [huggingface.co/docs/lerobot/rtc](https://huggingface.co/docs/lerobot/rtc).
+  ([Finding 9](RESEARCH.md#r-finding-9))

@@ -21,7 +21,7 @@ Tutorials, demos, workshops, and enablement material for AI development with ROC
 | [vvla-pipeline](workshops/vvla-pipeline/) | Advancing AI 2026 | Voice-vision-language-action pipeline driving a physical SO-101 arm (NPU + iGPU + CPU). Without robot hardware, the same pipeline drives a MuJoCo digital twin of the arm (`./run_pipeline.sh --digital-twin`) |
 | [vision-kernels-rocm](workshops/vision-kernels-rocm/) | Advancing AI 2026 | Write custom HIP/ROCm vision kernels feeding a simulated robot arm (iGPU) |
 | [ryzen-ai-always-on](workshops/ryzen-ai-always-on/) | Advancing AI 2026 | Always-on inference on the Ryzen AI NPU — YOLO26 pose and pinch-to-teleop of a simulated SO-101 arm (MuJoCo) |
-| [so101-smolvla](workshops/so101-smolvla/) | – | Speak a voice command to put a cube of your choice in the box. Gemma 4 E4B (NPU) turns the spoken sentence into a pick command, SAM 3 (iGPU) outlines the three cubes in both camera pictures so the two that were not named are painted over (CPU), and SmolVLA (iGPU) plans 50 joint targets at a time from those pictures to move a simulated SO-101 arm (SAPIEN, CPU) until the cube is in the box |
+| [SO-101_SmolVLA_SAM3](workshops/SO-101_SmolVLA_SAM3/) | – | Speak a voice command to put a cube of your choice in the box. Gemma 4 E4B (NPU) turns the spoken sentence into a pick command, SAM 3 (iGPU) outlines the three cubes in both camera pictures so the two that were not named are painted over (CPU), and SmolVLA (iGPU) plans 50 joint targets at a time from those pictures to move a simulated SO-101 arm (SAPIEN, CPU) until the cube is in the box |
 
 For the VVLA workshop, follow the [workshop README](workshops/vvla-pipeline/).
 
@@ -35,5 +35,5 @@ Open a [GitHub issue](../../issues) to report bugs or ask questions.
 
 Workshops and labs: [BSD 3-Clause](LICENSE) — Copyright (C) 2026 Advanced Micro Devices, Inc.
 
-Third-party material inside a workshop or lab keeps its own licence. Where a folder holds a `THIRD_PARTY_NOTICES.md` or a `LICENSE` of its own, that file, not the BSD 3-Clause above, applies to the files it names (for example [workshops/so101-smolvla/THIRD_PARTY_NOTICES.md](workshops/so101-smolvla/THIRD_PARTY_NOTICES.md)).
+Third-party material inside a workshop or lab keeps its own licence. Where a folder holds a `THIRD_PARTY_NOTICES.md` or a `LICENSE` of its own, that file, not the BSD 3-Clause above, applies to the files it names (for example [workshops/SO-101_SmolVLA_SAM3/THIRD_PARTY_NOTICES.md](workshops/SO-101_SmolVLA_SAM3/THIRD_PARTY_NOTICES.md)).
 

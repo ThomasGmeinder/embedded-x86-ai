@@ -1,0 +1,499 @@
+"""demo.DemoSession and demo_view.DemoView in the stand-in scene: the queue, the state, the picture.
+
+The picture and the controls are asked of the session's page over HTTP, as the notebook's output asks.
+"""
+
+from __future__ import annotations
+
+import threading
+import urllib.error
+import urllib.request
+from urllib.parse import quote
+
+import pytest
+
+from so101_smolvla_sam3.demo import COMMAND_RECEIVED, TRANSCRIPT_RECEIVED, DemoSession
+from so101_smolvla_sam3.pick_place import PickPlaceScene
+from so101_smolvla_sam3.voice.intents import Intent, ParsedCommand
+from test_three_cube_rollout import StandInPolicy, StandInScene
+
+ANSWERS = {
+    "put the green cube in the bin": ParsedCommand(Intent.PICK_PLACE, {"object": "green cube", "place": "bin"}, "put the green cube in the bin"),
+    "put the red cube in the bin": ParsedCommand(Intent.PICK_PLACE, {"object": "red cube", "place": "bin"}, "put the red cube in the bin"),
+    "grab the blue one": ParsedCommand(Intent.PICK_PLACE, {"object": "blue one"}, "grab the blue one"),
+    "learn the stack": ParsedCommand(Intent.LEARN_STACK, {}, "learn the stack"),
+}
+
+
+def act(policy, pre, post, observation, task_text):
+    return observation.state
+
+
+class Gemma:
+    """Gemma's answers for the test's sentences; ``hold`` keeps a request waiting until released."""
+
+    def __init__(self) -> None:
+        self.hold = threading.Event()
+        self.hold.set()
+        self.entered = threading.Event()  # set when a request has reached Gemma
+        self.asked: list[str] = []
+
+    def parse(self, text: str) -> ParsedCommand:
+        self.entered.set()
+        self.hold.wait()
+        self.asked.append(text)
+        return ANSWERS.get(text, ParsedCommand(Intent.UNKNOWN, {}, text))
+
+
+def _session():
+    scene, gemma = StandInScene(), Gemma()
+    loop = PickPlaceScene(scene, StandInPolicy(), None, None, pictures="others-painted", steps_per_pick=3, act=act, record=False)
+    loop.start_layout(4, 10)
+    session = DemoSession(loop, gemma.parse, seed=4).start()
+    return scene, gemma, session
+
+
+def _kinds(session, kind):
+    return [text for text, k in session.transcript if k == kind]
+
+
+def _stream(page):
+    """A connection to the page's picture, as an image of the notebook's output opens it, and a
+    function that reads its next frame (one bounded read: the connection has a time limit)."""
+    response = urllib.request.urlopen(page.base + "/picture", timeout=10)
+    assert response.headers["Content-Type"] == "multipart/x-mixed-replace; boundary=frame"
+
+    def next_frame() -> bytes:
+        assert response.readline() == b"--frame\r\n"
+        headers = {}
+        while line := response.readline().strip():
+            name, _, value = line.partition(b":")
+            headers[name.strip().lower()] = value.strip()
+        assert headers[b"content-type"] == b"image/jpeg"
+        frame = response.read(int(headers[b"content-length"]))
+        assert response.read(2) == b"\r\n"
+        return frame
+
+    return response, next_frame
+
+
+def _ask(page, action, text=None):
+    """An action as the notebook's output asks for it: the answer is the page's one-pixel picture."""
+    url = page.url(action) + ("" if text is None else "&text=" + quote(text))
+    with urllib.request.urlopen(url, timeout=30) as response:
+        assert response.headers["Content-Type"] == "image/gif"
+        return response.read()
+
+
+def test_a_typed_command_runs_one_pick_and_the_state_follows_it():
+    scene, gemma, session = _session()
+    try:
+        assert session.idle.is_set() and session.snapshot.status.startswith("idle")
+        assert set(session.snapshot.pictures) == {"top", "wrist"} and session.snapshot.opening == 0.0
+        session.submit("put the green cube in the bin")
+        assert session.wait_idle(10)
+        assert gemma.asked == ["put the green cube in the bin"] and scene.targets == ["green"]
+        assert session.results[-1]["cube"] == "green" and session.results[-1]["in_bin_at_end"]
+        assert session.snapshot.cubes_in_bin == ("green",) and session.snapshot.cube is None
+        assert set(session.snapshot.plans) == {"top", "wrist"}
+        assert _kinds(session, "you") == ["you: put the green cube in the bin"]
+        assert _kinds(session, "call")[0].startswith("-> pick_place(object: green cube, place: bin)")
+        assert any(text.startswith("green cube: placed, rule held at step 1") for text in _kinds(session, "note"))
+    finally:
+        session.close()
+
+
+def _late_session(placed_after):
+    from test_pick_place import LateScene
+
+    scene, gemma = LateScene(gripped_after=3, placed_after=placed_after), Gemma()
+    loop = PickPlaceScene(scene, StandInPolicy(), None, None, pictures="others-painted", steps_per_pick=3,
+                          give_up_after=8, act=act, record=False)
+    loop.start_layout(4, 10)
+    return DemoSession(loop, gemma.parse, seed=4).start()
+
+
+def test_a_command_that_goes_on_past_its_steps_says_so_and_ends_idle_with_the_cube_in_the_bin():
+    session = _late_session(placed_after=5)
+    try:
+        session.submit("grab the blue one")
+        assert session.wait_idle(10)
+        notes = _kinds(session, "note")
+        assert "blue cube: in the gripper when its 3 steps ended; went on to step 5" in notes
+        assert "blue cube: placed, rule held at step 4; in the bin at the end: yes" in notes
+        assert session.snapshot.status.startswith("idle") and session.snapshot.cubes_in_bin == ("blue",)
+        assert not session.snapshot.grasped and _kinds(session, "error") == []
+    finally:
+        session.close()
+
+
+def test_a_command_that_gives_up_says_that_a_program_drove_the_arm_home():
+    session = _late_session(placed_after=None)
+    try:
+        statuses = []
+        on_step = session.on_step
+
+        def keep_status(view):
+            on_step(view)
+            statuses.append(session.snapshot.status)
+
+        session.on_step = keep_status
+        session.submit("grab the blue one")
+        assert session.wait_idle(10)
+        assert _kinds(session, "error") == [
+            "blue cube: gave up after 8 steps; a program opened the gripper and drove the arm home (20 steps)"
+        ]
+        assert "blue cube: not placed; in the bin at the end: no" in _kinds(session, "note")
+        assert statuses[2] == "picking the blue cube: step 3 of 3"
+        assert statuses[3] == "blue cube in the gripper past 3 steps: step 4"
+        assert statuses[8] == statuses[-1] == "gave up on the blue cube; a program drives the arm home"
+        assert session.snapshot.status.startswith("idle") and not session.snapshot.grasped
+    finally:
+        session.close()
+
+
+def test_a_spoken_command_arrives_with_gemmas_fields_and_is_not_asked_again():
+    scene, gemma, session = _session()
+    try:
+        session.command_received(ANSWERS["grab the blue one"], 0.9)
+        assert session.wait_idle(10)
+        assert gemma.asked == [] and scene.targets == ["blue"]
+        assert session.results[-1]["gemma"]["how"] == "synthetic voice"
+        assert _kinds(session, "you") == ["you: grab the blue one"]
+    finally:
+        session.close()
+
+
+def test_a_spoken_call_starts_the_pick_before_its_words_and_the_words_are_said_when_they_come():
+    scene, gemma, session = _session()
+    try:
+        # The call as the listener hands it over the moment Gemma has written it: no words yet.
+        session.command_received(ParsedCommand(Intent.PICK_PLACE, {"object": "blue one"}), 1.4)
+        assert session.wait_idle(10)
+        assert gemma.asked == [] and scene.targets == ["blue"]
+        assert _kinds(session, "you") == []  # nothing is made up for the words
+        assert _kinds(session, "call")[0].startswith("-> pick_place(object: blue one)  (1.40 s)")
+        # The whole answer follows: its words, and no second pick.
+        session.transcript_received(ANSWERS["grab the blue one"])
+        assert _kinds(session, "you") == ["you: grab the blue one"]
+        assert session.wait_idle(10) and scene.targets == ["blue"]
+        session.transcript_received(ParsedCommand(Intent.PICK_PLACE, {"object": "blue one"}))  # words not made out
+        assert _kinds(session, "you") == ["you: grab the blue one"]
+    finally:
+        session.close()
+
+
+def test_the_picture_is_told_of_the_call_when_it_arrives_and_again_of_the_words_while_the_worker_is_busy():
+    scene, gemma, session = _session()
+    try:
+        gemma.hold.clear()  # the worker is held inside a typed request: it cannot say anything
+        session.submit("put the green cube in the bin")
+        # The typed sentence is shown before Gemma has answered; its call is not there yet.
+        assert gemma.entered.wait(10)
+        assert _kinds(session, "you") == ["you: put the green cube in the bin"] and _kinds(session, "call") == []
+
+        # A spoken call arrives: the picture has it when command_received returns, on the caller's thread.
+        session.changed.clear()
+        session.command_received(ParsedCommand(Intent.PICK_PLACE, {"object": "blue one"}), 1.4)
+        assert session.changed.is_set()
+        assert _kinds(session, "call") == ["-> pick_place(object: blue one)  (1.40 s)"]
+        assert _kinds(session, "you") == ["you: put the green cube in the bin"]  # its words are not there yet
+        assert scene.targets == []  # nothing moved: the worker is still held
+
+        # The words follow: a second update of the picture.
+        session.changed.clear()
+        session.transcript_received(ANSWERS["grab the blue one"])
+        assert session.changed.is_set()
+        assert _kinds(session, "you") == ["you: put the green cube in the bin", "you: grab the blue one"]
+
+        gemma.hold.set()
+        assert session.wait_idle(10)
+        assert scene.targets == ["green", "blue"]
+        # The spoken call was shown once, when it arrived; the worker did not write it again.
+        calls = _kinds(session, "call")
+        assert len(calls) == 2 and sum(call.startswith("-> pick_place(object: blue one)") for call in calls) == 1
+        # The events, by name, in the order they happened: the typed sentence, the spoken call,
+        # its words, and the typed sentence's call when Gemma was let go.
+        assert [(name, text) for name, _, text in session.events] == [
+            (TRANSCRIPT_RECEIVED, "you: put the green cube in the bin"),
+            (COMMAND_RECEIVED, "-> pick_place(object: blue one)"),
+            (TRANSCRIPT_RECEIVED, "you: grab the blue one"),
+            (COMMAND_RECEIVED, "-> pick_place(object: green cube, place: bin)"),
+        ]
+        times = [at for _, at, _ in session.events]
+        assert times == sorted(times)
+    finally:
+        gemma.hold.set()
+        session.close()
+
+
+def test_a_command_and_its_transcript_are_drawn_when_they_happen_not_at_the_next_frame():
+    from so101_smolvla_sam3.demo_view import DemoView
+
+    scene, _, session = _session()
+    # One frame every 30 s: a draw that waits for the frame pause cannot come within the bounds below.
+    view = DemoView(session, fps=1 / 30)
+    try:
+        view.show()
+        session.say("a note")  # an ordinary change: drawn, then the frame pause begins
+        assert view.drawn.wait(10)
+        frames = view.frames
+        for event in (
+            lambda: session.command_received(ParsedCommand(Intent.LEARN_STACK, {}), 1.4),
+            lambda: session.transcript_received(ANSWERS["learn the stack"], 2.1),
+        ):
+            view.drawn.clear()
+            event()
+            assert view.drawn.wait(10)  # the draw the event caused, inside the 30 s pause
+            assert view.frames > frames
+            frames = view.frames
+        calls = _kinds(session, "call")
+        assert len(calls) == 1 and calls[0].startswith("-> learn_stack") and calls[0].endswith("  (1.40 s)")
+        assert _kinds(session, "you") == ["you: learn the stack  (2.10 s)"]
+        # Both events ended the pause through the session's own event, which the draw clears.
+        assert [name for name, _, _ in session.events] == [COMMAND_RECEIVED, TRANSCRIPT_RECEIVED]
+    finally:
+        view.close()
+        session.close()
+
+
+def test_a_refused_sentence_moves_nothing_and_says_why():
+    scene, _, session = _session()
+    try:
+        session.submit("learn the stack")
+        assert session.wait_idle(10)
+        assert scene.targets == [] and session.results[-1]["cube"] is None
+        assert _kinds(session, "error") == ["refused: not a pick command but 'learn_stack'; nothing moves"]
+        assert session.snapshot.status.startswith("refused")
+    finally:
+        session.close()
+
+
+def test_idle_stays_false_while_a_request_waits_and_a_second_waiting_command_replaces_the_first():
+    scene, gemma, session = _session()
+    try:
+        gemma.hold.clear()  # the first request waits inside Gemma
+        session.submit("put the green cube in the bin")
+        session.submit("grab the blue one")  # waits in the queue
+        session.submit("put the red cube in the bin")  # replaces it
+        assert not session.wait_idle(0.2)
+        assert "replaced the waiting command" in _kinds(session, "note")
+        gemma.hold.set()
+        assert session.wait_idle(10)
+        assert scene.targets == ["green", "red"]
+        assert gemma.asked == ["put the green cube in the bin", "put the red cube in the bin"]
+    finally:
+        session.close()
+
+
+def test_a_new_layout_resets_the_scene_from_the_worker_and_the_picture_starts_over():
+    scene, _, session = _session()
+    try:
+        session.submit("put the green cube in the bin")
+        assert session.wait_idle(10) and session.snapshot.plans
+        session.new_layout(7)
+        assert session.wait_idle(10)
+        assert scene.seed == 7 and session.snapshot.seed == 7 and session.snapshot.plans == {}
+        assert session.snapshot.status.startswith("idle") and session.scene.layout_steps == 0
+    finally:
+        session.close()
+    assert not session._worker.is_alive()
+
+
+def test_the_view_draws_on_change_only_and_closes_its_thread():
+    from so101_smolvla_sam3.demo_view import DemoView
+
+    scene, gemma, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        view.show()
+        assert view.page.frame[:2] == b"\xff\xd8"
+        view.drawn.clear()
+        session.submit("put the green cube in the bin")
+        assert session.wait_idle(10)
+        assert view.drawn.wait(5)
+        drawn_once = view.frames
+        assert drawn_once >= 1
+        # Nothing changes: the pacing lets any pending change through, then the thread blocks.
+        view.drawn.clear()
+        assert not view.drawn.wait(0.3) or view.frames <= drawn_once + 1
+        view.close()
+        assert not view._thread.is_alive()
+        # A command typed into a closed view is not taken. With Gemma held, a taken command would
+        # leave the session busy from the moment the page's answer is back.
+        gemma.hold.clear()
+        _ask(view.page, "command", "put the red cube in the bin")
+        assert session.idle.is_set() and gemma.asked == ["put the green cube in the bin"]
+    finally:
+        gemma.hold.set()
+        view.close()
+        session.close()
+
+
+def test_a_closed_view_shows_the_stopped_picture_not_its_last_frame():
+    from so101_smolvla_sam3.demo_console import compose, jpeg
+    from so101_smolvla_sam3.demo_view import DemoView
+
+    _, _, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        view.show()
+        first = view.page.frame  # drawn before any microphone frame: it says "no microphone"
+        view.close()
+        stopped = jpeg(compose(session.snapshot, session.transcript, session.voice, 0.0, stopped=True))
+        assert view.page.frame == stopped and stopped != first
+        view.close()  # a second close changes nothing
+        assert view.page.frame == stopped
+        # A page that connects now, as after the notebook was moved, is shown that picture at once.
+        response, next_frame = _stream(view.page)
+        assert next_frame() == stopped
+        response.close()
+    finally:
+        session.close()
+
+
+def test_the_picture_reaches_every_page_that_connects_also_one_that_connects_later():
+    """The notebook moved into another window: its new page connects while the demo runs, and is
+    sent the newest picture at once, without anything having to change first."""
+    from so101_smolvla_sam3.demo_view import DemoView
+
+    _, _, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        view.show()
+        first_page, first_next = _stream(view.page)
+        assert first_next() == view.page.frame and view.page.frame[:2] == b"\xff\xd8"
+        view.drawn.clear()
+        session.say("a note")  # one change: one draw
+        assert view.drawn.wait(10)
+        newest = view.page.frame
+        assert first_next() == newest  # pushed to the open page when it was drawn
+        later_page, later_next = _stream(view.page)
+        assert later_next() == newest  # and the first thing a page gets that connects after it
+        assert view.page.streams == 2
+        first_page.close()
+        later_page.close()
+    finally:
+        view.close()
+        session.close()
+    # The session closed its page: nothing answers there any more.
+    with pytest.raises(urllib.error.URLError):
+        urllib.request.urlopen(view.page.base + "/picture", timeout=10)
+
+
+def test_the_text_box_and_the_buttons_act_through_the_page_and_a_wrong_address_does_nothing():
+    from so101_smolvla_sam3.demo_page import PIXEL
+    from so101_smolvla_sam3.demo_view import DemoView
+
+    scene, gemma, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        view.show()
+        # What the cell shows asks this page and uses no notebook widget.
+        page = view.html()
+        assert f'<img src="{view.page.base}/picture"' in page and "widget" not in page
+        assert all(view.page.url(action) in page for action in ("new_layout", "stop"))
+        assert f"{view.page.base}/do?action=command&text=" in page
+
+        assert _ask(view.page, "command", "put the green cube in the bin") == PIXEL
+        assert session.wait_idle(10)
+        assert gemma.asked == ["put the green cube in the bin"] and scene.targets == ["green"]
+        _ask(view.page, "new_layout")
+        assert session.wait_idle(10) and scene.seed == 5 and session.snapshot.seed == 5
+
+        # Without the page's token, or with an action it does not know: 404, and nothing is asked of Gemma.
+        port = view.page.base.split(":")[2].split("/")[0]
+        for url in (f"http://127.0.0.1:{port}/not-the-token/do?action=command&text=grab%20the%20blue%20one",
+                    view.page.url("something else"), view.page.base + "/elsewhere"):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(url.replace(" ", "%20"), timeout=10)
+            assert refused.value.code == 404
+        assert gemma.asked == ["put the green cube in the bin"]
+
+        _ask(view.page, "stop")  # the view's own stop: the picture ends, the session lives on
+        assert not view._thread.is_alive() and session.idle.is_set()
+    finally:
+        view.close()
+        session.close()
+
+
+def test_a_second_view_of_a_session_takes_over_the_drawing_and_keeps_the_page():
+    """The notebook's live cell run again: one picture goes on, at the same address."""
+    from so101_smolvla_sam3.demo_view import DemoView
+
+    _, _, session = _session()
+    first = DemoView(session, fps=50.0).show()
+    second = DemoView(session, fps=50.0)
+    try:
+        address = first.page.base
+        second.show()
+        assert second.page is first.page and second.page.base == address and session.view is second
+        assert not first._thread.is_alive()  # the first view draws no more
+        response, next_frame = _stream(second.page)
+        assert next_frame() == second.page.frame
+        second.drawn.clear()
+        session.say("a note")
+        assert second.drawn.wait(10)
+        assert next_frame() == second.page.frame  # the second view's draw, on the page both use
+        response.close()
+    finally:
+        second.close()
+        session.close()
+
+
+@pytest.mark.parametrize("first_error, listeners", [(None, 1), ("no such device", 2)])
+def test_listening_asked_for_again_opens_no_second_microphone(monkeypatch, first_error, listeners):
+    """The live cell run again while the microphone is open starts no second listener (every sentence
+    would go to Gemma twice); after a listener that could not open, asking again does try again."""
+    import so101_smolvla_sam3.voice.microphone as microphone
+    from so101_smolvla_sam3.demo import DemoStack
+
+    started = []
+
+    class Listener:
+        def __init__(self, client, device=None) -> None:
+            self.opened, self.error = threading.Event(), None
+
+        def start(self, **callbacks):
+            started.append(sorted(callbacks))
+            self.error = first_error if len(started) == 1 else None
+            self.opened.set()
+            return self
+
+        def stop(self) -> None:
+            pass
+
+    monkeypatch.setattr(microphone, "Listener", Listener)
+    _, _, session = _session()
+    stack = DemoStack()
+    stack.session, stack.client = session, object()
+    try:
+        assert stack.listen() is (first_error is None)
+        assert stack.listen() is True
+        assert len(started) == listeners
+    finally:
+        session.close()
+
+
+def test_the_stop_control_stops_nothing_when_shown_and_once_when_pressed():
+    from so101_smolvla_sam3.demo_view import DemoView, StopControl
+
+    stops = []
+
+    def stop():
+        stops.append(1)
+        return ["table closed", "Gemma, SAM 3 and the scene stopped."]
+
+    _, _, session = _session()
+    view = DemoView(session, fps=50.0)
+    try:
+        control = StopControl(view, stop).show()
+        assert stops == [] and not control.done and control.said == ""
+        assert control.url == view.page.url("stop_everything")
+        _ask(view.page, "stop_everything")  # the button pressed: its request to the page
+        assert stops == [1] and control.done
+        assert control.said == "table closed\nGemma, SAM 3 and the scene stopped."
+        _ask(view.page, "stop_everything")  # a second press does nothing
+        assert stops == [1]
+    finally:
+        session.close()
