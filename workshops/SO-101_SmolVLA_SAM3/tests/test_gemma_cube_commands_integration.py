@@ -9,7 +9,6 @@ wrong fails. The module is skipped only when neither backend is set up.
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -35,9 +34,6 @@ pytestmark = pytest.mark.skipif(
     not any(ready for ready, _ in READY.values()),
     reason="voice: " + "; ".join(f"{backend}: {reason}" for backend, (_, reason) in READY.items()),
 )
-
-
-ENVIRONMENT_OVERRIDE_BEFORE = os.environ.get("HSA_OVERRIDE_GFX_VERSION")
 
 
 @pytest.fixture(scope="module", params=BACKENDS)
@@ -107,9 +103,6 @@ def test_the_voice_reports_the_server_it_started_and_the_client_it_is(voice):
         built = re.search(r"commit ([0-9a-f]{7,})", provenance["server_version"])
         assert built and settings.build["commit"].startswith(built.group(1)), provenance["server_version"]
         assert len(provenance["grammar_sha256"]) == 64
-        # The graphics override is the server process's alone: recorded as its setting, never put into
-        # this process, where SmolVLA's PyTorch would see it.
-        assert provenance["settings"]["hsa_override_gfx_version"] == settings.build["hsa_override_gfx_version"]
     else:
         assert provenance["settings"]["model"] == provenance["model_tag"] == settings.npu["model"]
         assert provenance["settings"]["pmode"] == settings.npu["pmode"]
@@ -120,7 +113,6 @@ def test_the_voice_reports_the_server_it_started_and_the_client_it_is(voice):
         assert provenance["model_name"].endswith("-NPU2") and provenance["quantization"].startswith("Q")
         assert provenance["context_length"] >= 1024
         assert len(provenance["schema_sha256"]) == 64
-    assert os.environ.get("HSA_OVERRIDE_GFX_VERSION") == ENVIRONMENT_OVERRIDE_BEFORE
     print({key: provenance[key] for key in ("route", "settings", "server_version", "server_log")})
 
 

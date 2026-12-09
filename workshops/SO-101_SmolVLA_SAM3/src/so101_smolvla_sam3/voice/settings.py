@@ -61,7 +61,7 @@ class Settings:
 
     @property
     def build(self) -> dict:
-        """The llama.cpp build of the iGPU backend, and the graphics override it runs under."""
+        """The llama.cpp build of the iGPU backend: its commit, the ROCm release and the graphics target."""
         return self.igpu["build"]
 
     @property

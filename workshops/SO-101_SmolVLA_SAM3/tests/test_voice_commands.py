@@ -241,17 +241,13 @@ def test_each_backends_server_command_and_recorded_settings(tmp_path):
         "backend": "igpu", "port": 1, "temperature": settings.request["temperature"],
         "context": settings.igpu["context"], "n_gpu_layers": settings.igpu["n_gpu_layers"],
         "parallel": settings.igpu["parallel"], "no_warmup": settings.igpu["no_warmup"],
-        "hsa_override_gfx_version": settings.build["hsa_override_gfx_version"],
     }
-    assert igpu.environment()["HSA_OVERRIDE_GFX_VERSION"] == str(settings.build["hsa_override_gfx_version"])
     assert igpu.log_path.name == "llama-server.log" and igpu.runtime.health_path == "/health"
     npu = GemmaServer(tmp_path, port=2, settings=settings, backend="npu")
     assert npu.recorded_settings == {
         "backend": "npu", "port": 2, "temperature": settings.request["temperature"],
         "model": settings.npu["model"], "pmode": settings.npu["pmode"], "context": settings.npu["context"],
     }
-    # No graphics override for FastFlowLM: its environment is the caller's, as it is.
-    assert npu.environment().get("HSA_OVERRIDE_GFX_VERSION") == os.environ.get("HSA_OVERRIDE_GFX_VERSION")
     assert npu.log_path.name == "flm-server.log" and npu.runtime.health_path == "/v1/models"
     # Each server reads its own section, the other's never: the readiness time is the backend's.
     assert igpu.options is settings.igpu and npu.options is settings.npu

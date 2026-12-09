@@ -1,12 +1,12 @@
 """The Gemma 4 E4B server, on the backend of the settings: started here, with its settings, and stopped here.
 
-``igpu`` is ``llama-server`` on the integrated graphics. The graphics override of
-``configs/models.toml`` goes into the environment of that server process only.
-The caller's process never sees it: SmolVLA's PyTorch runs natively on this
-machine's graphics and must not.
+``igpu`` is ``llama-server`` on the integrated graphics, the build of
+``scripts/setup_voice.sh`` for this machine's own graphics target.
 
-``npu`` is FastFlowLM's ``flm serve`` on the NPU. It needs no environment of
-its own; the graphics stays with SmolVLA and SAM 3.
+``npu`` is FastFlowLM's ``flm serve`` on the NPU; the graphics stays with
+SmolVLA and SAM 3.
+
+Both run in the caller's environment as it is.
 
 Either way ``start`` returns when the server has logged its readiness line
 (one bounded wait, no retry loop) and answers at its health address. A port
@@ -146,15 +146,12 @@ class GemmaServer:
     @property
     def recorded_settings(self) -> dict:
         """What a result's provenance records: the backend, the port, the temperature, and the backend's own."""
-        recorded = {
+        return {
             "backend": self.backend,
             "port": self.port,
             "temperature": self.settings.request["temperature"],
             **{key: self.options[key] for key in self.runtime.recorded},
         }
-        if self.backend == "igpu":
-            recorded["hsa_override_gfx_version"] = self.settings.build["hsa_override_gfx_version"]
-        return recorded
 
     def command(self) -> list[str]:
         """The server's command line, from the settings and the model's place."""
@@ -185,13 +182,6 @@ class GemmaServer:
             command += ["-c", str(int(self.options["context"]))]
         return command
 
-    def environment(self) -> dict:
-        """The server process's environment: the caller's, plus the graphics override for llama-server only."""
-        environment = os.environ.copy()
-        if self.backend == "igpu":
-            environment["HSA_OVERRIDE_GFX_VERSION"] = str(self.settings.build["hsa_override_gfx_version"])
-        return environment
-
     def start(self) -> "GemmaServer":
         """Start the server and return when it listens. Refuses a port something already answers on,
         and names the process that holds it."""
@@ -206,8 +196,7 @@ class GemmaServer:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(self.log_path, "w", encoding="utf-8")
         self._process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=self.environment(),
-            text=True, errors="replace",
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
         )
         ready = threading.Event()
         process, log, ready_line = self._process, self._log, self.runtime.ready_line

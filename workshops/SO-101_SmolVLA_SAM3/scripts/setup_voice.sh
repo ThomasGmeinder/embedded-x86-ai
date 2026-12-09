@@ -6,8 +6,11 @@
 #      onnxruntime, silero-vad, huggingface_hub) and of the notebooks (ipykernel,
 #      jupyterlab, nbconvert), held to constraints.txt;
 #   backend igpu (llama-server on the integrated graphics):
-#   2. llama.cpp at the pinned commit, built with HIP for the graphics target of
-#      configs/models.toml, into third_party/llama.cpp (not in git);
+#   2. llama.cpp at the pinned commit, built with HIP against the system ROCm that
+#      hipconfig reports (it must be the release of configs/models.toml) for the
+#      graphics target of configs/models.toml, into third_party/llama.cpp (not in git).
+#      A server built from another commit, for another target or against another
+#      ROCm, or one that does not start, is built again from an empty build folder;
 #   3. the two Gemma model files, into the Hugging Face cache (~/.cache/huggingface),
 #      never into the workshop.
 #   backend npu (FastFlowLM on the NPU):
@@ -71,17 +74,26 @@ else
 fi
 
 if [[ "$backend" == igpu ]]; then
-  [[ -d /opt/rocm ]] || die "no ROCm at /opt/rocm; llama-server is built with HIP against it"
   repository="$(setting command.igpu.build.repository)"
   commit="$(setting command.igpu.build.commit)"
   checkout="$workshop/$(setting command.igpu.build.checkout)"
   server_bin="$workshop/$(setting command.igpu.build.server_bin)"
+  rocm_release="$(setting command.igpu.build.rocm)"
   gfx_target="$(setting command.igpu.build.gfx_target)"
   gemma_repo="$(setting command.igpu.repo)"
   model_file="$(setting command.igpu.model)"
   mmproj_file="$(setting command.igpu.mmproj)"
 
-  echo "== 2 of 3: llama-server, llama.cpp commit ${commit:0:9} for $gfx_target"
+  # The system ROCm, found the way llama.cpp's docs/build.md (section HIP) finds it.
+  command -v hipconfig >/dev/null 2>&1 \
+    || die "no hipconfig on the PATH; llama-server is built with HIP against the system ROCm $rocm_release (README.md, Environment)"
+  rocm_path="$(hipconfig -R)"
+  rocm_found="unknown"
+  if [[ -r "$rocm_path/.info/version" ]]; then read -r rocm_found < "$rocm_path/.info/version"; fi
+  [[ "$rocm_found" == "$rocm_release" ]] \
+    || die "hipconfig reports ROCm $rocm_found at $rocm_path; configs/models.toml asks for $rocm_release (command.igpu.build.rocm)"
+
+  echo "== 2 of 3: llama-server, llama.cpp commit ${commit:0:9} for $gfx_target with ROCm $rocm_release"
   built_commit() { # the commit a llama-server reports; nothing when there is none or it does not start
     [[ -x "$server_bin" ]] || return 0
     # A server that is there but does not start (its libraries are not found after the
@@ -89,17 +101,23 @@ if [[ "$backend" == igpu ]]; then
     # script: it is built again below, like one that is absent.
     { "$server_bin" --version 2>&1 || true; } | sed -n 's/.*commit \([0-9a-f]\{7,\}\).*/\1/p' | head -n1
   }
+  built_with() { # built_with <name>: what the build's own CMake cache records under that name; nothing without a build
+    [[ -f "$checkout/build/CMakeCache.txt" ]] || return 0
+    sed -n "/^$1:[A-Z]*=/{s///p;q}" "$checkout/build/CMakeCache.txt"
+  }
   built="$(built_commit)"
+  built_target="$(built_with GPU_TARGETS)"
+  built_hip="$(built_with hip_DIR)"  # where the build found HIP: a folder inside the ROCm it was made against
   found=""
   if [[ -n "$built" ]]; then
-    found=" (found commit $built)"
+    found=" (found commit $built for ${built_target:-an unknown target}, HIP of ${built_hip:-an unknown ROCm})"
   elif [[ -x "$server_bin" ]]; then
     found=" (the one there does not start)"
   fi
-  if [[ -n "$built" && "$commit" == "$built"* ]]; then
-    echo "present: $server_bin (commit $built)"
+  if [[ -n "$built" && "$commit" == "$built"* && "$built_target" == "$gfx_target" && "$built_hip" == "$rocm_path"/* ]]; then
+    echo "present: $server_bin (commit $built for $built_target, HIP of $built_hip)"
   elif [[ $check_only -eq 1 ]]; then
-    missing+=("llama-server at $server_bin built from commit ${commit:0:9}$found")
+    missing+=("llama-server at $server_bin built from commit ${commit:0:9} for $gfx_target against $rocm_path$found")
   else
     if [[ ! -d "$checkout/.git" ]]; then
       git clone --no-checkout "$repository" "$checkout"
@@ -107,27 +125,31 @@ if [[ "$backend" == igpu ]]; then
     git -C "$checkout" fetch --quiet origin "$commit" 2>/dev/null || git -C "$checkout" fetch --quiet origin
     git -C "$checkout" checkout --quiet --detach "$commit"
     [[ "$(git -C "$checkout" rev-parse HEAD)" == "$commit" ]] || die "$checkout is not at commit $commit"
-    # The flags the proven build used (HIP, one graphics target, release build), and
-    # no web page in the server: at this commit the server embeds a web page that a
-    # build downloads ready-made from a Hugging Face bucket; the copy for this commit
-    # is gone and a newer one fails the commit's own check. The page is not used
-    # here; without it the server embeds an empty table and serves its API as before.
-    rm -rf "$checkout/build/tools/ui"  # a page downloaded by an earlier build attempt
-    ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm HIPCXX=/opt/rocm/llvm/bin/clang++ \
+    # From an empty build folder: an earlier build's cache keeps its compiler and its
+    # ROCm, and its object files are not made again when only the compiler changes.
+    rm -rf "$checkout/build"
+    # The command of llama.cpp's docs/build.md, section HIP: the HIP compiler and the
+    # HIP path from hipconfig, one graphics target, a release build. In addition:
+    # - ROCM_PATH, which ggml/src/ggml-hip/CMakeLists.txt reads to find the hip, hipblas
+    #   and rocblas packages; without it that file takes /opt/rocm, which can be
+    #   another ROCm than the one hipconfig reports.
+    # - No web page in the server: at this commit the server embeds a web page that a
+    #   build downloads ready-made from a Hugging Face bucket; the copy for this commit
+    #   is gone and a newer one fails the commit's own check. The page is not used
+    #   here; without it the server embeds an empty table and serves its API as before.
+    HIPCXX="$(hipconfig -l)/clang" HIP_PATH="$rocm_path" ROCM_PATH="$rocm_path" \
       cmake -S "$checkout" -B "$checkout/build" \
         -DGGML_HIP=ON \
-        -DAMDGPU_TARGETS="$gfx_target" \
         -DGPU_TARGETS="$gfx_target" \
-        -DCMAKE_HIP_COMPILER=/opt/rocm/llvm/bin/clang++ \
-        -DCMAKE_HIP_COMPILER_ROCM_ROOT=/opt/rocm \
-        -DCMAKE_PREFIX_PATH=/opt/rocm \
         -DLLAMA_USE_PREBUILT_UI=OFF \
         -DLLAMA_BUILD_UI=OFF \
         -DCMAKE_BUILD_TYPE=Release
     cmake --build "$checkout/build" --config Release -j"$(nproc)" --target llama-server
     built="$(built_commit)"
     [[ -n "$built" && "$commit" == "$built"* ]] || die "$server_bin was built but reports commit '${built:-none}', not ${commit:0:9}"
-    echo "built: $server_bin (commit $built)"
+    built_hip="$(built_with hip_DIR)"
+    [[ "$built_hip" == "$rocm_path"/* ]] || die "$server_bin was built, but with the HIP of ${built_hip:-an unknown ROCm}, not of $rocm_path"
+    echo "built: $server_bin (commit $built for $gfx_target, HIP of $built_hip)"
   fi
 
   echo "== 3 of 3: the Gemma files in the Hugging Face cache ($gemma_repo)"

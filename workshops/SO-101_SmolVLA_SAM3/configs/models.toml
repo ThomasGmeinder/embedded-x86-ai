@@ -55,12 +55,14 @@ repository = "https://github.com/ggml-org/llama.cpp.git"
 commit = "781dbc5ac98921dbdb5e5b2ec5b7a50960e937d4"
 checkout = "third_party/llama.cpp"
 server_bin = "third_party/llama.cpp/build/bin/llama-server"
-# The HIP kernels for the native gfx1150/gfx1151 crash on this machine's integrated
-# graphics; built for gfx1100, and presented as such through the override, they run.
-gfx_target = "gfx1100"
-# Set in the environment of the llama-server process only, never in the caller's:
-# SmolVLA's PyTorch runs natively on gfx1151 and must not see it.
-hsa_override_gfx_version = "11.0.0"
+# The release of the system ROCm (AMD's compute stack) the server is built against
+# and runs with. The setup script finds that ROCm through hipconfig, as llama.cpp's
+# docs/build.md says, and refuses another release.
+rocm = "10.2.0"
+# This machine's integrated graphics, as rocminfo names it. The server is built for
+# it and runs on it as it is: no graphics override (measured on 2026-12-09 with
+# ROCm 10.2.0; TESTING_LEDGER.md).
+gfx_target = "gfx1151"
 
 # ---- outlines: SAM 3 finds every cube in both camera pictures ----------------------
 

@@ -22,19 +22,15 @@ NOTEBOOKS = WORKSHOP / "notebooks"
 LAUNCHER = NOTEBOOKS / "run_notebooks.sh"
 VENV = WORKSHOP / ".venv"
 KERNEL = "so101-smolvla-sam3-notebooks"
-# What a kernel is asked: which Python it is, whether it carries the server's graphics override (it must not:
-# that variable is the llama-server process's alone), whether the package imports, and where it started.
+# What a kernel is asked: which Python it is, whether the package imports, and where it started.
 PROBE = ("import json, os, sys\n"
          "import so101_smolvla_sam3.voice.settings\n"
-         "print(json.dumps({'prefix': sys.prefix, 'gfx': os.environ.get('HSA_OVERRIDE_GFX_VERSION'), "
-         "'cwd': os.getcwd()}))\n")
+         "print(json.dumps({'prefix': sys.prefix, 'cwd': os.getcwd()}))\n")
 
 
 def _environment(tmp_path) -> dict:
-    """The caller's environment without the server's variable, and with Jupyter's data and settings in tmp_path."""
-    env = dict(os.environ, JUPYTER_DATA_DIR=str(tmp_path / "jupyter"), JUPYTER_CONFIG_DIR=str(tmp_path / "config"))
-    env.pop("HSA_OVERRIDE_GFX_VERSION", None)
-    return env
+    """The caller's environment, with Jupyter's data and settings in tmp_path."""
+    return dict(os.environ, JUPYTER_DATA_DIR=str(tmp_path / "jupyter"), JUPYTER_CONFIG_DIR=str(tmp_path / "config"))
 
 
 def test_kernel_starts_in_the_workshops_environment_with_its_package(tmp_path):
@@ -52,7 +48,6 @@ def test_kernel_starts_in_the_workshops_environment_with_its_package(tmp_path):
                          env=env, cwd=tmp_path, check=True, capture_output=True, text=True, timeout=120)
     got = json.loads(ran.stdout.strip().splitlines()[-1])
     assert Path(got["prefix"]).resolve() == VENV.resolve()
-    assert got["gfx"] is None
     assert Path(got["cwd"]).resolve() == tmp_path.resolve()  # the start command does not change directory
 
 
