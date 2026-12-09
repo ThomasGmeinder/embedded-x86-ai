@@ -7712,3 +7712,89 @@ written.**
 - The test results are in `TESTING_LEDGER.md` under the same date.
 - Not done: GitHub's branch still has the old name and nothing is pushed;
   both wait for the user's word.
+
+## 2026-12-09 — The move to ROCm 10.2.0: the voice server and SmolVLA's environment are moved, SAM 3 is not
+
+The user's word, about 14:42: "move the whole @SO-101_SmolVLA_SAM3
+workshop to latest ROCM 10.2". Chosen by the user on a form: PyTorch 2.14.0
+built for ROCm 10.2.0 (the same PyTorch as before, so only ROCm changes),
+and the full test run as the proof, with a sentence in the README that the
+success counts of the three-cube use case were measured under ROCm 10.1.0.
+The measurements are in `TESTING_LEDGER.md` under the same date.
+
+**Done, in two local commits (`afbea35`, `d77994c`; nothing is pushed).**
+
+- **The voice server of the graphics backend.** `scripts/setup_voice.sh`
+  builds llama.cpp's server the way llama.cpp's own build page says
+  (`docs/build.md` of the pinned commit, section HIP): compiler and ROCm path
+  from `hipconfig`, for the graphics target of the settings. The settings
+  (`configs/models.toml`, section `command.igpu.build`) name the release of
+  the system ROCm, `rocm = "10.2.0"`, and this machine's own target,
+  `gfx_target = "gfx1151"`. The graphics override
+  (`hsa_override_gfx_version`, `HSA_OVERRIDE_GFX_VERSION=11.0.0`) is gone
+  from the settings, from the server's start (`voice/server.py`: the method
+  `environment()` is deleted, the server runs in the caller's environment)
+  and from the tests. That closes the fault of this morning's entry: the
+  script's compiler path had led to the ROCm 10.2 installation since
+  27 November, which holds files for `gfx1151` only, while the workshop
+  built and started the server as `gfx1100`.
+- **Three checks the script did not have.** It refuses a system ROCm of
+  another release than the settings name. It takes an existing server only
+  when the build's own record (`CMakeCache.txt`: `GPU_TARGETS` and `hip_DIR`)
+  names this target and a HIP inside this ROCm; until now it compared the
+  commit alone, so a change of the target or of ROCm would have left the old
+  server in place. And it builds from an empty build folder. Three tests in
+  `tests/test_models.py` run the real script for these cases.
+- **SmolVLA's environment, `.venv`.** Installed from AMD's ROCm 10.2.0
+  packages as the two install pages give them for this chip: `rocm` 10.2.0,
+  `torch` 2.14.0+rocm10.2.0, `torchvision` 0.29.0+rocm10.2.0, `torchaudio`
+  2.11.0.3+rocm10.2.0; `triton` came as 3.9.0. `constraints.txt` was written
+  again by the README's own command. `scripts/check_environment.py` asks for
+  the `rocm10.2` build. The README's install commands name the new pins and
+  no longer need `--prerelease=allow` (torchvision 0.29.0 is a release).
+  `PLAN.md`, a dated record, got one line in its list of what no longer
+  matches; `SPEC.md` got a dated amendment in section 5.1.
+- **Copies.** Before the install, `.venv`, `.venv-sam3` and the compiled
+  SAM 3 files were copied to `~/.cache/so101-rocm101-backup/` (21,412 MB together), with
+  the two package lists. They are removed only on the user's word.
+
+**Not done, and why.**
+
+- **SAM 3 is still on ROCm 10.1.0.** The reference `sam3-tracker-rocm` at
+  its pinned commit accepts one combination only, MIGraphX
+  `2.18.0+rocm10.1.0` with its plug-in for ONNX Runtime, and refuses to
+  finish a model build with another; its development branch says the same.
+  AMD's packages for ROCm 10.2.0 are MIGraphX 2.19.0. Moving SAM 3 therefore
+  means changing the reference's own check, which this workshop has so far
+  used unchanged (`scripts/setup_sam3_env.sh` refuses a checkout with local
+  changes). That is a decision the plan did not hold, and it is the user's.
+  `.venv-sam3` and the compiled files were not touched. The user decided on
+  a form at about 15:41: SAM 3 stays on ROCm 10.1.0 until the reference has
+  a release for ROCm 10.2, and the documents are to say so clearly. They do
+  since: `README.md` has a section "Which ROCm release each part runs on"
+  with a table of the three parts and the reason, and names the release in
+  its stage table, its compute table and its SAM 3 setup step; `SPEC.md`,
+  section 5.2, has an amendment of this date; `scripts/setup_sam3_env.sh`
+  says in its head why its pins are those of ROCm 10.1.0; `PLAN.md` names
+  the exception in its list of what no longer matches.
+- **The live demo does not start in `.venv` on this machine today.**
+  SmolVLA's first plan fails in MIOpen, the convolution library, which cannot
+  time its candidate kernels ("Invalid elapsed time"). The timing fails under
+  ROCm 10.1.0 as well; there SmolVLA's one convolution was answered from six
+  entries MIOpen had stored on 18 November, and the MIOpen of 10.2.0 has none
+  yet. An open report at AMD (ROCm/MIOpen issue 3964) says the timing of
+  graphics work is wrong after a suspend of the machine until its next
+  restart; this machine was suspended four times since its start on
+  8 December. With MIOpen's setting `MIOPEN_FIND_MODE=FAST`, which
+  `scripts/run_sam3_reference.sh` already sets for SAM 3's process for this
+  same fault, the convolution works (3 of 3). The user decided on the same
+  form: the machine is restarted and the demo's test is run again; the code
+  is not changed, so SmolVLA's process does not get that setting.
+- **A model build for SAM 3 needs right timing as well.** The reference
+  tunes its kernels by timing them, so a build on a machine that has been
+  suspended since its start would tune on wrong times. Read from the
+  reference's build script and the report above, not tried.
+- **The success counts (9 of 10 layouts, 29 of 30 commands)** were not
+  measured again; the README says that they are of ROCm 10.1.0.
+- GitHub's branch still has the old name and nothing is pushed; both wait
+  for the user's word.

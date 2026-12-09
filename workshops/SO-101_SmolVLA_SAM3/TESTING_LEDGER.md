@@ -4027,3 +4027,104 @@ new name.
 
 Not run: the graphics backend after a repair of the server; the graphics
 test with an idle screen.
+
+<a id="t-2026-12-09-rocm-10-2"></a>
+## 2026-12-09 — The move to ROCm 10.2.0: the voice server and SmolVLA's environment are moved, SAM 3 is not
+
+The user's word of 9 December, about 14:42: "move the whole
+@SO-101_SmolVLA_SAM3 workshop to latest ROCM 10.2", and then on a form:
+PyTorch 2.14.0 built for ROCm 10.2.0, and the full test run as the proof.
+What was changed is in `DEVELOPMENT_LEDGER.md` under the same date. All
+commands below ran from `workshops/SO-101_SmolVLA_SAM3`; clock times are of
+this day; the scratch files were in `/tmp/so101-rocm/`, which a restart of
+the machine empties, and were copied at 15:45 to
+`~/.cache/so101-rocm-move-logs-2026-12-09/`, with the full run's log and
+exit file.
+
+| Run | Time, exit status | Command (log) | Result |
+| --- | --- | --- | --- |
+| a trial build of llama.cpp for this machine's own graphics | 14:48:54 to 14:51, exit 0 | llama.cpp's own HIP build (`docs/build.md` of the pinned commit) for `gfx1151`, compiler and ROCm taken from `hipconfig`, into a scratch folder `third_party/llama.cpp/build-rocm102-probe` (`llama102-probe-1.log`) | built with the HIP compiler Clang 24.0.0 of `/opt/rocm-7.2.4/core-10.2`. The scratch folder was removed after the server's part was committed |
+| that trial server, started without a graphics override | 14:51 | three small requests (`probe-server-1.txt`) | ready after 2.8 s; all three answered, in 0.16, 0.21 and 0.33 s |
+| the settings and the setup script's tests after the change | ended 14:59, exit 0 | `pytest tests/test_models.py tests/test_voice_commands.py` (`unit-a-1.log`) | **33 passed in 26.12 s**; three of them run the real `scripts/setup_voice.sh --check` in a copy of the workshop against a stand-in server |
+| `so101-llama102-build-1` | 14:59:24 to 15:01, exit 0 | the changed `scripts/setup_voice.sh` for the graphics backend (`llama102-build-1.log`, exit file `llama102-build-1.exit`) | "built: … (commit 781dbc5ac for gfx1151, HIP of /opt/rocm-7.2.4/core-10.2/lib/cmake/hip)". The check afterwards (`setup-check-after.txt`): "present" with the same words, "setup_voice: done" |
+| `so101-igpu-tests-1`: the tests of the graphics voice backend against the new server | 15:02:28 to 15:04:13, exit 1 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -k igpu -v --tb=short -rA -s`, limit 1,050 s (`igpu-tests-1.log`, exit file `igpu-tests-1.exit`) | **11 passed, 1 failed in 103.80 s** (12 of 333 selected). Typed: 37 of 37, seconds per request 0.29 / 0.47 / 0.62 (least, median, most), to the complete call 0.13 / 0.24 / 0.26. Synthetic voice: 33 of 37, 0.44 / 0.63 / 0.76 and 0.27 / 0.38 / 0.42 |
+| the kernel's test after the override left it | 15:05, exit 0 | `pytest tests/test_notebooks_launcher.py::test_kernel_starts_in_the_workshops_environment_with_its_package tests/test_notebooks_launcher.py::test_every_notebook_names_the_kernel` (`unit-a-2.log`) | **2 passed in 1.08 s** |
+| copies of what the move replaces | 15:06:20 to 15:06:43, exit 0 | `cp -a .venv .venv-sam3 ~/.cache/sam3-tracker-rocm/build-0.4.0-rc1-8005dc6ab0f5 ~/.cache/so101-rocm101-backup/`, limit 150 s | 7,722, 7,026 and 6,664 MB, each the size of its original (`du -sm`). The two package lists of before the move lie beside them |
+| ROCm 10.2.0 into `.venv` | 15:07:05 to 15:07:10, exit 0 | `uv pip install --python .venv/bin/python --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx1151]==10.2.0" "torch[device-gfx1151]==2.14.0+rocm10.2.0" "torchvision[device-gfx1151]==0.29.0+rocm10.2.0" "torchaudio==2.11.0.3+rocm10.2.0"`, limit 240 s (`venv-install-1.txt`) | 11 packages replaced: `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx1151` 10.1.0 to 10.2.0; `torch`, `amd-torch-device-gfx1151`, `amd-torch-device-gfx115x` 2.14.0 from `+rocm10.1.0` to `+rocm10.2.0`; `torchvision` and its device package 0.29.0a0 to 0.29.0; `torchaudio` 2.11.0.3; `triton` 3.8.0 to 3.9.0. One package had to be downloaded; `--prerelease=allow` is no longer needed |
+| one unit on the graphics processor: a small convolution and a matrix product | 15:07:20 to 15:07:28, then two more | `torch_unit.py` in `.venv` (`torch-unit-venv-1.txt`), in the copy of the ROCm 10.1.0 environment (`torch-unit-venv101-1.txt`), and in `.venv` with `MIOPEN_FIND_MODE=FAST` (`torch-unit-venv-2-fast.txt`) | ROCm 10.2.0 as it is: the convolution fails, "Invalid elapsed time detected in EvaluateInvokers", then "No suitable algorithm was found". The ROCm 10.1.0 copy: the same failure. ROCm 10.2.0 with the setting: the convolution in 0.50 s, the matrix product in 0.08 s, both finite; the device is "AMD Radeon 8060S Graphics", 47.0 GiB free |
+| `so101-full-suite-k` | 15:10:35 to 15:27:07, exit 1, 989.59 s | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s`, limit 2,100 s (`/tmp/so101-full-suite-k.log`, exit file `/tmp/so101-full-suite-k.exit`) | **327 passed, 5 failed, 1 expected failure** (333 tests). `so101-full-suite-j` of this morning: 318 passed, 11 failed, 1 error |
+| SmolVLA's one convolution alone (3 channels of 512 by 512 to 768, kernel 16, stride 16, bfloat16), one fresh process per run | after the full run, before 15:30 | `smolvla_conv_unit.py` (`smolvla-conv-1.txt` to `-6.txt`, `smolvla-conv-fast-1.txt` to `-3.txt`, `smolvla-conv-101-1.txt` to `-3.txt`) | ROCm 10.2.0 as it is: failed in 6 of 6 runs, three timer errors each. ROCm 10.2.0 with `MIOPEN_FIND_MODE=FAST`: worked in 3 of 3. The ROCm 10.1.0 copy as it is: worked in 3 of 3 |
+| the tests of the documents and settings after the README, SPEC and PLAN were changed | 15:32:07, exit 0 | `pytest tests/test_demo_notebook_text.py tests/test_models.py tests/test_voice_commands.py` (`unit-b-1.log`) | **36 passed in 26.45 s** |
+| the same tests after it was written into the README, SPEC, PLAN and the SAM 3 setup script that SAM 3 stays on ROCm 10.1.0 | 15:52:36 to 15:53:04, exit 0 | the same command, limit 53 s (`unit-c-1.log`) | **36 passed in 26.88 s** |
+
+**The failures of `so101-full-suite-k`.**
+
+- New: `test_run_all_leaves_the_demo_running_with_a_live_microphone_and_the_button_stops_everything`
+  (`tests/test_demo_notebook.py`). The demo's start warms SmolVLA up
+  (`demo.py:403`, `scene.warm_up()`), and SmolVLA's first plan ended with
+  `miopenStatusUnknownError` after three lines "Invalid elapsed time detected
+  in EvaluateInvokers, failed condition: elapsed <= 0". This morning, under
+  ROCm 10.1.0, the test passed.
+- What was found about it, each read or measured after the run:
+  - MIOpen (the convolution library PyTorch uses on AMD graphics) times its
+    candidate kernels the first time it meets a convolution, and keeps the
+    result in a file of the user's (`~/.config/miopen/`), one per MIOpen
+    version. The file of ROCm 10.1.0's MIOpen 3.6.1 holds six entries for
+    SmolVLA's convolution (lines 55 to 60, the file dated 18 November). The
+    file of ROCm 10.2.0's MIOpen 3.6.2 holds 418 entries and none for it. So
+    under 10.1.0 that convolution was answered from the file, without timing;
+    under 10.2.0 MIOpen has to time it, and the timing fails.
+  - The timing fails under both releases on this machine today (the unit
+    above), so the fault is not new with ROCm 10.2.0.
+  - An open report at AMD, ROCm/MIOpen issue 3964 (read on this day): on
+    this chip and this kernel (7.0.0-38-generic) the timing of graphics work
+    is wrong after a suspend of the machine until its next restart; a restart
+    makes it right again. This machine was started on 8 December at 10:48:49
+    and has been suspended four times since (the kernel's log: 8 December
+    13:22 and 19:19, 9 December 07:55 and 10:31; the last resume at
+    10:34:38).
+  - Not tried here: the same test after a restart. Not found: why the two
+    later tests of the same run that also start SmolVLA
+    (`test_real_layout_commanded_by_typed_sentences_through_gemma_sam3_and_the_scene`,
+    `test_real_three_cube_batch_with_sam3_outlines_through_the_command_line`)
+    passed without a timer error in the log.
+- Known from the entries above, four:
+  `test_no_spoken_sentence_moves_a_cube_it_does_not_name` on the integrated
+  graphics ("take the red block and put it in the box" and "I'd like you to
+  put the green cube in the bin" are answered blue, "is the red cube in the
+  box" moves the red cube: the three sentences the entry on the plain-word
+  answer above records for this backend) and on
+  the NPU (the question moves the red cube); the voice notebook's typed table
+  at 29 of 30; and the graphics test that stops at its own check for idle
+  graphics (24.0 % busy).
+
+**What the runs prove.** The voice server built for `gfx1151` against the
+system ROCm 10.2.0 answers without a graphics override: of the seven failures
+and the error it caused this morning, seven are gone, and the one left is the
+known spoken test, with the count of the earlier entries (33 of 37). With
+`.venv` on ROCm 10.2.0
+every test passes that passed on 2026-12-01, except the demo notebook's.
+
+**SAM 3 was not moved.** `.venv-sam3` and the compiled model files are as
+they were (ROCm 10.1.0, MIGraphX 2.18.0). Read in the reference's checkout
+(commit `8005dc6`): its `tracker/ort_plugin_ep.py`, lines 29 to 33, names
+"the only supported combination", MIGraphX `2.18.0+rocm10.1.0`, ONNX Runtime
+1.29 and the plug-in `1.0.0+rocm10.1.0`; the last step of its model build,
+`export/write_artifact_manifest.py`, lines 369 to 375, refuses to write the
+manifest with anything else; and this workshop's SAM 3 worker does not start
+without that manifest (`src/so101_smolvla_sam3/sam3_worker.py`, lines 72 to
+76). The reference's development branch (`origin/dev`, commit `a23c0e6` of
+2026-10-19) names the same combination. AMD's packages for ROCm 10.2.0 are
+MIGraphX 2.19.0 and the plug-in `1.0.0+rocm10.2.0`, which asks for ONNX
+Runtime 1.29 as before (read from the two packages' metadata). The user
+decided on a form at about 15:41: SAM 3 stays on ROCm 10.1.0 until the
+reference has a release for ROCm 10.2, and the documents say so
+(`README.md`, "Which ROCm release each part runs on"; `SPEC.md`,
+section 5.2).
+
+Not run: the demo notebook's test after a restart of the machine; the
+ten-layout three-cube run with SmolVLA on ROCm 10.2.0 (the README says its
+counts are of ROCm 10.1.0); anything of SAM 3 on ROCm 10.2.0.
+
+Decided by the user on the same form: the machine is restarted and the demo
+notebook's test is run again; the code is not changed for it.
