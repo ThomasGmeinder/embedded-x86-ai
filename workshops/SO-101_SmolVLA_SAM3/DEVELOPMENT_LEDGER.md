@@ -7650,3 +7650,65 @@ Open, each needs the user's word:
 - Mine, not the user's words: where a document was a dated record (SPEC,
   RESEARCH, MOTION), the correction is a dated amendment and the old text
   stays; in the README and in tables the text was corrected in place.
+
+## 2026-12-09 — The workshop is renamed to `SO-101_SmolVLA_SAM3`; the voice setup builds a llama-server again that does not start
+
+The user's word: "rename branch to SO-101_SmolVLA_SAM3 and also rename the
+so101-smolvla workshop that way", and, asked how far the rename goes: the
+Python package too if it holds the SAM 3 logic and the whole pipeline. It
+does (`pick_place.py` is the one loop and imports the command reader, the
+picture editor, SAM 3's outlines, the policy and the SAPIEN scene).
+
+**Every entry above this one keeps the names as they were when it was
+written.**
+
+- Renamed: the folder `workshops/so101-smolvla` to
+  `workshops/SO-101_SmolVLA_SAM3`; the Python package `so101_smolvla` to
+  `so101_smolvla_sam3`; the pip project `so101-smolvla` to
+  `so101-smolvla-sam3`; the Jupyter kernel `so101-smolvla-notebooks` to
+  `so101-smolvla-sam3-notebooks`; the local branch `so101-smolvla` to
+  `SO-101_SmolVLA_SAM3`. Nothing was changed on GitHub; the user chose to see
+  the result on this computer first.
+- Not renamed: the model `Harrysunshine/so101-smolvla-sim-real-10task`, which
+  is not ours; the words "SO-101 SmolVLA" in prose and as the kernel's title;
+  the tag `so101-smolvla-2026-12-02`; the branch `so101-cube-stacking`; the
+  old names in the mistake journal and in the two ledgers.
+- The text of 161 tracked files was changed by helper agents under seven
+  replacement rules (package name, kernel name, folder path, the two kinds of
+  GitHub link, the project name in `pyproject.toml`, the root of the folder
+  tree in `PLAN.md`, the link text in the top-level `README.md`). Checked
+  afterwards by a script that applies the rules to each file's last committed
+  text and compares: all 161 are byte for byte what the rules give. A search
+  of the tracked files outside the journal and the two ledgers finds no old
+  name. The model name stands in 60 places, as in the last commit.
+- One renamed name is not a reference to the package: the training job's name
+  in `scripts/train.sh` (`--job_name=so101_smolvla_sam3`).
+- Files generated on this computer (not in git) held the old folder path. It
+  was replaced in 24,375 places of 1,265 text files: the start lines of the
+  commands and the activate scripts of the five Python environments and the
+  pointer of the simulator's editable install (339 files), and the text files
+  of the llama.cpp build folder (926 files). Left as they are: the compiled
+  Python caches (Python reports the new path for code loaded from one that
+  still holds the old path; checked on one module); the records of earlier
+  runs under `vla_testing` (135 files) and `scripted_testing` (7 files); the
+  files of the Codex tool.
+- The kernel was registered under its new name by
+  `notebooks/run_notebooks.sh --kernel-only`. The old registration pointed at
+  the folder that no longer exists and was removed on the user's word.
+- The llama.cpp server (the voice backend on the integrated graphics) did not
+  start after the rename: a compiled program holds the folder it was built in
+  as the place of its libraries, and `ldd` showed
+  `libllama-server-impl.so => not found`. `scripts/setup_voice.sh` could not
+  repair that. Its function `built_commit` asked the server for its version;
+  the failing server's exit status, 127, ended the script without a message
+  under `set -euo pipefail`, in check mode and in a normal run alike. So the
+  script could build a server that is absent but not one that is broken. The
+  fault is older than the rename, which only showed it. Changed: a server that
+  does not start reports no commit; the check names it as missing with "(the
+  one there does not start)"; a normal run builds it again. New test, which
+  runs the real script in a copy of the workshop against a server that fails
+  to start: `test_the_voice_setup_names_a_llama_server_that_does_not_start_as_missing`
+  in `tests/test_models.py`.
+- The test results are in `TESTING_LEDGER.md` under the same date.
+- Not done: GitHub's branch still has the old name and nothing is pushed;
+  both wait for the user's word.

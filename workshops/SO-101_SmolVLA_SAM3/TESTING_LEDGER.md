@@ -3953,3 +3953,77 @@ Cursor's policy, and the kernel side over HTTP); the changed flow diagram as
 GitHub draws it (no Mermaid renderer on this machine); the page with the
 editor connected to another machine, where the editor has to forward the
 server's port.
+
+## 2026-12-09 — The rename to `SO-101_SmolVLA_SAM3`: the names proven, the full suite, and a llama-server that no longer runs after it was built again
+
+**Every entry above this one keeps the names as they were when it was
+written** (folder `workshops/so101-smolvla`, package `so101_smolvla`, kernel
+`so101-smolvla-notebooks`). What was renamed and how is in
+`DEVELOPMENT_LEDGER.md` under the same date. All commands below ran from
+`workshops/SO-101_SmolVLA_SAM3`; clock times are of this day.
+
+| Run | Time, exit status | Command (log) | Result |
+| --- | --- | --- | --- |
+| the text of the 161 changed files | 13:49, exit 0 | `/tmp/so101-rename/verify_texts.py`: each file's last committed text after the replacement rules, compared with the file | all 161 byte for byte as the rules give; `git grep` for an old name in the tracked files outside the journal and the two ledgers: nothing |
+| one command of each environment | 13:54, each exit 0 | `.venv/bin/jupyter --version`, `.venv/bin/pytest --version`, `.venv-sam3/bin/tqdm --version`, `.venv-placo/bin/tqdm --version`, `.venv-placo/bin/ipython --version`, `.venv-sapien/bin/py.test --version`, `.toolvenv/bin/pytest --version` (`/tmp/so101-rename/env-proofs.txt`) | all seven start; `.venv-sapien` finds `so101_sim` under the new folder; a function loaded from a compiled cache that still holds the old path reports the new path |
+| collection | 13:57, exit 0, 5.4 s | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests --collect-only -q` (`/tmp/so101-rename/collect-1.log`) | 330 tests collected, as in `so101-full-suite-i` |
+| the tests whose own checks name the kernel, the README's address and the package | 13:57:25 to 13:57:54, exit 0 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests/test_notebooks_launcher.py tests/test_demo_notebook_text.py tests/test_sam3_outlines.py -v --tb=short -rA -s` (`/tmp/so101-rename/precheck-1.log`) | **13 passed in 29.51 s**; among them the launcher's clone and install of the simulator into the renamed folder |
+| the voice setup's check, graphics backend, before the script was changed | 14:06, exit 127 | `scripts/setup_voice.sh --check --backend igpu` (`/tmp/so101-rename/setup-check-igpu-1.txt`) | ended after the line "== 2 of 3" without a message: the server did not find its libraries, and its exit status ended the script |
+| the new test of the script, first version | 14:07, exit 1 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests/test_models.py -v --tb=short -rA` (`/tmp/so101-rename/test-models-1.log`) | 8 passed, **1 failed in 8.94 s**: my test put its stand-in server into pytest's folder under `/tmp`, which is mounted `noexec`, so the script rightly saw no server. A fault of the test |
+| the same, the stand-in in a temporary folder inside the workshop | 14:08, exit 0 | the same command (`/tmp/so101-rename/test-models-2.log`) | **9 passed in 9.13 s** |
+| the check after the script was changed | 14:07, exit 1 | `scripts/setup_voice.sh --check --backend igpu` (`/tmp/so101-rename/setup-check-igpu-2.txt`) | "missing llama-server at … built from commit 781dbc5ac (the one there does not start)" |
+| `so101-llama-build-1` | 14:09:04 to 14:11:59, exit 0 | `scripts/setup_voice.sh --backend igpu`, limit 840 s (`/tmp/so101-llama-build-1.log`, exit file `/tmp/so101-llama-build-1.exit`) | "built: … (commit 781dbc5ac)", "setup_voice: done"; afterwards `ldd` finds every library, `llama-server --version` answers, and the check says "done" for both backends. Whether the server answers a request was not tried here; see below |
+| `so101-full-suite-j` | 14:13:08 to 14:30:40, exit 1, 1,049.73 s | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s`, limit 1,809 s (`/tmp/so101-full-suite-j.log`, exit file `/tmp/so101-full-suite-j.exit`) | **318 passed, 11 failed, 1 error, 1 expected failure** (331 tests: the 330 and the new one). `so101-full-suite-i`, the last full run above: 325 passed, 4 failed, 1 expected failure, 904.60 s |
+| `so101-listen-npu-1` | 14:33:24 to 14:34:01, exit 0 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests/test_gemma_listening_integration.py -k npu -v --tb=short -rA -s`, limit 432 s (`/tmp/so101-listen-npu-1.log`) | **1 passed in 35.63 s**; seconds from a command's last word to its call: 0.97, 1.90, 3.14 |
+
+**The failures of `so101-full-suite-j`.**
+
+- Seven failures and the error are one fault, on the graphics backend
+  (`igpu`): `test_the_call_is_handed_over_while_gemma_still_writes_the_words`,
+  `test_every_typed_sentence_gives_its_cube_and_every_other_one_is_refused`,
+  `test_no_spoken_sentence_moves_a_cube_it_does_not_name`,
+  `test_a_typed_order_to_stop_is_stop_and_talk_about_stopping_is_not`,
+  `test_a_spoken_order_to_stop_is_stop_and_talk_about_stopping_is_not`, both
+  cases of `test_the_first_command_after_the_warm_up_is_as_fast_as_a_later_one`,
+  and the set-up of `test_commands_are_delivered_while_the_speaker_keeps_talking`.
+  The server built at 14:09 loads the model, listens, and ends at its first
+  request. Its log
+  (`/tmp/pytest-of-tgmeinde/pytest-3/gemma-igpu0/llama-server.log`, read in
+  full, 19 lines) ends with
+  `rocBLAS error: Cannot read /opt/rocm-7.2.4/core-10.2/lib/rocblas/library/TensileLibrary.dat: Illegal seek for GPU arch : gfx1100`
+  and an empty list of available files. The tests after the first one found
+  nothing on port 8083.
+- The cause, read at 14:31 to 14:32. This machine holds two ROCm
+  installations: 7.2.4 under `/opt/rocm-7.2.4/lib`, whose rocBLAS folder has
+  96 files each for gfx1100 and gfx1151, and a newer one under
+  `/opt/rocm-7.2.4/core-10.2` (its folders are dated 2026-11-27 23:26), whose
+  rocBLAS folder holds only `gfx1151`. The server of 2026-11-22 was linked
+  against 7.2.4 (its run path, printed at 13:52 before the build:
+  `…/build/bin:/opt/rocm-7.2.4/lib:/opt/rocm/lib`). The setup script compiles
+  with `/opt/rocm/llvm/bin/clang++`; that path now leads to the newer
+  installation's compiler (`/etc/alternatives/rocm-llvm`), and the library
+  built today, `libggml-hip.so`, is linked to
+  `/opt/rocm-7.2.4/core-10.2/lib/librocblas.so.5`. The workshop starts the
+  server as gfx1100 (`configs/models.toml`, lines 58 to 63). So the build of
+  22 November cannot be repeated with the script as it stands on this
+  machine. ROCm 7.2.4's own compiler is still there
+  (`/opt/rocm-7.2.4/lib/llvm/bin/clang++`). Not tried: a build with it, and a
+  build for gfx1151 against the newer installation.
+- `test_commands_are_delivered_while_the_speaker_keeps_talking[npu]`: the
+  first of the three commands was not delivered; the piece of speech that
+  held it was cut at 2.10 s and answered "unknown". Run alone afterwards
+  (`so101-listen-npu-1`) it passed, with that piece cut at 2.04 s and
+  answered as the command. The cuts are made in real time. Why they differed
+  in the suite was not found.
+- Three are known from the entries above: the spoken question on the NPU
+  ("is the red cube in the box" moves the red cube); the voice notebook's
+  typed table at 29 of 30; and the graphics test that stops at its own check
+  for idle graphics (23.0 % busy here; the editor was in use during the run).
+
+**What the run proves for the rename.** Every test that imports the package,
+starts the kernel, reads the notebooks, runs SAM 3 through `.venv-sam3` or
+the simulator through `.venv-sapien` passed. No failure names an old or a
+new name.
+
+Not run: the graphics backend after a repair of the server; the graphics
+test with an idle screen.
