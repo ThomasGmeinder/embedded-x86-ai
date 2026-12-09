@@ -82,15 +82,24 @@ if [[ "$backend" == igpu ]]; then
   mmproj_file="$(setting command.igpu.mmproj)"
 
   echo "== 2 of 3: llama-server, llama.cpp commit ${commit:0:9} for $gfx_target"
-  built_commit() { # the commit a llama-server reports, or nothing
+  built_commit() { # the commit a llama-server reports; nothing when there is none or it does not start
     [[ -x "$server_bin" ]] || return 0
-    "$server_bin" --version 2>&1 | sed -n 's/.*commit \([0-9a-f]\{7,\}\).*/\1/p' | head -n1
+    # A server that is there but does not start (its libraries are not found after the
+    # workshop folder was moved) reports no commit. Its exit status must not end this
+    # script: it is built again below, like one that is absent.
+    { "$server_bin" --version 2>&1 || true; } | sed -n 's/.*commit \([0-9a-f]\{7,\}\).*/\1/p' | head -n1
   }
   built="$(built_commit)"
+  found=""
+  if [[ -n "$built" ]]; then
+    found=" (found commit $built)"
+  elif [[ -x "$server_bin" ]]; then
+    found=" (the one there does not start)"
+  fi
   if [[ -n "$built" && "$commit" == "$built"* ]]; then
     echo "present: $server_bin (commit $built)"
   elif [[ $check_only -eq 1 ]]; then
-    missing+=("llama-server at $server_bin built from commit ${commit:0:9}${built:+ (found commit $built)}")
+    missing+=("llama-server at $server_bin built from commit ${commit:0:9}$found")
   else
     if [[ ! -d "$checkout/.git" ]]; then
       git clone --no-checkout "$repository" "$checkout"

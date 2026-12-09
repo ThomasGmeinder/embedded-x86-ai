@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -50,6 +53,37 @@ def test_the_voice_settings_and_the_setup_scripts_read_this_file():
         cwd=WORKSHOP, capture_output=True, text=True, timeout=60,
     )
     assert printed.stdout.strip() == loaded["outlines"]["commit"], printed.stderr
+
+
+def test_the_voice_setup_names_a_llama_server_that_does_not_start_as_missing():
+    """A llama-server that is there but does not start is named, and does not end the setup without a word.
+
+    That is the server after the workshop folder was renamed on 2026-12-09: it looks for its libraries in the
+    folder it was built in. The setup script asked it for its version, and the server's exit status ended the
+    script without a message, in check mode and in a normal run alike, so it was never built again. The script
+    runs here in a copy of the workshop that holds only what it reads: itself, configs/models.toml, the
+    workshop's .venv, and a server that fails the way the program loader does. The copy lies in the workshop
+    and not in pytest's temporary folder: /tmp may be mounted so that nothing in it can be run, and a server
+    that cannot be run at all counts as absent.
+    """
+    with tempfile.TemporaryDirectory(prefix=".setup-voice-test-", dir=WORKSHOP) as folder:
+        copy = Path(folder)
+        for part in ("scripts/setup_voice.sh", "configs/models.toml"):
+            (copy / part).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(WORKSHOP / part, copy / part)
+        (copy / ".venv").symlink_to(WORKSHOP / ".venv")
+        server = copy / load_models()["command"]["igpu"]["build"]["server_bin"]
+        server.parent.mkdir(parents=True)
+        server.write_text("#!/bin/sh\necho 'error while loading shared libraries' >&2\nexit 127\n", encoding="utf-8")
+        server.chmod(0o755)
+        assert os.access(server, os.X_OK), f"{server} cannot be run here, so the test would prove nothing"
+        said = subprocess.run(
+            ["bash", "scripts/setup_voice.sh", "--check", "--backend", "igpu"],
+            cwd=copy, capture_output=True, text=True, timeout=120,
+        )
+    assert said.returncode == 1, said.stdout + said.stderr
+    assert f"llama-server at {server} built from commit" in said.stderr, said.stdout + said.stderr
+    assert "(the one there does not start)" in said.stderr, said.stderr
 
 
 @pytest.mark.parametrize(
