@@ -7798,3 +7798,82 @@ The measurements are in `TESTING_LEDGER.md` under the same date.
   measured again; the README says that they are of ROCm 10.1.0.
 - GitHub's branch still has the old name and nothing is pushed; both wait
   for the user's word.
+
+## 2026-12-09 — ROCm 10.1.0 is the default again: `.venv` is put back, and what the machine's timer fault is
+
+The user's words: at 15:56 "repair the machine. cannot reboot now", and at
+16:03 "As long as SAM3 is pinned to ROCm 10.1 make that the default for
+SO-101_SmolVLA_SAM3 workshop." The measurements are in `TESTING_LEDGER.md`
+under the same heading.
+
+**The machine could not be repaired without a restart.** The entry above
+ends with the user's choice to restart the machine; the user then could not
+restart it. What was found instead:
+
+- After a resume from sleep, the graphics processor's own timestamps start
+  again from 0 while the driver's clock keeps counting. ROCm's runtime then
+  sets the times of graphics work to 0 (its `GpuAgent::TranslateTime`), with
+  no setting to switch that off, and every timer built on it reports zero.
+  MIOpen, the convolution library, cannot time its candidates with such a
+  timer and gives up on a convolution it meets for the first time.
+- It is the same under ROCm 10.1.0 and 10.2.0, measured in both.
+- The repair belongs in the kernel's graphics driver or in ROCm's runtime.
+  Neither can be changed from this user's account while the desktop runs.
+- Two things work without a restart: MIOpen's fast mode
+  (`MIOPEN_FIND_MODE=FAST`), which does not time, and a convolution whose
+  result MIOpen has already stored. SmolVLA's one convolution is stored for
+  the MIOpen of ROCm 10.1.0 since November and was not for that of 10.2.0.
+  That is the whole reason why the demo ran under 10.1.0 this morning and
+  not under 10.2.0 this afternoon.
+
+**The user's decision: ROCm 10.1.0 is the workshop's default as long as
+SAM 3 is pinned to it.** Done, in one local commit; nothing is pushed.
+
+- **`.venv`** was put back on ROCm 10.1.0 in place, with the install command
+  the README had before today's move: `rocm` 10.1.0, `torch`
+  2.14.0+rocm10.1.0, `torchvision` 0.29.0a0+rocm10.1.0, `torchaudio`
+  2.11.0.3+rocm10.1.0; `triton` came back as 3.8.0. Its package list is
+  identical to the one taken before the move. Nothing was deleted, and the
+  copies in `~/.cache/so101-rocm101-backup/` were not used for it; they are
+  still there and are removed only on the user's word.
+- **`constraints.txt`** was written again by the README's own command and is
+  the file of before the move. **`scripts/check_environment.py`** asks for
+  the `rocm10.1` build again.
+- **`README.md`.** The section "Which ROCm release each part runs on" now
+  says: both Python environments are on ROCm 10.1.0 and stay there as long
+  as SAM 3 is pinned to it; they move together when the SAM 3 reference has
+  a release for a newer ROCm. Its table has `.venv` and `.venv-sam3` on
+  10.1.0 and the voice server of the integrated graphics on the system's
+  10.2.0, with the reason. The install command has the 10.1.0 pins and
+  `--prerelease=allow` again. The notes that named two releases are gone
+  from the stage table, the compute table, the results table and the SAM 3
+  setup step. The Tests section says that the last full run was made while
+  `.venv` was on 10.2.0 for a trial, that the demo notebook's test passes
+  again, and what the machine's fault is.
+- **`PLAN.md`** lost the line of this afternoon that said its pins no longer
+  hold; they hold again. **`SPEC.md`**, section 5.2, got a second amendment
+  of this date. **`scripts/setup_sam3_env.sh`** says in its head that
+  `.venv` is on the same release, and its source list and first progress
+  line point to the README's install command again, as before today.
+
+**What stays on ROCm 10.2.0, and why.** The voice server of the integrated
+graphics (`llama-server`, the `igpu` backend, which is not the backend set
+in git). It is not a Python package: `scripts/setup_voice.sh` builds it
+against the ROCm installed on the system, and this machine's system has
+ROCm 10.2.0 and no 10.1. The build of this afternoon (commit `afbea35`) is
+the only one that starts here. It is a process of its own: 11 of its 12
+tests passed this afternoon while `.venv` was still on 10.1.0, and the one
+that failed is the known spoken-sentence test (the entry above).
+
+**Not done.**
+
+- The machine's timer fault is still there until a restart. In the main
+  process a convolution MIOpen has no stored result for would fail. Not
+  built: MIOpen's fast mode for SmolVLA's process, which would make the demo
+  independent of a suspend; SmolVLA is loaded in three places
+  (`sapien_rollout.py`, `policy.py`, `track.py`), so it is a design decision
+  and the user's.
+- The full suite was not run after the return; the last full run (327
+  passed, 5 failed, 1 expected failure) is of the hours on 10.2.0.
+- GitHub's branch still has the old name and nothing is pushed; both wait
+  for the user's word.

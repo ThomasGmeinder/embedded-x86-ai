@@ -24,13 +24,6 @@
 >   not "Pick up the cube and place it in the box."
 > - The licences this plan asks the README to record are in its section
 >   "Licences" since 2026-11-29.
-> - Since 2026-12-09 `.venv`, the environment this plan describes, is on ROCm
->   10.2.0, not 10.1.0: where this plan says ROCm 10.1 or names a package pin
->   ending in `rocm10.1.0`, the pins of `README.md`, section "Environment",
->   hold (`torch==2.14.0+rocm10.2.0`, `torchvision==0.29.0+rocm10.2.0`), and
->   `scripts/check_environment.py` asks for the `rocm10.2` build. SAM 3, which
->   this plan does not know, has its own environment and stays on ROCm 10.1.0
->   (`README.md`, "Which ROCm release each part runs on").
 
 Standalone project. The demo is a simulated SO-101 arm whose motion comes from a fine-tuned SmolVLA policy. There is no physical arm in this project.
 

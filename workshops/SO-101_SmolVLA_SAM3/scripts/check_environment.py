@@ -29,8 +29,8 @@ def main() -> int:
         print(f"rocm: {importlib.metadata.version('rocm')}")
     except importlib.metadata.PackageNotFoundError:
         print("rocm: missing")
-    if "rocm10.2" not in torch.__version__:
-        print("STOP: this environment's torch is not the ROCm 10.2 build.")
+    if "rocm10.1" not in torch.__version__:
+        print("STOP: this environment's torch is not the ROCm 10.1 build.")
         return 2
     print(f"cuda_available: {torch.cuda.is_available()}")
     if torch.cuda.is_available():

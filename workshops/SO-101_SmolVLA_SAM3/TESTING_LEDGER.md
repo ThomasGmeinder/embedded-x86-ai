@@ -4128,3 +4128,81 @@ counts are of ROCm 10.1.0); anything of SAM 3 on ROCm 10.2.0.
 
 Decided by the user on the same form: the machine is restarted and the demo
 notebook's test is run again; the code is not changed for it.
+
+<a id="t-2026-12-09-rocm-10-1-default"></a>
+## 2026-12-09 — ROCm 10.1.0 is the default again: `.venv` is put back, and what the machine's timer fault is
+
+The user's words of 9 December: at 15:56 "repair the machine. cannot reboot
+now", and at 16:03 "As long as SAM3 is pinned to ROCm 10.1 make that the
+default for SO-101_SmolVLA_SAM3 workshop." What was changed is in
+`DEVELOPMENT_LEDGER.md` under the same heading. All commands ran from
+`workshops/SO-101_SmolVLA_SAM3`; clock times are of this day; the scratch
+files are in `/tmp/so101-rocm/`, which a restart of the machine empties.
+
+**Part 1: the timer fault, measured before the user's decision (15:56 to 16:03).**
+
+| What was measured | Time | Command (file) | Result |
+| --- | --- | --- | --- |
+| the graphics driver's own clock | file of 15:58:26 | `kfd_clock.py`: two readings of the driver's clock counters on `/dev/kfd`, 500.1 ms apart (`kfd-clock-1.txt`) | the counter advanced by 49,918,145 ticks, that is 99,814,281 per second: the driver's clock runs. The system clock is 12,351.6 s ahead of the processor's raw clock, roughly the time spent suspended |
+| HIP's event timer, the timer MIOpen uses, on ROCm 10.2.0 | file of 15:58:29 | `hip_event_unit.py` in `.venv`, then on 10.2.0: matrix products of 4096 by 4096, timed by `torch.cuda.Event` and by the processor's clock (`hip-event-1.txt`) | the events say 0.000 ms each time; the processor's clock says 45.105, 50.682 and 53.580 ms for one product, 933.336 and 918.548 ms for twenty |
+| the same with the runtime's setting `HSA_ENABLE_HIGH_PRECISION_TIMESTAMPS=1` | file of 16:00:30 | the same script (`hip-event-2-high-precision.txt`) | 0.000 ms each time again, against 44.218 to 954.629 ms |
+| SmolVLA: load and six plans, ROCm 10.2.0 with `MIOPEN_FIND_MODE=FAST` | file of 16:02:32 | `smolvla_plan_unit.py`: loads the checkpoint through the workshop's `sapien_rollout._load_policy` and plans six times (`plan-102-fast-1.txt`) | loaded in 7.2 s; plans in 1.582, 0.265, 0.251, 0.242, 0.264, 0.231 s. A second run (`plan-102-fast-2.txt`): 1.517, 0.280, 0.248, 0.277, 0.257, 0.293 s |
+| the same, ROCm 10.2.0 without the setting | file of 16:02:51 | the same script (`plan-102-default-1.txt`) | fails at the first plan: three lines "Invalid elapsed time detected in EvaluateInvokers", then `RuntimeError: miopenStatusUnknownError` |
+| the same in the copy of the ROCm 10.1.0 environment (`~/.cache/so101-rocm101-backup/.venv`), without the setting | file of 16:03:05 | the same script (`plan-101-default-1.txt`) | loaded in 7.4 s; plans in 1.466, 0.283, 0.282, 0.302, 0.273, 0.279 s |
+| the same copy with `MIOPEN_FIND_MODE=FAST` | file of 16:03:18 | the same script (`plan-101-fast-1.txt`) | loaded in 6.5 s; plans in 1.577, 0.293, 0.302, 0.286, 0.299, 0.298 s |
+
+The first joint target of each of the six plans is the same in all four runs
+that worked (−0.3978, −0.1955, +1.8782, +0.4994, −0.3073, +0.3018).
+
+**What the fault is.** Read on this day:
+
+- ROCm's runtime at the tag `therock-10.2`, file
+  `projects/rocr-runtime/runtime/hsa-runtime/core/runtime/amd_gpu_agent.cpp`,
+  lines 3241 to 3251 (`GpuAgent::TranslateTime`): when a start or end time of
+  graphics work is 0 or lies before the clock reading the runtime took at its
+  start, it sets both to 0 and returns. No setting is asked there.
+- The open report ROCm/rocm-systems issue 9018, a comment in it: after a
+  resume from the sleep mode s2idle, the driver's clock counter keeps
+  counting while the graphics processor's own timestamps start again from 0;
+  the runtime then rejects them, and HIP events report 0.000 ms. The comment
+  names the change that brought this in (pull request 5093 of that
+  repository) and says it is in the releases therock 7.13, 7.14, 10.0 and
+  10.1.
+- That fits the three measurements above: the driver's clock runs, the event
+  timer says zero, and the runtime's setting changes nothing.
+- By this session's notes from before a context summary, not read again: a
+  patch for the kernel's graphics driver of April 2026 changes the clock the
+  driver reports on this chip family. Whether this machine's kernel
+  (7.0.0-38-generic) has it was not read from its source.
+
+So the fault cannot be repaired from this user's account without a restart:
+the runtime has no switch for it, and a changed driver cannot be loaded while
+the desktop runs (and `sudo` asks for a password). What works without a
+restart, both measured above: MIOpen's fast mode, which does not time; or a
+convolution MIOpen has already stored a result for, which is SmolVLA's case
+under ROCm 10.1.0.
+
+**Part 2: `.venv` back on ROCm 10.1.0 (after the user's word of 16:03).**
+
+| Run | Time, exit status | Command (log) | Result |
+| --- | --- | --- | --- |
+| a dry run of the install | 16:04:27 to 16:04:30, exit 0 | the install command below with `--dry-run`, limit 60 s (`venv-back-dryrun-1.txt`) | 11 packages would be replaced, the same 11 the move to 10.2.0 had replaced |
+| ROCm 10.1.0 into `.venv`, in place | 16:04:37 to 16:04:39, exit 0 | `uv pip install --python .venv/bin/python --prerelease=allow --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx1151]==10.1.0" "torch[device-gfx1151]==2.14.0+rocm10.1.0" "torchvision[device-gfx1151]==0.29.0a0+rocm10.1.0" "torchaudio==2.11.0.3+rocm10.1.0"`, limit 240 s (`venv-back-install-1.txt`) | 11 packages replaced. The package list afterwards (`uv pip freeze`, 189 lines) is identical to the list taken before the move to 10.2.0 (`~/.cache/so101-rocm101-backup/venv-freeze-rocm101.txt`; `diff` ended with 0) |
+| SmolVLA: load and six plans in `.venv` | 16:04:49 to 16:05:05, exit 0 | `smolvla_plan_unit.py`, limit 26 s (`plan-venv-returned-1.txt`) | torch 2.14.0+rocm10.1.0; loaded in 8.1 s; plans in 1.757, 0.300, 0.313, 0.301, 0.290, 0.293 s; the same six joint targets as above |
+| the demo notebook's test, the one that failed in the full run under 10.2.0 | 16:05:46 to 16:07:17, exit 0 | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests/test_demo_notebook.py -v --tb=short -rA -s`, limit 192 s, twice the 95.90 s of the run `so101-nb-setup-1` above (`demo-test-returned-1.log`) | **1 passed in 89.65 s**; no "Invalid elapsed time" line in the log |
+| HIP's event timer in `.venv`, now on ROCm 10.1.0 | 16:09:23 to 16:09:26, exit 0 | `hip_event_unit.py` (`hip-event-3-venv-101.txt`) | 0.000 ms each time, against 48.495, 48.583 and 41.638 ms for one product and 928.938 and 894.450 ms for twenty: the timer fault is the same under ROCm 10.1.0 |
+| the pins file | 16:09 | the README's own command (the five versions read from the installed packages) | `constraints.txt` is byte for byte the file of before the move (commit `03411f6`; `cmp` ended with 0) |
+| the environment check | 16:09:36 to 16:09:46, exit 0 | `.venv/bin/python scripts/check_environment.py` (`check-env-returned-1.txt`) | torch 2.14.0+rocm10.1.0, `rocm` 10.1.0, "AMD Radeon 8060S Graphics", the checkpoint loaded in 4.36 s |
+| the tests of the documents and settings after the README, PLAN, the check script and the SAM 3 setup script were changed | 16:09:56 to 16:10:23, exit 0 | `pytest tests/test_demo_notebook_text.py tests/test_models.py tests/test_voice_commands.py`, limit 54 s (`unit-returned-1.log`) | **36 passed in 25.96 s** |
+
+**What the runs prove.** With `.venv` on ROCm 10.1.0 the live demo's test
+passes on this machine without a restart, and `.venv` holds exactly the
+packages it held this morning. They do not prove that the machine is
+repaired: the event timer still reports zero. SmolVLA works because MIOpen
+answers its one convolution from the result it stored in November for the
+MIOpen of ROCm 10.1.0; a convolution that MIOpen meets for the first time
+would fail in the main process until the machine is restarted.
+
+Not run: the full suite after the return (990 s at its last run, above the
+15 minutes for which the user is asked first); the ten-layout three-cube
+run; anything on the voice server, which was not changed.

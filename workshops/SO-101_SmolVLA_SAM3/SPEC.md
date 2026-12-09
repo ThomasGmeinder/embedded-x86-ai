@@ -1033,6 +1033,18 @@ in `scripts/setup_sam3_env.sh`; which part runs on which release is in
 ["Which ROCm release each part runs on"](README.md#which-rocm-release-each-part-runs-on).
 Detail: [`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-12-09-rocm-10-2).
 
+**Second amendment, 2026-12-09, to this section.** Later on the same day
+`.venv` was put back on ROCm 10.1.0, by the user's decision: as long as
+SAM 3 is pinned to ROCm 10.1.0, that release is the default of the
+workshop's Python environments. What the amendment above says about
+SmolVLA's environment on ROCm 10.2.0 and about two releases side by side
+held for some hours of this day only. `.venv` and `.venv-sam3` are both on
+ROCm 10.1.0, and both move together when the reference has a release for a
+newer ROCm. The voice server of the integrated graphics is not a Python
+package and stays built against the system's ROCm 10.2.0 (section 5.1, the
+amendment of this date). Detail:
+[`TESTING_LEDGER.md`](TESTING_LEDGER.md#t-2026-12-09-rocm-10-1-default).
+
 <a id="s-5-3-scene-facts-and-choosing"></a>
 ### 5.3 Scene facts and choosing the target
 

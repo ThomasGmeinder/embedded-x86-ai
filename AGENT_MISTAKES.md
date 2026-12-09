@@ -3467,3 +3467,15 @@ Note, 2026-12-09, after 15:41, on this file as a whole, by the same session (Cur
 - **Prevention:** A helper that inserts prepared text compares the inserted lines with the prepared file by a program (`cmp` on the lines, as two of today's other helpers did), not by eye, before it reports; the order to the helper asks for that comparison by name.
 - **Guard:** none: no program can see from an edit that its text was meant to equal a prepared file.
 - **Status:** corrected
+
+## 2026-12-09 — Told the user I had edited three files without reading them, before looking it up; the guard's record says otherwise
+
+- **Agent/tool:** Cursor agent (Claude Fable 5.2)
+- **Task:** The user's order of 16:03 to make ROCm 10.1.0 the default of the workshop `SO-101_SmolVLA_SAM3`. A context summary was made in the middle of the turn, after I had edited `README.md`, `PLAN.md`, `scripts/setup_sam3_env.sh` and `scripts/check_environment.py`.
+- **Mistake:** Directly after the summary I wrote to the user that I had made those edits "from the summary's wording, without reading each file in full first" and that I had skipped the read of the guard's state file. I wrote that before reading the state file. The rule says: after a summary the first tool call is that read, and before it no sentence about my own earlier edits, reads or launches is written.
+- **Evidence:** The guard's state file of this conversation, read right after the sentence: the line `{"fact": "summary"}` stands below all of those edits, so they were made before the summary took effect, and the guard, which refuses an edit of a file not read in full, had let each of them pass. The read of the state file was in fact the first tool call after the summary (the guard answered it with its briefing card). I corrected the sentence in the same reply.
+- **Cause:** In my context the summary's text stands before those tool calls, and the summary says that nothing had been changed yet. I took the place of the text as the order of events and judged my own steps from it.
+- **Correction:** Told the user in the same reply that the sentence was wrong, with what the state file shows. The edits were then checked against `git diff` and stand.
+- **Prevention:** After a summary, the reply begins with the one sentence that announces the read of the state file, and nothing else; what is said about earlier steps comes after that read.
+- **Guard:** card: item 2 of the briefing card names this very case with the date 2026-12-06 (that entry is not in this branch's journal), and the global rule holds the same words. Both were there and did not prevent it: the card is shown at the first tool call after a summary, and the sentence was written before that call. No program can see a sentence in the chat. Whether Cursor has a hook that can show the card at the moment a summary is made was not read.
+- **Status:** corrected
