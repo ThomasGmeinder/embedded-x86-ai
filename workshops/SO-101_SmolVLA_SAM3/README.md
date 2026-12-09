@@ -494,7 +494,7 @@ What the three-cube use case and the live demo need beside this:
 env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s
 ```
 
-The whole suite takes about 16 minutes on this machine (990 s on 2026-12-09)
+The whole suite takes about 17 minutes on this machine (1,021 s on 2026-12-09)
 and uses the real Gemma 4, SAM 3, SmolVLA and the SAPIEN twin where a test is
 about them; such a test is skipped, with the reason, when its setup is not on
 the machine. It opens the microphone and, for a few of its tests, the small
@@ -502,25 +502,10 @@ utilization window on the screen: leave that window alone while the suite
 runs, a click on its "×" fails the test that opened it. Leave the desktop
 alone as well: one test first checks that the graphics are less than 10 %
 busy and fails when an editor or a browser is drawing. The last full run, on
-2026-12-09 ([the ledger](TESTING_LEDGER.md#t-2026-12-09-rocm-10-2)):
-327 passed, 5 failed, 1 expected failure. It ran while `.venv` was on ROCm
-10.2.0 for a trial; `.venv` is on ROCm 10.1.0 again since that day
-([Environment](#which-rocm-release-each-part-runs-on)), and the full suite
-was not run again after that. One failure is that check (the graphics 24 %
-busy before the test).
-
-One failure belonged to the trial: the demo notebook's test
-(`tests/test_demo_notebook.py`). Run alone after `.venv` was back on ROCm
-10.1.0, it passed (89.65 s). What failed is a fault of this machine that
-does not depend on the ROCm release: after the machine was suspended, HIP's
-event timer reports zero until the next restart (an open report at AMD,
-[ROCm/MIOpen issue 3964](https://github.com/ROCm/MIOpen/issues/3964)), and
-MIOpen, the convolution library PyTorch uses on AMD graphics, then cannot
-time a convolution it meets for the first time ("Invalid elapsed time"). A
-convolution MIOpen has stored a result for is not affected: SmolVLA's is
-stored for ROCm 10.1.0 since November, and was not for 10.2.0. SAM 3's
-process sets MIOpen's fast mode, which does not time
-(`scripts/run_sam3_reference.sh`).
+2026-12-09, with both Python environments on ROCm 10.1.0
+([the ledger](TESTING_LEDGER.md#t-2026-12-09-rocm-10-1-default)):
+328 passed, 4 failed, 1 expected failure. One failure is that check (the
+graphics 18 % busy before the test).
 
 The other three are known, the same as on 2026-11-27:
 
@@ -530,6 +515,19 @@ The other three are known, the same as on 2026-11-27:
   answered "blue cube";
 - the voice notebook's typed table: 29 of 30 on the NPU ("pick up the yellow
   cylinder" comes back without its colour).
+
+A fault of this machine to know about: after the machine was suspended,
+HIP's event timer reports zero until the next restart, on ROCm 10.1.0 as on
+10.2.0 (an open report at AMD,
+[ROCm/MIOpen issue 3964](https://github.com/ROCm/MIOpen/issues/3964)).
+MIOpen, the convolution library PyTorch uses on AMD graphics, then cannot
+time a convolution it meets for the first time and fails with "Invalid
+elapsed time". A convolution MIOpen has stored a result for is not
+affected: SmolVLA's is stored for ROCm 10.1.0 since November. On 2026-12-09
+this failed the demo notebook's test while `.venv` was on ROCm 10.2.0 for a
+trial ([the ledger](TESTING_LEDGER.md#t-2026-12-09-rocm-10-2)); the full run
+above has that test passing. SAM 3's process sets MIOpen's fast mode, which
+does not time (`scripts/run_sam3_reference.sh`).
 
 ## Utilization and power table
 

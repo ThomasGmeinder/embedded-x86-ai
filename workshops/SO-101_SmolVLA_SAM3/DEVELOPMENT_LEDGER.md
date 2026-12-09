@@ -7877,3 +7877,15 @@ that failed is the known spoken-sentence test (the entry above).
   passed, 5 failed, 1 expected failure) is of the hours on 10.2.0.
 - GitHub's branch still has the old name and nothing is pushed; both wait
   for the user's word.
+
+**Addition, 16:34: the full suite was run on this state.** On the user's
+word ("proceed", 16:15) the full suite ran at commit `bed812d`, with both
+Python environments on ROCm 10.1.0: 328 passed, 4 failed, 1 expected failure
+(`TESTING_LEDGER.md`, the addition under the same heading). The demo
+notebook's test passes. The four failures are the known ones: the
+spoken-sentence test on both voice backends, the voice notebook's typed
+table at 29 of 30, and the check for idle graphics with the desktop in use.
+The README's section "Tests" names this run as the last full run, and its
+note on the machine's timer fault now stands below the list of failures,
+because no failure of the last run comes from it. That closes the second
+line under "Not done" above; the other two stand.

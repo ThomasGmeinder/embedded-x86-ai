@@ -4206,3 +4206,28 @@ would fail in the main process until the machine is restarted.
 Not run: the full suite after the return (990 s at its last run, above the
 15 minutes for which the user is asked first); the ten-layout three-cube
 run; anything on the voice server, which was not changed.
+
+**Addition, 16:34: the full suite on the ROCm 10.1.0 state.** The full run
+had been offered to the user with its duration; the user's word at 16:15:
+"proceed".
+
+| Run | Time, exit status | Command (log) | Result |
+| --- | --- | --- | --- |
+| `so101-full-suite-l`, at commit `bed812d` | 16:17:01 to 16:34:03, exit 1, 1,021.01 s | `env DISPLAY=:0 PYTHONPATH=src .venv/bin/python -m pytest tests -v --tb=short -rA -s`, limit 1,980 s, twice the 990 s of `so101-full-suite-k` (`/tmp/so101-full-suite-l.log`, exit file `/tmp/so101-full-suite-l.exit`, started by `/tmp/so101-rocm/full-suite-l.sh`; all three copied to `~/.cache/so101-rocm-move-logs-2026-12-09/`) | **328 passed, 4 failed, 1 expected failure** (333 tests). `so101-full-suite-k`, with `.venv` on ROCm 10.2.0: 327 passed, 5 failed, 1 expected failure |
+
+- The demo notebook's test
+  (`test_run_all_leaves_the_demo_running_with_a_live_microphone_and_the_button_stops_everything`),
+  the one failure of `so101-full-suite-k` that came with ROCm 10.2.0, passed.
+  The log holds no "Invalid elapsed time" line.
+- The four failures are the four known ones of `so101-full-suite-k`, by name:
+  `test_no_spoken_sentence_moves_a_cube_it_does_not_name` on the integrated
+  graphics (the same three sentences) and on the NPU (the question "is the
+  red cube in the box" moves the red cube); the voice notebook's typed table
+  at 29 of 30 (the log does not name the sentence); and
+  `test_graphics_utilization_and_power_rise_inside_a_rocm_load`, which
+  stopped at its own check for idle graphics (18.0 % busy; 17 % were read
+  from the driver's file at 16:16, before the launch, with the desktop in
+  use).
+
+That closes the line "Not run: the full suite after the return" above. Still
+not run: the ten-layout three-cube run.
