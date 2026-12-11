@@ -505,7 +505,7 @@ GaP takes its copy of the bridge from another repository
 ```mermaid
 flowchart LR
   CX["<b>CaP-X</b>, in the workshop's image:<br/>the written program, SAM 3,<br/>the grasp, the PyRoKI solver.<br/>Opens port 9000"]:::program
-  BR["<b>The bridge</b> (robots_realtime),<br/>not in the image:<br/>connects to port 9000,<br/>torque loop at 300 Hz<br/>with panda-py on libfranka"]:::program
+  BR["<b>The bridge</b> (robots_realtime),<br/>not in the image,<br/>on a computer with a<br/>real-time kernel:<br/>connects to port 9000,<br/>torque loop at 300 Hz<br/>with panda-py on libfranka"]:::program
   CAM(["📷 ZED stereo camera<br/>and the file with its pose"]):::input
   ARM(["🦾 Franka arm,<br/>through its control box"]):::input
   GR(["Robotiq gripper,<br/>on a serial port"]):::input
@@ -533,20 +533,99 @@ flowchart LR
   waits until the seven reported angles are together within 0.051 rad of the
   command, or until 350 rounds of 10 ms have passed, and goes on in either
   case (`franka_real.py:190-237`).
-- **The bridge may run on another computer.** The settings file of the
-  Ryzers package says that the container uses the computer's own network
+- **The bridge needs a real-time kernel, and it may run on another
+  computer.** Only the computer that runs the bridge must have a real-time
+  kernel ([Required: a real-time kernel](#real-robot-rt-kernel)); CaP-X and
+  the models need none. The settings file of the Ryzers package says that
+  the container uses the computer's own network
   (`packages/robotics/capx/config.yaml:32-33`), so CaP-X's port 9000 is a
-  port of the computer. The bridge needs a real-time kernel (below); CaP-X
-  and the models do not.
+  port of the computer, and a bridge on a second computer can connect to it.
+
+<a id="real-robot-rt-kernel"></a>
+### Required: a real-time kernel on the computer that drives the arm
+
+> **The computer that runs the bridge must run Linux with a real-time
+> kernel.** A real-time kernel is a Linux kernel built with the option
+> `PREEMPT_RT`; it lets a program with real-time priority run within a
+> bounded delay, which an ordinary kernel does not promise. This is Franka's
+> own requirement for every program that commands the arm through its
+> control interface. None of the three code bases mentions it in its
+> instructions for the real arm, and none checks it in its code. This
+> computer does not meet it.
+
+- **Who requires it.** Franka's page
+  "[Minimum system and network requirements](https://frankarobotics.github.io/docs/doc/libfranka/docs/system_requirements.html)"
+  gives the operating system of the workstation as "Linux with PREEMPT_RT
+  patched kernel". Its page
+  "[Setting up the real-time kernel](https://frankarobotics.github.io/docs/doc/libfranka/docs/real_time_kernel.html)"
+  says: "the controller program on the workstation PC must run with
+  real-time priority under a `PREEMPT_RT` kernel".
+- **Why.** The arm exchanges data with the workstation 1,000 times a second.
+  Franka's page asks that the network round trip, the workstation's control
+  loop and the arm's own processing together take less than 1 ms. A torque
+  command that comes later is dropped, and the arm repeats the last torques.
+  After 20 dropped commands in a row the arm stops with the error
+  `communication_constraints_violation`.
+- **Which computer.** Only the one that runs the bridge. The loop that sends
+  the torques runs there, inside panda-py and libfranka. CaP-X, the models
+  and the solver send joint angles to the bridge over an ordinary network
+  connection and need no real-time kernel. That leaves two layouts:
+  - one computer with a real-time kernel for everything;
+  - a second computer with a real-time kernel for the bridge, cabled to the
+    arm's control box, and this computer for CaP-X and the models. The
+    bridge's session file must then name the computer that runs CaP-X: its
+    `client_host` is shipped as `"0.0.0.0"`, which names no other computer
+    (`configs/franka/franka_robotiq_client.yaml:15`).
+- **Nothing in the software refuses an ordinary kernel.** libfranka by
+  itself does: unless told otherwise it opens the arm with the setting
+  `kEnforce`, and the start of a control loop then fails with "libfranka:
+  Running kernel does not have realtime capabilities."
+  ([libfranka 0.10.0](https://github.com/frankarobotics/libfranka/tree/0.10.0),
+  `include/franka/robot.h:84`, `src/control_loop.cpp:69-76`). But panda-py
+  opens the arm with the setting `kIgnore` unless told otherwise
+  ([panda-py 0.7.5](https://github.com/JeanElsner/panda-py/tree/v0.7.5),
+  `src/_core.cpp:127-130`), and the bridge does not tell it otherwise
+  (`robots_realtime/robots/franka_osc.py:112`). By the code, the bridge
+  therefore starts on an ordinary kernel, and the missing guarantee shows
+  only later, as dropped commands and stops of the arm. This was not tried.
+- **How to tell.** Franka's page: after the start of the computer `uname -a`
+  "should include `PREEMPT RT`", and `/sys/kernel/realtime` "should exist
+  and contain `1`". libfranka reads that same file
+  (`src/control_tools.cpp:25-34`).
+
+  ```bash
+  uname -a                   # the kernel's build line; Franka's page looks for "PREEMPT RT" in it
+  cat /sys/kernel/realtime   # prints 1 on a real-time kernel
+  ```
+
+- **How to get it, by Franka's page.** For Ubuntu 22.04 and 24.04 Franka
+  recommends the real-time kernel of Ubuntu Pro. The other way it describes
+  is to patch a kernel by hand, which it tested with kernel 6.8.0.
+  Afterwards the user that runs the bridge is put into a group `realtime`
+  that is allowed real-time priority 99 and locked memory (the page's
+  section "Allowing Real-Time Permissions").
+- **This computer, checked on 11 December 2026.** Ubuntu 24.04.5 with kernel
+  `7.0.0-38-generic`. Its build settings say `# CONFIG_PREEMPT_RT is not
+  set` and `CONFIG_PREEMPT_DYNAMIC=y` (`/boot/config-7.0.0-38-generic`), the
+  file `/sys/kernel/realtime` does not exist, and no real-time kernel
+  package is installed. By Franka's requirement the bridge should not drive
+  an arm from this computer as it is. Replacing the kernel is a change of
+  the system that this workshop did not make, and whether ROCm, on which
+  every model of this workshop runs, works under a real-time kernel was not
+  checked. The second layout above leaves this computer as it is.
 
 ### The steps, as CaP-X's instructions give them
 
-From `docs/real-franka.md`, with what the bridge's files add:
+From `docs/real-franka.md`, with what the bridge's files and Franka's pages
+add:
 
-1. **Prepare the arm.** Franka's control interface (FCI, the Franka Control
-   Interface) must be switched on, and the computer that runs the bridge is
-   connected by cable to the LAN port of the arm's control box. The bridge
-   looks for the arm at the address `172.16.0.1`
+1. **Prepare the computer that runs the bridge, and the arm.** That computer
+   must run a real-time kernel
+   ([Required: a real-time kernel](#real-robot-rt-kernel)); CaP-X's
+   instructions do not say so. Franka's control interface (FCI, the Franka
+   Control Interface) must be switched on, and that computer is connected by
+   cable to the LAN port of the arm's control box. The bridge looks for the
+   arm at the address `172.16.0.1`
    (`robot_configs/franka/franka_robotiq_gripper.yaml`).
 2. **Test the bridge alone**, without CaP-X, from a clone of robots_realtime:
 
@@ -592,7 +671,7 @@ and
 | Asked for | This computer | Can run here |
 |---|---|---|
 | A Franka arm with its control interface switched on, on a direct cable | No arm is connected: the wired network adapter is on the local network, and it has no address in the network where the bridge's file expects the arm (`172.16.0.1`) | No arm here |
-| A real-time kernel (`PREEMPT_RT`) on the computer that runs the bridge. For Ubuntu 24.04 Franka recommends the real-time kernel of Ubuntu Pro | Kernel `7.0.0-38-generic`, built as `PREEMPT_DYNAMIC`; the file `/sys/kernel/realtime`, which Franka's page names as the sign of a real-time kernel, does not exist | No, as it is. Changing the kernel is a change of the system; the bridge can also run on a second computer |
+| **A real-time kernel (`PREEMPT_RT`) on the computer that runs the bridge.** Franka requires it ([Required: a real-time kernel](#real-robot-rt-kernel)) | Kernel `7.0.0-38-generic`: `CONFIG_PREEMPT_RT` is not set, and the file `/sys/kernel/realtime` does not exist | **No.** The bridge needs a real-time kernel on this computer or a second computer that has one |
 | libfranka in the version that fits the arm's system version. The bridge ships panda-py 0.7.5 built on libfranka 0.10.0 (`pyproject.toml:67`). [panda-py's README](https://github.com/JeanElsner/panda-py#libfranka-version) says that the older arm (Franka Emika Robot, formerly "Panda") supports libfranka below 0.10 and that the Franka Research 3 requires 0.10 or later, and it offers one archive per group of system versions (from 5.2.0, from 5.5.0, from 5.7.0, from 5.7.2, from 5.9.0). By that, the shipped build is for a Franka Research 3, although CaP-X's instructions say "Franka Panda" | No arm, so no system version to compare | To be checked on the arm; an arm with another system version needs another panda-py archive |
 | Python 3.11 for the bridge (`pyproject.toml:10`) | uv has CPython 3.11.15 | Yes |
 | A Robotiq gripper on a serial port. CaP-X's functions for the real arm are set to its length | None attached | Not here |
@@ -602,6 +681,11 @@ and
 <a id="real-robot-missing"></a>
 ### What is missing
 
+- **Any word about the real-time kernel, and any check for it.** The word
+  "kernel" does not occur in CaP-X's instructions for the real arm, in the
+  bridge's README or in GaP's pages on real robots, and the bridge starts
+  without a real-time kernel
+  ([Required: a real-time kernel](#real-robot-rt-kernel)).
 - **A measurement of the camera's pose.** No code base has a tool for it.
   CaP-X's instructions say only that the values "must match your physical
   camera mounting" and that a poor calibration shifts the grasps away from
