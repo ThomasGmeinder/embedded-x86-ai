@@ -455,6 +455,202 @@ GaP's two shipped graphs were measured too; their counts, durations and the
 commands to run them are in
 [RESEARCH.md: Other measured setups](RESEARCH.md#other-measured-setups).
 
+<a id="real-robot"></a>
+## Connecting a real Franka arm
+
+Nothing in this section was run. This workshop has no real arm, and all its
+trials are in the simulator. The section says what the code bases this
+workshop re-uses already hold for a real Franka arm, how those parts connect,
+and what is missing. It was read on 11 December 2026 from the code itself:
+
+- **CaP-X** at commit `53e9966`, the commit in the workshop's image.
+- **[robots_realtime](https://github.com/uynitsuj/robots_realtime)** at
+  commit `a8f5ff7`: the program that CaP-X's instructions name for driving
+  the arm. It is called "the bridge" below. It is not in the workshop's
+  image.
+- **GaP** at commit `a7bdaf3`, the commit in the `gap` image.
+
+File names with line numbers in this section are files of those
+repositories at those commits.
+
+> **A real arm can hurt people and break things.** The motions come from a
+> program that a language model wrote and from positions a camera found. On
+> this path nothing checks for collisions and nothing limits where the arm
+> may go (see [What is missing](#real-robot-missing)). GaP's safety page
+> (`docs/source/real-robots/safety.md`) asks for the emergency stop within
+> reach for the whole session, nobody and nothing fragile within the arm's
+> reach, and a run of the same task in the simulator first.
+
+### What the code bases hold today
+
+| Code base | What it holds for a real Franka arm | Where |
+|---|---|---|
+| CaP-X | Instructions for a real Franka Panda arm with a Robotiq gripper and a ZED stereo camera | `docs/real-franka.md` |
+| CaP-X | A settings file for the real arm. Its task is "pick up the red cube and lift it". After each program the language model answers `REGENERATE` with a new program or `FINISH`. A web page on port 8200 shows the run | `env_configs/real/real.yaml` |
+| CaP-X | A stand-in for the simulator: a class that opens a network port (TCP port 9000), sends seven joint angles and the gripper's opening, and receives the arm's joint angles and the camera's pictures | `capx/envs/simulators/franka_real.py:99-237`; it is registered as `franka_real_low_level` in `capx/envs/simulators/__init__.py:5-6` |
+| CaP-X | The same functions for the written program as in the simulator (`get_object_pose`, `sample_grasp_pose`, `goto_pose`, `open_gripper`, `close_gripper`), set up for the Robotiq gripper: the gripping point lies 0.157 m from the arm's hand flange. `home_pose` is not offered on the real arm | `capx/integrations/__init__.py:117`, `capx/integrations/franka/control.py:89-101` |
+| The bridge | Drives the arm with panda-py, a Python binding of libfranka (Franka's own library for its control interface): it can log in to the arm's web interface and switch the control interface on, and it runs a loop at 300 Hz that turns the joint angles it is given into joint torques | `robots_realtime/robots/franka_osc.py:108-144`, `:168-273` |
+| The bridge | One session file that starts the arm, the Robotiq gripper (serial port `/dev/robotiq`), the ZED camera with depth, and the client that connects to CaP-X's port 9000 | `configs/franka/franka_robotiq_client.yaml`, `robot_configs/franka/franka_robotiq_gripper.yaml` |
+| The bridge | A file for the camera's position and angles in the frame of the robot's base, which the ZED driver reads and sends along with every picture | `configs/camera_extrinsics/autolab_franka_zed_top.yaml`; `robots_realtime/sensors/cameras/zed_camera.py:160-185` |
+| The bridge | A session for testing the arm alone: the arm follows a handle that is dragged in a browser page | `configs/franka/franka_robotiq_viser_teleop.yaml` |
+| GaP | The same bridge behind one command, `gap run <graph> --real franka`, which starts the bridge by itself. It adds what CaP-X's class does not have: a hold command for the arm before the bridge connects, a line per second that says which side of the link has stopped, limits on the number of perception and motion calls that can be set, and a check of a graph without any hardware (`--validate-only`). A shipped example puts boxes into a bucket | `gap/envs/franka_real_env.py`, `docs/source/real-robots/connectors.md`, `docs/source/examples/real-franka-pick-place.md` |
+
+GaP takes its copy of the bridge from another repository
+(`graph-robots/controllers`, commit `b91fa9d`); that copy was not read. The
+`gap` image of Ryzers does not fetch it
+(`packages/robotics/gap/Dockerfile:37-45` fetches the simulators only).
+
+### How the parts connect
+
+```mermaid
+flowchart LR
+  CX["<b>CaP-X</b>, in the workshop's image:<br/>the written program, SAM 3,<br/>the grasp, the PyRoKI solver.<br/>Opens port 9000"]:::program
+  BR["<b>The bridge</b> (robots_realtime),<br/>not in the image:<br/>connects to port 9000,<br/>torque loop at 300 Hz<br/>with panda-py on libfranka"]:::program
+  CAM(["📷 ZED stereo camera<br/>and the file with its pose"]):::input
+  ARM(["🦾 Franka arm,<br/>through its control box"]):::input
+  GR(["Robotiq gripper,<br/>on a serial port"]):::input
+  CX -- "seven joint angles, gripper opening" --> BR
+  BR -. "joint angles, colour and depth picture, camera pose" .-> CX
+  CAM --> BR
+  BR --> ARM
+  BR --> GR
+  classDef program fill:#dff0df,stroke:#3b7a3b,stroke-width:2px,color:#000
+  classDef input fill:#fffbe6,stroke:#8a7a2a,color:#000
+```
+
+- **CaP-X never talks to the arm.** In the place of the simulator it opens
+  port 9000 and waits. The bridge connects to that port. In every exchange
+  the bridge sends what it measured (seven joint angles and the gripper, the
+  camera's colour picture, its depth picture, its lens values and its pose)
+  and gets back the latest command (seven joint angles and the gripper's
+  opening).
+- **The written program does not change.** It calls the same functions as in
+  the simulator. `get_object_pose` and `sample_grasp_pose` find the object
+  with SAM 3 in the camera's picture and place it with the depth picture and
+  the camera's pose (`control.py:257-260`). `goto_pose` asks the PyRoKI
+  solver for joint angles and sends them.
+- **A motion counts as done by the arm's own joint angles.** `goto_pose`
+  waits until the seven reported angles are together within 0.051 rad of the
+  command, or until 350 rounds of 10 ms have passed, and goes on in either
+  case (`franka_real.py:190-237`).
+- **The bridge may run on another computer.** The settings file of the
+  Ryzers package says that the container uses the computer's own network
+  (`packages/robotics/capx/config.yaml:32-33`), so CaP-X's port 9000 is a
+  port of the computer. The bridge needs a real-time kernel (below); CaP-X
+  and the models do not.
+
+### The steps, as CaP-X's instructions give them
+
+From `docs/real-franka.md`, with what the bridge's files add:
+
+1. **Prepare the arm.** Franka's control interface (FCI, the Franka Control
+   Interface) must be switched on, and the computer that runs the bridge is
+   connected by cable to the LAN port of the arm's control box. The bridge
+   looks for the arm at the address `172.16.0.1`
+   (`robot_configs/franka/franka_robotiq_gripper.yaml`).
+2. **Test the bridge alone**, without CaP-X, from a clone of robots_realtime:
+
+   ```bash
+   uv run rr-session configs/franka/franka_robotiq_viser_teleop.yaml
+   ```
+
+3. **Tell the bridge where the camera is.** Copy
+   `configs/camera_extrinsics/autolab_franka_zed_top.yaml`, enter the
+   position (in meters) and the three angles (in radians) of your camera in
+   the frame of the robot's base, and name the copy as `extrinsics_file` in
+   `configs/franka/franka_robotiq_client.yaml`. The camera's serial number
+   (`device_id`) is set in the same file. The values have to be measured;
+   see [What is missing](#real-robot-missing).
+4. **Start CaP-X with the settings file of the real arm.** CaP-X's
+   instructions give `uv run --no-sync --active capx/envs/launch.py
+   --config-path env_configs/real/real.yaml`. In the workshop's image CaP-X
+   is installed with pip, and this workshop's launcher starts the same
+   program as `python3 capx/envs/launch.py` with the address and name of the
+   local model server (`scripts/capx_cubes_gemini_writer_in_ryzers.sh:296-301`).
+5. **Start the bridge** when CaP-X prints `Waiting for observation from real
+   environment...`:
+
+   ```bash
+   uv run rr-session configs/franka/franka_robotiq_client.yaml
+   ```
+
+6. **Watch the run** on CaP-X's web page, `http://localhost:8200`.
+
+The settings file of the real arm switches on CaP-X's picture comparison
+between two programs (`use_img_differencing: true`, `real.yaml:54`). That is
+the loop this workshop tested in the simulator and left out
+([The programming phase](#programming-phase)); it needs a second model that
+describes pictures.
+
+### What this path asks for, set against this computer
+
+Checked on 11 December 2026. Franka's requirements are from its pages
+"[Minimum system and network requirements](https://frankarobotics.github.io/docs/doc/libfranka/docs/system_requirements.html)"
+and
+"[Setting up the real-time kernel](https://frankarobotics.github.io/docs/doc/libfranka/docs/real_time_kernel.html)".
+
+| Asked for | This computer | Can run here |
+|---|---|---|
+| A Franka arm with its control interface switched on, on a direct cable | No arm is connected: the wired network adapter is on the local network, and no address of an arm's network (Franka's example is 172.16.0.x) is set | No arm here |
+| A real-time kernel (`PREEMPT_RT`) on the computer that runs the bridge. For Ubuntu 24.04 Franka recommends the real-time kernel of Ubuntu Pro | Kernel `7.0.0-38-generic`, built as `PREEMPT_DYNAMIC`; the file `/sys/kernel/realtime`, which Franka's page names as the sign of a real-time kernel, does not exist | No, as it is. Changing the kernel is a change of the system; the bridge can also run on a second computer |
+| libfranka in the version that fits the arm's system version. The bridge ships panda-py 0.7.5 with libfranka 0.10.0 (`pyproject.toml:67`). By the version table of [franky](https://github.com/TimSchneider42/franky/releases) (another libfranka binding), libfranka 0.10.0 up to below 0.13.3 fits system versions from 5.2.0 up to below 5.5.0; by [panda-py's README](https://github.com/JeanElsner/panda-py) the older arm (Franka Emika Robot, "Panda") takes libfranka below 0.10 and the Franka Research 3 takes 0.10 or later | No arm, so no system version to compare | To be checked against the arm; another arm needs another panda-py archive |
+| Python 3.11 for the bridge (`pyproject.toml:10`) | uv has CPython 3.11.15 | Yes |
+| A Robotiq gripper on a serial port. CaP-X's functions for the real arm are set to its length | None attached | Not here |
+| A stereo camera that gives depth in meters. The shipped session uses a ZED camera through Stereolabs' software (the bridge ships its Python package `pyzed` 5.1) | No such camera on USB, and Stereolabs' software is not installed. Stereolabs' install page asks for CUDA for it; whether it runs on this computer's Radeon was not tried. The bridge also has drivers for RealSense cameras and for cameras that OpenCV opens, but only the ZED driver reads the file with the camera's pose | Not verified |
+| SAM 3, Contact-GraspNet and the solver, as in the simulator | They ran here in every trial of this workshop | Yes |
+
+<a id="real-robot-missing"></a>
+### What is missing
+
+- **A measurement of the camera's pose.** No code base has a tool for it.
+  CaP-X's instructions say only that the values "must match your physical
+  camera mounting" and that a poor calibration shifts the grasps away from
+  the objects. The usual way to measure them is a board with printed markers
+  (a ChArUco board) on the gripper, pictures of it from 15 to 20 arm poses,
+  and OpenCV's function `calibrateHandEye`.
+  [DROID](https://droid-dataset.github.io/droid/example-workflows/calibrating-cameras.html),
+  a data collection setup with the same arm, gripper and camera, does it
+  this way.
+- **The gripper's data on the arm itself.** With a gripper that is not
+  Franka's own, Franka asks for its mass, center of mass, inertia and the
+  offset from the flange to be entered in the arm's web interface
+  ([End effector commissioning](https://download.franka.de/ride-cli-doc-v1.1.1/end_effector_commissioning.html)).
+  Neither CaP-X's nor GaP's instructions mention this step.
+- **A check that the task is done.** On the real arm CaP-X's reward is
+  always 0 and "task completed" always false (`franka_real.py:271-283`). A
+  run ends when the language model answers `FINISH`; a person judges the
+  result.
+- **Limits for the arm.** `goto_pose` solves for joint angles and sends them
+  straight to the arm; on the real arm it asks the solver from scratch for
+  every point (`control.py:450-453`, `:477-480`), so two neighbouring points
+  can get joint angles far from each other. The bridge raises the arm's own
+  collision thresholds to 100 on every joint and axis (`franka_osc.py:137`).
+  What bounds a motion is the bridge's control loop: it never acts on more
+  than 0.08 m and 0.2 rad of the distance that remains to the command, and
+  it caps the torque (`franka_osc.py:29-30`, `:209-216`, `:259`). GaP's safety page says the
+  same of its path: no collision detection, no force limit, no fence around
+  the workspace.
+- **A safe first command in CaP-X.** Until the written program sends its
+  first motion, CaP-X answers the bridge with an empty command
+  (`capx/utils/msgpack_server_client_utils.py:37`, `franka_real.py:112-117`),
+  and the bridge's client then follows its own handle
+  (`robots_realtime/agents/client/franka_osc_client_cartesian.py:257-259`).
+  GaP's documents describe this as able to jolt the arm at the start; GaP
+  sends a hold command from the beginning
+  (`docs/source/real-robots/connectors.md`, "Startup ordering").
+- **A lock on port 9000.** CaP-X opens it on every network address of the
+  computer and accepts any client (`franka_real.py:112`). GaP's class opens
+  it for the same computer only, unless told otherwise
+  (`gap/envs/franka_real_env.py:51-58`).
+- **This workshop's four repairs on the real arm.** They were built and
+  measured in the simulator. The cube position and the grasp (repairs 1 and
+  2) are registered with the simulator's values
+  (`scripts/capx_franka_api_with_fixes.py:388`); the prompt rule (repair 3)
+  belongs to the stacking task's prompt, and the settings file of the real
+  arm has its own; the solver repair (repair 4) leaves the branch for the
+  real arm unchanged (`issues/capx-goto-pose-repeat-solver.md`). Whether any
+  of them helps on a real arm is not measured.
+
 ## Tests
 
 ```bash
