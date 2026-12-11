@@ -45,7 +45,7 @@ in the LeWM repositories" have the sources. No further training was run. What
 does stack cubes on this computer is in the table "Beside CaP-X on the same
 scene", and the section "Looked at after the stop: what does stack cubes with
 a Franka arm" sets it beside what others publish. This branch
-(`franka-stacking-LeWM`) is kept as the record of a negative result; the work
+(`Franka-stacking-LeWM`) is kept as the record of a negative result; the work
 on cube stacking goes on with CaP-X on the branch `franka-stacking-capx`.
 
 **This run is not the paper's training.** It made 4,149 gradient steps on

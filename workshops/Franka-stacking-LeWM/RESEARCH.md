@@ -69,7 +69,7 @@ run here.
 ## What this workshop ran
 
 All on 5 December 2026, in seven commits on the branch
-`franka-stacking-LeWM` (`05648bc` to `88abf1c`). Every figure is in
+`Franka-stacking-LeWM` (`05648bc` to `88abf1c`). Every figure is in
 [RESULTS.md](RESULTS.md) with the job that made it.
 
 | Step | What | Outcome | In RESULTS.md |
