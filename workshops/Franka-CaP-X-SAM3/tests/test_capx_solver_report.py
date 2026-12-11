@@ -37,7 +37,7 @@ Two logs are used:
   the point after it), and the solver report's lines for a run in which
   CaP-X asks several times.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
+Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 """
 
 import contextlib

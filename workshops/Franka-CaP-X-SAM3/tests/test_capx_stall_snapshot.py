@@ -3,7 +3,7 @@ uses real kernel events on a real folder. They prove that an existing entry
 is seen at once, that a later one is seen when it is created, that a missing
 one ends at the time limit, and that a different name does not count.
 
-Run: python3 -m unittest discover -s workshops/franka-CaP-X-SAM3/tests -v
+Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 """
 
 import os
