@@ -492,7 +492,7 @@ repositories at those commits.
 | The bridge | Drives the arm with panda-py, a Python binding of libfranka (Franka's own library for its control interface): it can log in to the arm's web interface and switch the control interface on, and it runs a loop at 300 Hz that turns the joint angles it is given into joint torques | `robots_realtime/robots/franka_osc.py:108-144`, `:168-273` |
 | The bridge | One session file that starts the arm, the Robotiq gripper (serial port `/dev/robotiq`), the ZED camera with depth, and the client that connects to CaP-X's port 9000 | `configs/franka/franka_robotiq_client.yaml`, `robot_configs/franka/franka_robotiq_gripper.yaml` |
 | The bridge | A file for the camera's position and angles in the frame of the robot's base, which the ZED driver reads and sends along with every picture | `configs/camera_extrinsics/autolab_franka_zed_top.yaml`; `robots_realtime/sensors/cameras/zed_camera.py:160-185` |
-| The bridge | A session for testing the arm alone: the arm follows a handle that is dragged in a browser page | `configs/franka/franka_robotiq_viser_teleop.yaml` |
+| The bridge | A session for testing arm, gripper and camera without CaP-X: the arm follows a handle that is dragged in a browser page. CaP-X's instructions name it as the test to make first | `configs/franka/franka_robotiq_viser_teleop.yaml` |
 | GaP | The same bridge behind one command, `gap run <graph> --real franka`, which starts the bridge by itself. It adds what CaP-X's class does not have: a hold command for the arm before the bridge connects, a line per second that says which side of the link has stopped, limits on the number of perception and motion calls that can be set, and a check of a graph without any hardware (`--validate-only`). A shipped example puts boxes into a bucket | `gap/envs/franka_real_env.py`, `docs/source/real-robots/connectors.md`, `docs/source/examples/real-franka-pick-place.md` |
 
 GaP takes its copy of the bridge from another repository
@@ -591,12 +591,12 @@ and
 
 | Asked for | This computer | Can run here |
 |---|---|---|
-| A Franka arm with its control interface switched on, on a direct cable | No arm is connected: the wired network adapter is on the local network, and no address of an arm's network (Franka's example is 172.16.0.x) is set | No arm here |
+| A Franka arm with its control interface switched on, on a direct cable | No arm is connected: the wired network adapter is on the local network, and it has no address in the network where the bridge's file expects the arm (`172.16.0.1`) | No arm here |
 | A real-time kernel (`PREEMPT_RT`) on the computer that runs the bridge. For Ubuntu 24.04 Franka recommends the real-time kernel of Ubuntu Pro | Kernel `7.0.0-38-generic`, built as `PREEMPT_DYNAMIC`; the file `/sys/kernel/realtime`, which Franka's page names as the sign of a real-time kernel, does not exist | No, as it is. Changing the kernel is a change of the system; the bridge can also run on a second computer |
-| libfranka in the version that fits the arm's system version. The bridge ships panda-py 0.7.5 with libfranka 0.10.0 (`pyproject.toml:67`). By the version table of [franky](https://github.com/TimSchneider42/franky/releases) (another libfranka binding), libfranka 0.10.0 up to below 0.13.3 fits system versions from 5.2.0 up to below 5.5.0; by [panda-py's README](https://github.com/JeanElsner/panda-py) the older arm (Franka Emika Robot, "Panda") takes libfranka below 0.10 and the Franka Research 3 takes 0.10 or later | No arm, so no system version to compare | To be checked against the arm; another arm needs another panda-py archive |
+| libfranka in the version that fits the arm's system version. The bridge ships panda-py 0.7.5 built on libfranka 0.10.0 (`pyproject.toml:67`). [panda-py's README](https://github.com/JeanElsner/panda-py#libfranka-version) says that the older arm (Franka Emika Robot, formerly "Panda") supports libfranka below 0.10 and that the Franka Research 3 requires 0.10 or later, and it offers one archive per group of system versions (from 5.2.0, from 5.5.0, from 5.7.0, from 5.7.2, from 5.9.0). By that, the shipped build is for a Franka Research 3, although CaP-X's instructions say "Franka Panda" | No arm, so no system version to compare | To be checked on the arm; an arm with another system version needs another panda-py archive |
 | Python 3.11 for the bridge (`pyproject.toml:10`) | uv has CPython 3.11.15 | Yes |
 | A Robotiq gripper on a serial port. CaP-X's functions for the real arm are set to its length | None attached | Not here |
-| A stereo camera that gives depth in meters. The shipped session uses a ZED camera through Stereolabs' software (the bridge ships its Python package `pyzed` 5.1) | No such camera on USB, and Stereolabs' software is not installed. Stereolabs' install page asks for CUDA for it; whether it runs on this computer's Radeon was not tried. The bridge also has drivers for RealSense cameras and for cameras that OpenCV opens, but only the ZED driver reads the file with the camera's pose | Not verified |
+| A stereo camera that gives depth in meters. The shipped session uses a ZED camera through Stereolabs' software (the bridge ships its Python package `pyzed` 5.1) | No such camera on USB, and Stereolabs' software is not installed (`/usr/local/zed` does not exist). Stereolabs' [install page](https://www.stereolabs.com/docs/installation/linux) states that this software needs CUDA. The software is closed, so that statement could not be checked in its code, and nothing was tried here. Two ways that do not need that software: Stereolabs' open driver [zed-open-capture](https://github.com/stereolabs/zed-open-capture), whose README says it "doesn't require CUDA", reads the camera's two pictures, and depth is then computed with OpenCV as in its example; and the bridge has a RealSense driver with depth. The bridge has no driver for the first, and only its ZED driver reads the file with the camera's pose | Not measured here |
 | SAM 3, Contact-GraspNet and the solver, as in the simulator | They ran here in every trial of this workshop | Yes |
 
 <a id="real-robot-missing"></a>
@@ -606,16 +606,20 @@ and
   CaP-X's instructions say only that the values "must match your physical
   camera mounting" and that a poor calibration shifts the grasps away from
   the objects. The usual way to measure them is a board with printed markers
-  (a ChArUco board) on the gripper, pictures of it from 15 to 20 arm poses,
-  and OpenCV's function `calibrateHandEye`.
-  [DROID](https://droid-dataset.github.io/droid/example-workflows/calibrating-cameras.html),
-  a data collection setup with the same arm, gripper and camera, does it
-  this way.
-- **The gripper's data on the arm itself.** With a gripper that is not
-  Franka's own, Franka asks for its mass, center of mass, inertia and the
-  offset from the flange to be entered in the arm's web interface
+  (a ChArUco board) on the gripper, pictures of it from a number of arm
+  poses, and OpenCV's function `calibrateHandEye`, whose
+  [documentation](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html)
+  describes this case of a fixed camera and a pattern on the arm's hand. The
+  instructions of the DROID robot setup,
+  "[Calibrating Cameras](https://droid-dataset.github.io/droid/example-workflows/calibrating-cameras.html)",
+  work with such a board on the gripper.
+- **The gripper's data on the arm itself.** For a gripper that is not
+  Franka's own, the arm's system takes a file with the gripper's mass,
+  center of mass, inertia and its offset from the flange, uploaded in the
+  arm's web interface
   ([End effector commissioning](https://download.franka.de/ride-cli-doc-v1.1.1/end_effector_commissioning.html)).
-  Neither CaP-X's nor GaP's instructions mention this step.
+  Neither CaP-X's instructions nor GaP's pages on real robots mention this
+  step.
 - **A check that the task is done.** On the real arm CaP-X's reward is
   always 0 and "task completed" always false (`franka_real.py:271-283`). A
   run ends when the language model answers `FINISH`; a person judges the
@@ -631,7 +635,7 @@ and
   same of its path: no collision detection, no force limit, no fence around
   the workspace.
 - **A safe first command in CaP-X.** Until the written program sends its
-  first motion, CaP-X answers the bridge with an empty command
+  first command, CaP-X answers the bridge with an empty one
   (`capx/utils/msgpack_server_client_utils.py:37`, `franka_real.py:112-117`),
   and the bridge's client then follows its own handle
   (`robots_realtime/agents/client/franka_osc_client_cartesian.py:257-259`).
