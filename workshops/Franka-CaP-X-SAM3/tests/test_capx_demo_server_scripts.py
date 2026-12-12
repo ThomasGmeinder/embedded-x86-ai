@@ -196,6 +196,15 @@ class HostChecksTest(unittest.TestCase):
         self.assertIn("\nkind=demo\n", host)
         self.assertNotIn("kind=gpt-oss-fixes", host)
 
+    def test_the_program_writers_server_is_started_once_with_low_thinking_and_the_address_the_client_uses(self):
+        container = (SCRIPTS / "capx_cubes_gemini_writer_in_ryzers.sh").read_text()
+        self.assertEqual(container.count("\n    llama-server -hf ggml-org/gpt-oss-20b-GGUF \\\n"), 1)
+        command = container[container.index("\n    llama-server -hf "):container.index("\n    server_pid=$!")]
+        self.assertIn("--reasoning-effort low", command)
+        self.assertIn("--port 8132", command)
+        # The client's address for the writer is the same port.
+        self.assertIn("local_writer_url=http://127.0.0.1:8132/v1/chat/completions", container)
+
 
 class WordsTest(unittest.TestCase):
     def run_script(self, name, *words, folder=SCRIPTS):

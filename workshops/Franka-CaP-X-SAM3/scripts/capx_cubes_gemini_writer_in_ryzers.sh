@@ -379,11 +379,22 @@ if [ "$asks_models" = local ] && [ "$program_by" = writer ]; then
     # capx_stack_cubes_in_ryzers.sh. The port is 8132 where the README has
     # 11434: on this computer the editor Cursor listens on 11434 (found on
     # 12 December 2026), and the container shares the computer's network.
+    # One option is added to that command: --reasoning-effort low, the
+    # server's own setting for how long GPT-OSS thinks before it writes (its
+    # default is medium; CaP-X sends no effort for this model,
+    # capx/llm/client.py, query_model_streaming). Measured on 12 December 2026
+    # with this task's real prompt (870 tokens), three requests each, sent
+    # with the same level in the request: medium took 21.3 to 34.8 s, 925 to
+    # 1,708 tokens of thinking and 347 to 386 of program; low took 6.6 to
+    # 7.9 s, 3 to 64 tokens of thinking and 354 to 453 of program. The
+    # programs of all six parsed and called all six functions; whether they
+    # stack the cubes as often as medium does is measured by the batch run
+    # (README).
     llama-server -hf ggml-org/gpt-oss-20b-GGUF \
       --host 127.0.0.1 --port 8132 \
       --n-gpu-layers 999 --ctx-size 8192 --parallel 1 \
       --jinja --flash-attn on \
-      --reasoning-format auto --temp 1.0 --top-p 1.0 --top-k 0 \
+      --reasoning-format auto --reasoning-effort low --temp 1.0 --top-p 1.0 --top-k 0 \
       >"$llama_log" 2>&1 &
     server_pid=$!
     trap 'kill "$server_pid" 2>/dev/null' EXIT
