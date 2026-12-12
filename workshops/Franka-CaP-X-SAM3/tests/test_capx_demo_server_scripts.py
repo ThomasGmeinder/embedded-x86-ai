@@ -23,7 +23,15 @@ They prove:
 - both the in-container script and the batch launcher take the word
   reference-program only with one of the two demo kinds, in any order with
   solver-patch, and refuse any other word after the kind;
-- capx_demo_server.sh accepts start, stop and status and nothing else;
+- capx_demo_server.sh accepts start, stop, status and wait-ready and nothing
+  else;
+- "status" and "wait-ready", run in a real bash with stand-ins for `tmux`,
+  `docker` and `ss`: "status" says "up" only when the container's log holds
+  its ready line, and "starting" with exit status 7 while the session is
+  there without it; "wait-ready" returns at that line, also when the line
+  comes after the wait began, and asks port 8080 again; it fails, and stops
+  the container, when the session's process ends without the line or when
+  port 8080 is open after it;
 - "stop", run in a real bash with stand-ins for `tmux` and `docker`: it
   begins to wait for the session's end event before it asks Docker to stop
   the container, and reports the exit status the exit file holds; it fails
@@ -166,13 +174,21 @@ class HostChecksTest(unittest.TestCase):
         self.assertIn('python3 "$server_launcher" 8200 ', container)
         # Port 8080: asked before the container starts and again after its ready line.
         self.assertIn("viewer_port=8080", host)
-        start = host[host.index("\nstart)\n"):host.index("\nrun-in-session)\n")]
-        before, _, after = start.partition('*"DEMO SERVER READY"*)')
-        self.assertEqual(before.count('ports_must_be_closed "$viewer_port"'), 1)
-        self.assertLess(before.index('ports_must_be_closed "$viewer_port"'), before.index("tmux new-session"))
-        self.assertEqual(after.count('ports_must_be_closed "$viewer_port"'), 1)
-        self.assertIn('bash "$here/capx_demo_server.sh" stop\n        exit 4',
+        start = host[host.index("\nstart)\n"):host.index("\nwait-ready)\n")]
+        self.assertEqual(start.count('ports_must_be_closed "$viewer_port"'), 1)
+        self.assertLess(start.index('ports_must_be_closed "$viewer_port"'), start.index("tmux new-session"))
+        self.assertLess(start.index("tmux new-session"), start.index('finish_start "$run" || exit 4'))
+        # The wait for the ready line and the second question are one function; "start" and
+        # "wait-ready" both run it, and the ready line is named in one place.
+        finish = host[host.index("\nfinish_start() {\n"):host.index('\ncase "${1:-}" in\n')]
+        before, _, after = finish.partition('*"$ready_line"*)')
+        self.assertEqual((before.count("ports_must_be_closed"), after.count('ports_must_be_closed "$viewer_port"')), (0, 1))
+        self.assertIn('bash "$here/capx_demo_server.sh" stop\n        return 4',
                       after[after.index('ports_must_be_closed "$viewer_port"'):])
+        waiting = host[host.index("\nwait-ready)\n"):host.index("\nrun-in-session)\n")]
+        self.assertIn('finish_start "$run" || exit 4', waiting)
+        self.assertIn('\nready_line="DEMO SERVER READY"\n', host)
+        self.assertIn('echo "DEMO SERVER READY: ', container)
         # No start of CaP-X's web server as released is left, and no settings but the demo's.
         for text in (host, container):
             self.assertNotIn("capx.web.server ", text)
@@ -257,13 +273,13 @@ class WordsTest(unittest.TestCase):
             self.assertTrue(printed.startswith("usage: "), words)
             self.assertNotIn("readiness check", printed)
 
-    def test_the_demo_server_script_accepts_start_stop_and_status_and_nothing_else(self):
-        for words in ((), ("restart",), ("serve",)):
+    def test_the_demo_server_script_accepts_start_stop_status_and_wait_ready_and_nothing_else(self):
+        for words in ((), ("restart",), ("serve",), ("ready",)):
             status, printed = self.run_host_script("capx_demo_server.sh", *words)
             self.assertEqual(status, 2, words)
-            self.assertIn("start|stop|status", printed)
+            self.assertIn("start|stop|status|wait-ready", printed)
         text = (SCRIPTS / "capx_demo_server.sh").read_text()
-        for word in ("start)", "stop)", "status)"):
+        for word in ("start)", "stop)", "status)", "wait-ready)"):
             self.assertIn("\n" + word + "\n", text)
 
 
@@ -389,6 +405,146 @@ export -f tmux docker
         self.assertIn('ended_event="$(ended_event_of_run "$run")"', text)
         # The stop does not wait for a process number to disappear.
         self.assertNotIn("tail --pid", text[text.index("\nstop)\n"):text.index("\nstatus)\n")])
+
+
+class ReadyTest(unittest.TestCase):
+    """"status" and "wait-ready" of capx_demo_server.sh, run in a real bash on a copy of the script
+    in a folder of its own, with bash functions in place of `tmux`, `docker` and `ss`. The
+    container's log is a file the test writes. The session's process is a process of the test
+    (a `cat` that lives until its input is closed), so the test decides when it ends. In the copy
+    the limit for the ready line is 20 s instead of 143 s; what happens at the limit is the same."""
+
+    RUN = "demo-test"
+    READY = "DEMO SERVER READY: the demo's web server listens on http://127.0.0.1:8200"
+    STAND_INS = r'''
+tmux() {
+    echo "tmux $*" >> "$CALLS"
+    case "$1" in
+        has-session) [ "$SESSION_UP" = yes ] ;;
+        show-environment) echo "CAPX_DEMO_RUN=$RUN_NAMED" ;;
+        display-message) echo "$PANE_PID" ;;
+        kill-session) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+docker() { echo "docker $*" >> "$CALLS"; }
+ss() {
+    echo 'State  Recv-Q Send-Q Local Address:Port  Peer Address:Port'
+    [ -z "$LISTENS" ] || echo "LISTEN 0      128          0.0.0.0:$LISTENS       0.0.0.0:*"
+}
+export -f tmux docker ss
+'''
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        (self.folder / "scripts").mkdir()
+        (self.folder / "third_party" / "Ryzers").mkdir(parents=True)
+        self.logs = self.folder / "runs" / self.RUN
+        self.logs.mkdir(parents=True)
+        text = (SCRIPTS / "capx_demo_server.sh").read_text()
+        self.assertEqual(text.count("\nready_limit=143\n"), 1)
+        self.script = self.folder / "scripts" / "capx_demo_server.sh"
+        self.script.write_text(text.replace("\nready_limit=143\n", "\nready_limit=20\n"))
+        shutil.copy(CHECKS, self.folder / "scripts")
+        self.calls = self.folder / "calls"
+        self.calls.write_text("")
+        self.log = self.logs / "container.log"
+        # The session's process: it ends when its input is closed.
+        self.pane = subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        self.addCleanup(self.end_pane)
+
+    def end_pane(self):
+        if self.pane.poll() is None:
+            self.pane.stdin.close()
+            self.pane.wait(timeout=30)
+
+    def begin(self, word, session_up="yes", run_named=RUN, listens=""):
+        """The script with one word, started. Its error output is not kept: the read of the
+        container's log inherits it and may outlive the script."""
+        environment = dict(os.environ, CALLS=str(self.calls), SESSION_UP=session_up, RUN_NAMED=run_named,
+                           PANE_PID=str(self.pane.pid), LISTENS=listens)
+        return subprocess.Popen([BASH, "-c", f'{self.STAND_INS}\nbash "{self.script}" {word}'], env=environment,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True)
+
+    def run_word(self, word, **how):
+        process = self.begin(word, **how)
+        printed, _ = process.communicate(timeout=60)
+        return process.returncode, printed, self.calls.read_text().splitlines()
+
+    def test_status_says_up_only_when_the_container_has_printed_its_ready_line(self):
+        status, printed, _ = self.run_word("status", session_up="no")
+        self.assertEqual((status, printed.strip()), (1, "not up (no tmux session capx-demo-server)"))
+        # The session is there and the container has no log yet, then a log without the line.
+        for written in (None, "started-15:31:55\nthe program writer starts\n"):
+            if written is not None:
+                self.log.write_text(written)
+            status, printed, _ = self.run_word("status")
+            self.assertEqual(status, 7, printed)
+            self.assertTrue(printed.startswith(f"starting: tmux session capx-demo-server, run {self.RUN}, "), printed)
+            self.assertNotIn("\nup: ", "\n" + printed)
+        self.log.write_text("started-15:31:55\n" + self.READY + "\n")
+        status, printed, _ = self.run_word("status")
+        self.assertEqual(status, 0, printed)
+        self.assertEqual(printed.splitlines(), [
+            f"up: tmux session capx-demo-server, run {self.RUN}, logs runs/{self.RUN}/",
+            "settings file for a red on green trial request (its path in the container): "
+            f"/ryzers/cap-x/outputs/run-logs/{self.RUN}-settings-red-on-green.yaml",
+            "settings file for a green on red trial request (its path in the container): "
+            f"/ryzers/cap-x/outputs/run-logs/{self.RUN}-settings-green-on-red.yaml"])
+
+    def test_wait_ready_returns_at_the_ready_line_and_asks_port_8080_again(self):
+        # As after a start whose caller was ended: the line is in the log, nothing was recorded.
+        self.log.write_text("started-15:31:55\n" + self.READY + "\n")
+        status, printed, _ = self.run_word("wait-ready")
+        self.assertEqual(status, 0, printed)
+        self.assertIn("started-15:31:55\n" + self.READY + "\n", printed)
+        self.assertIn("port 8080: nothing listens on it after the start", printed)
+        record = (self.logs / "record.txt").read_text()
+        self.assertEqual(record.count("ready: "), 1)
+        self.assertIn("port 8080: nothing listens on it after the start", record)
+
+    def test_wait_ready_waits_for_a_ready_line_that_comes_later(self):
+        self.log.write_text("started-15:31:55\n")
+        process = self.begin("wait-ready")
+        # Reads until the script has passed on the log's first line: its read of the log has begun.
+        seen = []
+        while "started-15:31:55" not in seen:
+            line = process.stdout.readline()
+            self.assertTrue(line, f"the script ended before it passed on the log's first line: {seen}")
+            seen.append(line.strip())
+        self.assertIsNone(process.poll(), "the script ended without the ready line")
+        with self.log.open("a") as log:
+            log.write(self.READY + "\n")
+        rest, _ = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, rest)
+        self.assertIn(self.READY, rest)
+
+    def test_wait_ready_fails_and_stops_the_container_when_the_sessions_process_ends_without_the_line(self):
+        self.log.write_text("started-15:31:55\nthe program writer did not start\n")
+        self.end_pane()
+        status, printed, calls = self.run_word("wait-ready")
+        self.assertEqual(status, 4, printed)
+        self.assertIn("FAILED: the web server was not ready within 20 s, or the container ended before", printed)
+        self.assertIn("stopping the container that did not get ready", printed)
+        self.assertIn("tmux kill-session -t =capx-demo-server", calls)
+        self.assertFalse((self.logs / "record.txt").exists())
+
+    def test_wait_ready_fails_and_stops_the_container_when_port_8080_is_open_after_the_ready_line(self):
+        self.log.write_text(self.READY + "\n")
+        status, printed, calls = self.run_word("wait-ready", listens="8080")
+        self.assertEqual(status, 4, printed)
+        self.assertIn("FAILED: port 8080 was closed before the start and is open now", printed)
+        self.assertIn("port 8080: OPEN after the start", (self.logs / "record.txt").read_text())
+        self.assertIn("tmux kill-session -t =capx-demo-server", calls)
+
+    def test_wait_ready_without_a_session_or_without_a_run_name_waits_for_nothing(self):
+        status, printed, _ = self.run_word("wait-ready", session_up="no")
+        self.assertEqual((status, printed.strip()), (1, "not up (no tmux session capx-demo-server)"))
+        status, printed, calls = self.run_word("wait-ready", run_named="")
+        self.assertEqual(status, 4, printed)
+        self.assertIn("FAILED: the session capx-demo-server names no run", printed)
+        self.assertFalse([call for call in calls if "display-message" in call], calls)
 
 
 if __name__ == "__main__":

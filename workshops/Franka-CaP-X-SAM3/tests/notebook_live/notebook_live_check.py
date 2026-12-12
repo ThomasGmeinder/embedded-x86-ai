@@ -137,7 +137,8 @@ LISTENING = "listening to the microphone; say a command, or type one into the bo
 KEEPS_RUNNING = 'the demo keeps running; press "stop everything" to end it'
 STOP_SAID = ["microphone closed", "Gemma's server stopped", "the demo's server stopped"]
 PICTURE = re.compile(r'<img src="(http://127\.0\.0\.1:\d+/[^/"]+)/picture"')
-BUTTON = re.compile(r"""onclick="new Image\(\)\.src='([^']+)&n='\+Date\.now\(\)[^"]*">([^<]+)</button>""")
+# A button's press asks the page for an address as an image: ...src='<address>&n='+Date.now().
+BUTTON = re.compile(r"""onclick="[^"]*?\.src='([^']+)&n='\+Date\.now\(\)[^"]*">([^<]+)</button>""")
 TYPED = "/do?action=command&text='+encodeURIComponent(this.value)"
 
 # Defined in the kernel beside the notebook's names; they only read.
@@ -462,11 +463,15 @@ class Check:
     def press_stop_everything(self) -> None:
         def action(limit: float) -> None:
             began = time.perf_counter()
+            # The button says "everything is stopped" when this answer comes, and that the stop
+            # failed when it does not: the answer is part of what the user sees.
             try:
                 with urllib.request.urlopen(f"{self.stop_url}&n={time.time_ns() // 1_000_000}", timeout=limit) as response:
-                    response.read()
-            except OSError as error:  # the page closes while it answers: the stop's own event decides
-                say(f"    the page's answer to the button did not come ({error}); the stop's own event decides")
+                    body = response.read()
+            except OSError as error:
+                raise Failed(f'the page did not answer the press of "stop everything", so the button would say '
+                             f"that the stop failed: {error}") from error
+            need(body == PIXEL, 'the page\'s answer to "stop everything" is not the one-pixel picture')
             rest = round(max(0.0, limit - (time.perf_counter() - began)), 3)
             out = self.execute(f"print('WAIT', stop.done.wait({rest}))", rest + self.limit_of("quick answer"),
                                'the end of "stop everything"')
@@ -677,8 +682,8 @@ class Check:
             self.manager.shutdown_kernel(now=True)
             self.manager = None
         status = server_status()
-        if status.returncode == 0:
-            say("---- cleanup: the demo's server is still up; scripts/capx_demo_server.sh stop")
+        if status.returncode != 1:  # up, or still starting
+            say("---- cleanup: the demo's server is still up or starting; scripts/capx_demo_server.sh stop")
             stopped = subprocess.run(["bash", str(demo.SERVER_SCRIPT), "stop"], stdin=subprocess.DEVNULL,
                                      capture_output=True, text=True)
             say(f"    stop ended with status {stopped.returncode}: {stopped.stdout.strip()} {stopped.stderr.strip()}")

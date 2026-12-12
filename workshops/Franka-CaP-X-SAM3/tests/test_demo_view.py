@@ -16,7 +16,10 @@ They prove:
 - a second view of the session takes the drawing over and keeps the page;
 - a closed view puts a last picture on the page and takes no more commands;
 - the stop control stops nothing when shown and runs its stop once, on the
-  first press.
+  first press; its button keeps the answer to its press and changes its text
+  on it; the page gives that answer when the stop has ended, also when the
+  stop closes the page itself, and answers a stop that fails with an error,
+  whose reason the control keeps.
 
 Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 """
@@ -24,6 +27,7 @@ Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 import sys
 import time
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -156,6 +160,45 @@ class TheStopControl(ViewCase):
         self.assertEqual(ran, ["stopped"])
         self.assertTrue(control.done.is_set())
         self.assertEqual(control.said, "Gemma's server stopped\nthe demo's server stopped")
+
+    def test_the_button_keeps_the_answer_to_its_press_and_says_stopped_or_failed_on_it(self):
+        control = StopControl(self.view(), lambda: [])
+        html = control.html()
+        self.assertEqual(html.count("<button"), 1)
+        self.assertIn(f"answer.src='{control.url}&n='+Date.now()", html)
+        self.assertIn(f"button.disabled=true;button.textContent='{StopControl.STOPPING}'", html)
+        self.assertIn(f"answer.onload=function(){{button.textContent='{StopControl.STOPPED}'}}", html)
+        self.assertIn(f"answer.onerror=function(){{button.textContent='{StopControl.FAILED}'}}", html)
+        # The three texts stand inside one attribute in double quotes, each in single quotes.
+        for text in (StopControl.STOPPING, StopControl.STOPPED, StopControl.FAILED):
+            self.assertFalse(set("'\"<>") & set(text), text)
+
+    def test_the_press_is_answered_when_the_stop_has_ended_also_when_the_stop_closes_the_page(self):
+        view = self.view()
+        ended = []
+
+        def stop_everything():
+            # As the notebook's stop: the view first, then the session's page with everything else.
+            view.close()
+            self.session.page.close()
+            ended.append("ended")
+            return ["Gemma's server stopped"]
+
+        control = StopControl(view, stop_everything)
+        self.assertEqual(ask_page(control.url + "&n=1"), PIXEL)
+        # The answer came after the stop's end: that end is what the button reports.
+        self.assertEqual((ended, control.done.is_set()), (["ended"], True))
+
+    def test_a_stop_that_fails_is_answered_with_an_error_and_keeps_its_reason(self):
+        def stop_everything():
+            raise RuntimeError("scripts/capx_demo_server.sh stop ended with status 4")
+
+        control = StopControl(self.view(), stop_everything)
+        with self.assertLogs("franka_capx_sam3.demo_page", "ERROR"), self.assertRaises(urllib.error.HTTPError) as refused:
+            ask_page(control.url + "&n=1")
+        self.assertEqual(refused.exception.code, 500)
+        self.assertEqual(control.said, "the stop failed: scripts/capx_demo_server.sh stop ended with status 4")
+        self.assertTrue(control.done.is_set())
 
 
 if __name__ == "__main__":

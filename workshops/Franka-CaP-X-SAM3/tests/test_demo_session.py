@@ -28,7 +28,13 @@ They prove:
 - the microphone's level, its failure and a half-heard command reach the
   picture's state;
 - the lines `scripts/capx_demo_server.sh status` prints are read into the
-  run's name and the two settings files (the lines are taken from the script).
+  run's name and the two settings files (the lines are taken from the script);
+- DemoStack, with prepared answers in place of the server script: a server
+  that is up is used, one that is not up is started, and one that is still
+  starting (a start whose caller is gone) is waited for and not taken for
+  ready; the exit status for "starting" is the script's own; a start that
+  fails after its first parts stops them before the error goes on; and a
+  stop of the server that fails is raised with what was stopped.
 
 Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 """
@@ -37,7 +43,10 @@ import asyncio
 import base64
 import io
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -386,6 +395,86 @@ class TheStatusLines(unittest.TestCase):
             order: f"/ryzers/cap-x/outputs/run-logs/{run}-settings-{order}.yaml" for order in ("red-on-green", "green-on-red")})
         self.assertEqual(demo.order_name("green", "red"), "green-on-red")
         self.assertEqual(demo.settings_files("not up (no tmux session capx-demo-server)\n"), {})
+
+    def test_the_exit_status_for_a_server_that_is_still_starting_is_the_scripts(self):
+        script = (WORKSHOP / "scripts" / "capx_demo_server.sh").read_text(encoding="utf-8")
+        status = script[script.index("\nstatus)\n"):]
+        starting = re.search(r'echo "starting: [^\n]*\n\s*exit (\d+)\n', status)
+        self.assertTrue(starting, 'the "starting" answer is not where this test looks for it in the script')
+        self.assertEqual(int(starting.group(1)), demo.STATUS_STARTING)
+
+
+UP = "up: tmux session capx-demo-server, run demo-stand-in, logs runs/demo-stand-in/\n"
+
+
+class StackWithAStandInScript(demo.DemoStack):
+    """A DemoStack whose server script is a list of prepared answers per word. ``parts`` stands
+    in for the start of everything after the server (Gemma, the session, the camera reader)."""
+
+    def __init__(self, answers: dict, parts=None) -> None:
+        folder = tempfile.mkdtemp()
+        super().__init__(log_dir=folder)
+        self.folder, self.answers, self.words, self.parts = folder, {word: list(given) for word, given in answers.items()}, [], parts
+
+    def _server(self, word, log_name=None):
+        self.words.append(word)
+        code, text = self.answers[word].pop(0)
+        return subprocess.CompletedProcess([word], code, stdout=text, stderr="")
+
+    def _start_parts(self, say) -> None:
+        self.parts(self, say)
+
+
+class TheStacksServer(unittest.TestCase):
+    def stack(self, answers: dict, parts=None) -> StackWithAStandInScript:
+        stack = StackWithAStandInScript(answers, parts)
+        self.addCleanup(shutil.rmtree, stack.folder, True)
+        return stack
+
+    def test_a_server_that_is_up_is_used_and_one_that_is_not_up_is_started(self):
+        stack = self.stack({"status": [(0, UP)]})
+        self.assertEqual((stack._server_ready(lambda line: None), stack.words, stack.server_up), (UP, ["status"], True))
+        stack = self.stack({"status": [(1, "not up\n"), (0, UP)], "start": [(0, "")]})
+        self.assertEqual((stack._server_ready(lambda line: None), stack.words), (UP, ["status", "start", "status"]))
+
+    def test_a_server_that_is_still_starting_is_waited_for_and_not_taken_for_ready(self):
+        # As after a kernel that was restarted in the middle of its start cell.
+        stack = self.stack({"status": [(demo.STATUS_STARTING, "starting: ...\n"), (0, UP)], "wait-ready": [(0, "")]})
+        self.assertEqual((stack._server_ready(lambda line: None), stack.words), (UP, ["status", "wait-ready", "status"]))
+
+    def test_a_wait_or_a_start_that_fails_is_a_setup_failure_and_the_stack_still_stops_the_container(self):
+        for word, first in (("wait-ready", demo.STATUS_STARTING), ("start", 1)):
+            stack = self.stack({"status": [(first, "")], word: [(4, "")], "stop": [(0, "")]})
+            with self.assertRaises(demo.SetupFailure):
+                stack._server_ready(lambda line: None)
+            self.assertTrue(stack.server_up, word)
+            self.assertEqual(stack.close(), ["the demo's server stopped"])
+            self.assertEqual(stack.words, ["status", word, "stop"])
+
+    def test_a_start_that_fails_after_its_first_parts_stops_them_before_the_error_goes_on(self):
+        closed = []
+
+        def parts(stack, say):
+            # As on 12 December 2026: the server is up, Gemma's server is started, the camera refuses.
+            stack.server_up = True
+            stack.gemma = SimpleNamespace(close=lambda: closed.append("Gemma"))
+            raise ConnectionRefusedError("[Errno 111] Connection refused")
+
+        stack = self.stack({"stop": [(0, "")]}, parts)
+        with self.assertRaises(ConnectionRefusedError):
+            stack.start(lambda line: None)
+        self.assertEqual((closed, stack.words, stack.gemma, stack.server_up), (["Gemma"], ["stop"], None, False))
+
+    def test_a_start_that_succeeds_stops_nothing_and_a_stop_that_fails_is_raised_with_what_was_stopped(self):
+        stack = self.stack({"stop": [(4, "")]}, lambda stack, say: setattr(stack, "server_up", True))
+        self.assertIs(stack.start(lambda line: None), stack)
+        self.assertEqual(stack.words, [])
+        stack.gemma = SimpleNamespace(close=lambda: None)
+        with self.assertRaises(demo.StopFailure) as failure:
+            stack.close()
+        self.assertEqual(str(failure.exception), "Gemma's server stopped; scripts/capx_demo_server.sh stop ended with "
+                         f"status 4; its output: {Path(stack.folder) / 'demo-server-stop.log'}")
+        self.assertEqual((stack.words, stack.server_up), (["stop"], False))
 
 
 if __name__ == "__main__":

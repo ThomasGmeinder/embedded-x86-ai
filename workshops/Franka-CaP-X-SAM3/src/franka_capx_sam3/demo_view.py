@@ -195,7 +195,17 @@ class StopControl:
     ``stop`` does the stopping and returns the lines it has to say; it runs once, on the first
     press. The button is an ordinary HTML output that asks the session's page for the action,
     like the view's controls, so it is still there after the notebook was moved into another window.
+
+    The button says what its press did. The page answers the request when the stop has run to
+    its end (with the image every action is answered with), or with an error when the stop
+    raised; the button's text changes on that answer. (Until 12 December 2026 the text became
+    "stopping everything" at the press and stayed so after everything was stopped: the user saw
+    a button that "does not react".)
     """
+
+    STOPPING = "stopping everything ..."
+    STOPPED = "everything is stopped"
+    FAILED = "the stop failed: print(stop.said) says why"
 
     def __init__(self, view: DemoView, stop) -> None:
         self._stop = stop
@@ -209,9 +219,20 @@ class StopControl:
     def show(self) -> "StopControl":
         from IPython.display import HTML, display
 
-        pressed = _asks(self.url) + ";this.disabled=true;this.textContent='stopping everything'"
-        display(HTML(f'<button style="{_BUTTON}" onclick="{pressed}">stop everything</button>'))
+        display(HTML(self.html()))
         return self
+
+    def html(self) -> str:
+        """The button. Its press asks the page for the stop as an image, like every action, and
+        keeps that image: its arrival is the stop's end, its failure the stop's failure."""
+        pressed = (
+            "var button=this,answer=new Image();"
+            f"button.disabled=true;button.textContent='{self.STOPPING}';"
+            f"answer.onload=function(){{button.textContent='{self.STOPPED}'}};"
+            f"answer.onerror=function(){{button.textContent='{self.FAILED}'}};"
+            f"answer.src='{self.url}&n='+Date.now()"
+        )
+        return f'<button style="{_BUTTON}" onclick="{pressed}">stop everything</button>'
 
     def _pressed(self, _: str = "") -> None:
         with self._pressing:
@@ -220,5 +241,8 @@ class StopControl:
             self.pressed = True
         try:
             self.said = "\n".join(self._stop())
+        except Exception as error:
+            self.said = f"the stop failed: {error}"
+            raise  # the page answers the request with an error, and the button says so
         finally:
             self.done.set()

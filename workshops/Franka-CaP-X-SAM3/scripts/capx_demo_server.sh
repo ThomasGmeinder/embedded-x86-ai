@@ -2,9 +2,10 @@
 # Starts and stops the server side of the live cube stacking demo. It runs ON
 # THE COMPUTER, not in a container.
 #
-#   scripts/capx_demo_server.sh start    start the container and return when its web server listens
-#   scripts/capx_demo_server.sh stop     stop the container and return when it has ended
-#   scripts/capx_demo_server.sh status   say whether it is up, and for which run
+#   scripts/capx_demo_server.sh start       start the container and return when its web server listens
+#   scripts/capx_demo_server.sh stop        stop the container and return when it has ended
+#   scripts/capx_demo_server.sh status      say whether it is up, still starting or not up, and for which run
+#   scripts/capx_demo_server.sh wait-ready  for a start whose caller is gone: return when its web server listens
 #
 # What "start" brings up, all inside one container of the image ryzerdocker
 # (built by AMD's Ryzers package capx from github.com/capgym/cap-x, commit
@@ -42,7 +43,9 @@
 #
 # The container runs in the tmux session capx-demo-server (it needs a
 # terminal: Ryzers starts it with "docker run -it"). That session is the one
-# record that this script's server is up; it also holds the run's name. The
+# record that this script's container runs; it also holds the run's name.
+# Whether the web server in it listens is said by the container's ready line
+# (see ready_line), not by the session. The
 # logs of this side are in runs/<run name>/ in this workshop folder:
 # container.log (everything the container prints), record.txt, and exit (the
 # exit status of the container, written when it has ended). When the exit
@@ -102,9 +105,17 @@ stop_limit=32
 # session's end alone is a part of that. Limit = 1.94 s x 2, rounded up.
 session_end_limit=4
 
-usage="usage: $0 start|stop|status"
+usage="usage: $0 start|stop|status|wait-ready"
 
 session_is_up() { tmux has-session -t "=$session" 2>/dev/null; }
+
+# The in-container script's own word that the demo's web server listens. It
+# is the one authority for "ready": "start" and "wait-ready" wait for this
+# line in the container's log, and "status" looks for it there.
+ready_line="DEMO SERVER READY"
+
+# Whether the container of a run has printed its ready line.
+run_is_ready() { [ -n "$1" ] && grep -q -- "$ready_line" "$runs_base/$1/container.log" 2>/dev/null; }
 
 # The name of the tmux event with which the session's process of a run says
 # that it has written the exit file. The one place that forms this name.
@@ -134,6 +145,67 @@ print_settings_files() {
     for order in $orders; do
         echo "settings file for a ${order//-/ } trial request (its path in the container): /ryzers/cap-x/outputs/run-logs/$run-settings-$order.yaml"
     done
+}
+
+# The second half of a start, for the run that the session holds: waits until
+# the container has printed its ready line, then asks port 8080 again.
+# "start" runs it right after it has started the session. "wait-ready" runs
+# it for a start whose caller is gone. (On 12 December 2026 a notebook's
+# kernel was restarted 6 s after it had begun a start, at 15:31:55. The
+# container went on starting; the next start found the session, took the
+# server for ready, and its camera reader was refused by a web server that
+# listened only from 15:32:32 on.)
+# Returns 0 when the web server listens and port 8080 is closed. Otherwise it
+# has said why, has stopped a container that still ran, and returns 4.
+finish_start() {
+    local run="$1" logs="$runs_base/$1" pane_pid ready=no line
+    pane_pid="$(pane_pid_of_session)"
+    if [ -z "$pane_pid" ]; then
+        # The session has ended already (its exit file says how), or tmux did not name its process.
+        echo "FAILED: tmux names no process for the session $session"
+    else
+        # One blocking read of everything the container prints, from the
+        # log's first line. It ends at the in-container script's ready line,
+        # when the session's process ends, or at the limit. (When tmux
+        # collects an ended process late, see ended_event_of_run, a start
+        # that failed is reported at the limit and not at once; what is
+        # reported is the same.) For "wait-ready" the limit counts from its
+        # own beginning: it is the bound of this one read, and a stage that
+        # stalls ends the container, and with it this read, by the limits
+        # of the in-container script.
+        while IFS= read -r line; do
+            printf '%s\n' "$line"
+            case "$line" in
+                *"$ready_line"*) ready=yes; break ;;
+            esac
+        done < <(timeout "$ready_limit" tail --pid="$pane_pid" -n +1 -f "$logs/container.log")
+    fi
+    if [ "$ready" != yes ]; then
+        echo "FAILED: the web server was not ready within $ready_limit s, or the container ended before (its log: runs/$run/container.log)"
+        if session_is_up; then
+            echo "stopping the container that did not get ready"
+            bash "$here/capx_demo_server.sh" stop
+        elif [ -f "$logs/exit" ]; then
+            echo "the container had ended with exit status $(cat "$logs/exit")"
+        fi
+        return 4
+    fi
+    date +ready-%H:%M:%S
+    echo "ready: $(date +%Y-%m-%d_%H:%M:%S)" >> "$logs/record.txt"
+    # The cube scene exists now (the web server builds it before it listens),
+    # and CaP-X's trials use that one scene. If CaP-X's 3D viewer had been
+    # started with it, it would listen now.
+    if ! ports_must_be_closed "$viewer_port"; then
+        echo "FAILED: port $viewer_port was closed before the start and is open now: CaP-X's 3D viewer, or something else in the container, listens on it"
+        echo "port $viewer_port: OPEN after the start; the server was stopped for it" >> "$logs/record.txt"
+        echo "stopping the container"
+        bash "$here/capx_demo_server.sh" stop
+        return 4
+    fi
+    echo "port $viewer_port: nothing listens on it after the start (asked for every address of this computer)" | tee -a "$logs/record.txt"
+    echo "web server:   http://127.0.0.1:8200 (CaP-X's web application with the demo's addresses; this computer only)"
+    print_settings_files "$run"
+    echo "stop it with: $0 stop"
 }
 
 case "${1:-}" in
@@ -191,51 +263,26 @@ start)
     tmux new-session -d -s "$session" -x 200 -y 50 \
         "$(printf 'bash %q run-in-session %q %q' "$here/capx_demo_server.sh" "$run" "$results_names")" || {
         echo "FAILED: tmux did not start the session $session"; exit 4; }
-    pane_pid="$(pane_pid_of_session)"
     tmux set-environment -t "=$session" CAPX_DEMO_RUN "$run" 2>/dev/null
-    ready=no
-    if [ -z "$pane_pid" ]; then
-        # The session has ended already (its exit file says how), or tmux did not name its process.
-        echo "FAILED: tmux names no process for the session $session right after its start"
-    else
-        # One blocking read of everything the container prints. It ends at the
-        # in-container script's ready line, when the session's process ends,
-        # or at the limit. (When tmux collects an ended process late, see
-        # ended_event_of_run, a start that failed is reported at the limit
-        # and not at once; what is reported is the same.)
-        while IFS= read -r line; do
-            printf '%s\n' "$line"
-            case "$line" in
-                *"DEMO SERVER READY"*) ready=yes; break ;;
-            esac
-        done < <(timeout "$ready_limit" tail --pid="$pane_pid" -n +1 -f "$container_log")
+    finish_start "$run" || exit 4
+    ;;
+
+wait-ready)
+    # For a start whose caller is gone (see finish_start): returns when the
+    # web server of the run that the session holds listens. On a server that
+    # is ready already it returns at once, after asking port 8080 again.
+    if ! session_is_up; then
+        echo "not up (no tmux session $session)"
+        exit 1
     fi
-    if [ "$ready" != yes ]; then
-        echo "FAILED: the web server was not ready within $ready_limit s, or the container ended before (its log: runs/$run/container.log)"
-        if session_is_up; then
-            echo "stopping the container that did not get ready"
-            bash "$here/capx_demo_server.sh" stop
-        elif [ -f "$logs/exit" ]; then
-            echo "the container had ended with exit status $(cat "$logs/exit")"
-        fi
+    run="$(run_of_session)" || run=""
+    if [ -z "$run" ]; then
+        echo "FAILED: the session $session names no run; end it with: $0 stop"
         exit 4
     fi
-    date +ready-%H:%M:%S
-    echo "ready: $(date +%Y-%m-%d_%H:%M:%S)" >> "$logs/record.txt"
-    # The cube scene exists now (the web server builds it before it listens),
-    # and CaP-X's trials use that one scene. If CaP-X's 3D viewer had been
-    # started with it, it would listen now.
-    if ! ports_must_be_closed "$viewer_port"; then
-        echo "FAILED: port $viewer_port was closed before the start and is open now: CaP-X's 3D viewer, or something else in the container, listens on it"
-        echo "port $viewer_port: OPEN after the start; the server was stopped for it" >> "$logs/record.txt"
-        echo "stopping the container"
-        bash "$here/capx_demo_server.sh" stop
-        exit 4
-    fi
-    echo "port $viewer_port: nothing listens on it after the start (asked for every address of this computer)" | tee -a "$logs/record.txt"
-    echo "web server:   http://127.0.0.1:8200 (CaP-X's web application with the demo's addresses; this computer only)"
-    print_settings_files "$run"
-    echo "stop it with: $0 stop"
+    echo "================ waiting for the start of the run $run ================"
+    echo "limit:        $ready_limit s until the web server listens"
+    finish_start "$run" || exit 4
     ;;
 
 run-in-session)
@@ -312,14 +359,19 @@ stop)
     ;;
 
 status)
-    if session_is_up; then
-        run="$(run_of_session)" || run=""
-        echo "up: tmux session $session, run $run, logs runs/$run/"
-        print_settings_files "$run"
-    else
+    # 0: the web server listens. 7: the container runs and its web server
+    # does not listen yet. 1: no container of this script runs.
+    if ! session_is_up; then
         echo "not up (no tmux session $session)"
         exit 1
     fi
+    run="$(run_of_session)" || run=""
+    if ! run_is_ready "$run"; then
+        echo "starting: tmux session $session, run $run, logs runs/$run/; its web server does not listen yet (wait for it with: $0 wait-ready)"
+        exit 7
+    fi
+    echo "up: tmux session $session, run $run, logs runs/$run/"
+    print_settings_files "$run"
     ;;
 
 *)

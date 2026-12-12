@@ -98,8 +98,17 @@ SETTINGS_LINE = re.compile(
     r"^settings file for a (red on green|green on red) trial request \(its path in the container\): (\S+)$", re.M)
 
 
+# The exit status of `scripts/capx_demo_server.sh status` while the container runs and its web
+# server does not listen yet (the script's "starting").
+STATUS_STARTING = 7
+
+
 class SetupFailure(RuntimeError):
     """What must be put right before the demo can start; never a result of the demo."""
+
+
+class StopFailure(RuntimeError):
+    """A part of the demo did not stop as asked; the text says what was stopped and what was not."""
 
 
 def settings_files(status_text: str) -> dict[str, str]:
@@ -546,34 +555,67 @@ class DemoStack:
         with open(self.log_dir / log_name, "w", encoding="utf-8") as log:
             return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, text=True)
 
+    def _server_ready(self, say: Callable[[str], None]) -> str:
+        """The demo's server with its web server listening; returns the lines of the script's
+        ``status``. The script's answer decides what is done: up (used as it is), still starting
+        (a start whose caller is gone, for example a kernel that was restarted in the middle of
+        its start cell: one wait for its ready line), or not up (started)."""
+        start_log = self.log_dir / "demo-server-start.log"
+        status = self._server("status")
+        if status.returncode == 0:
+            self.server_up = True
+            say("the demo's server is up already; it is used as it is")
+            return status.stdout
+        # From here on a container may run that nothing else stops: close() stops it.
+        self.server_up = True
+        if status.returncode == STATUS_STARTING:
+            say("the demo's server is still starting (a start that was begun before this one); "
+                f"waiting until its web server listens; its output: {start_log}")
+            word = "wait-ready"
+        else:
+            say("starting the demo's server (the container with the program writer, SAM 3 and the simulation; "
+                f"its starts on 12 December 2026 took 36 s and 53 s); its output: {start_log}")
+            word = "start"
+        done = self._server(word, start_log.name)
+        if done.returncode != 0:
+            raise SetupFailure(f"scripts/capx_demo_server.sh {word} ended with status {done.returncode}; "
+                               f"its output: {start_log}")
+        status = self._server("status")
+        if status.returncode != 0:
+            raise SetupFailure(f"scripts/capx_demo_server.sh status ended with status {status.returncode} right "
+                               f"after {word} had ended with 0:\n{status.stdout}")
+        return status.stdout
+
     def start(self, say: Callable[[str], None] = print) -> "DemoStack":
+        """Starts every part. A start that fails, or is interrupted, stops what it had started
+        before the error goes on: the next start then begins with nothing in its way. (On
+        12 December 2026 the camera reader failed after Gemma's server had been started; that
+        server stayed, and FastFlowLM refuses a start beside it.)"""
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        atexit.register(self.close)  # a kernel that ends leaves no server behind
+        try:
+            self._start_parts(say)
+        except BaseException:
+            try:
+                self.close()
+            except StopFailure as failure:
+                logger.error("after the failed start: %s", failure)
+            raise
+        return self
+
+    def _start_parts(self, say: Callable[[str], None]) -> None:
         from franka_capx_sam3.camera_stream import CameraStream
         from franka_capx_sam3.voice import gemma_robot_voice
         from franka_capx_sam3.voice.flm_server import FlmServer
 
-        self.log_dir.mkdir(parents=True, exist_ok=True)
-        atexit.register(self.close)  # a kernel that ends leaves no server behind
         # 1. The demo's server: the program writer, SAM 3, Contact-GraspNet, PyRoKI and CaP-X's web
         # application with the simulation, in one container.
         began = time.perf_counter()
-        status = self._server("status")
-        if status.returncode == 0:
-            say("the demo's server is up already; it is used as it is")
-        else:
-            say("starting the demo's server (the container with the program writer, SAM 3 and the simulation; "
-                f"its starts on 12 December 2026 took 36 s and 53 s); its output: {self.log_dir / 'demo-server-start.log'}")
-            started = self._server("start", "demo-server-start.log")
-            if started.returncode != 0:
-                raise SetupFailure(f"scripts/capx_demo_server.sh start ended with status {started.returncode}; "
-                                   f"its output: {self.log_dir / 'demo-server-start.log'}")
-            status = self._server("status")
-            if status.returncode != 0:
-                raise SetupFailure("scripts/capx_demo_server.sh status says the server is not up right after its start")
-        self.server_up = True
-        settings = settings_files(status.stdout)
-        found = RUN_LINE.search(status.stdout)
+        status_text = self._server_ready(say)
+        settings = settings_files(status_text)
+        found = RUN_LINE.search(status_text)
         if len(settings) != 2 or found is None:
-            raise SetupFailure(f"scripts/capx_demo_server.sh status did not name the run and both settings files:\n{status.stdout}")
+            raise SetupFailure(f"scripts/capx_demo_server.sh status did not name the run and both settings files:\n{status_text}")
         self.run = found.group(1)
         say(f"the demo's server at {self.client.base_url}, run {self.run}, after {time.perf_counter() - began:.1f} s")
         # 2. Gemma on the NPU, in a session of its own (flm_server.FlmServer says why).
@@ -594,7 +636,6 @@ class DemoStack:
         say(f"the simulation's camera: first frame after {time.perf_counter() - began:.2f} s")
         self.session.start()
         say("the scene is laid out; the live view shows it")
-        return self
 
     def listen(self, device=None, wait_s: float = 10.0) -> bool:
         """Start the microphone; False, with the reason in the picture, when it cannot be opened.
@@ -636,7 +677,8 @@ class DemoStack:
         return True
 
     def close(self) -> list[str]:
-        """Stops everything that ``start`` and ``listen`` started. Returns what it has to say."""
+        """Stops everything that ``start`` and ``listen`` started. Returns what it has to say;
+        raises StopFailure, with what was stopped and what was not, when the server's stop failed."""
         said = []
         atexit.unregister(self.close)
         if self._listening is not None:
@@ -659,7 +701,9 @@ class DemoStack:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             stopped = self._server("stop", "demo-server-stop.log")
             self.server_up = False
-            said.append("the demo's server stopped" if stopped.returncode == 0 else
-                        f"scripts/capx_demo_server.sh stop ended with status {stopped.returncode}; "
-                        f"its output: {self.log_dir / 'demo-server-stop.log'}")
+            if stopped.returncode != 0:
+                raise StopFailure("; ".join(said + [
+                    f"scripts/capx_demo_server.sh stop ended with status {stopped.returncode}; "
+                    f"its output: {self.log_dir / 'demo-server-stop.log'}"]))
+            said.append("the demo's server stopped")
         return said
