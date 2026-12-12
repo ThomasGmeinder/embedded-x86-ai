@@ -46,10 +46,14 @@
 # 2026-12-04, /tmp/capx-logtest-200435.log).
 #
 # Usage:
-#   scripts/capx_cubes_gemini_writer_gemma_pictures.sh <trials, 1 to 10> [time limit in seconds] [kind of run] [solver-patch]
+#   scripts/capx_cubes_gemini_writer_gemma_pictures.sh <trials, 1 to 10> [time limit in seconds] [kind of run] [solver-patch] [reference-program]
 #
-# The word solver-patch (the fourth argument; only for the kinds gpt-oss-fixes
-# and measure-truth-top-grasp) makes the run with this workshop's one change
+# The word reference-program (after the kind; only for the two demo kinds)
+# makes the run without a program writer: CaP-X runs the task's reference
+# program, see the kinds below.
+#
+# The word solver-patch (after the kind; only for the kinds gpt-oss-fixes,
+# measure-truth-top-grasp and the two demo kinds) makes the run with this workshop's one change
 # to CaP-X itself: goto_pose gives its inverse-kinematics solver the joints
 # the arm holds when it has no previous answer, and asks the solver again
 # until the answer no longer changes (issues/capx-goto-pose-repeat-solver.patch).
@@ -102,6 +106,17 @@
 #                    straight up before any other motion (RETRACT_RULE in
 #                    capx_stack_check_config.py). Results in
 #                    outputs/gpt-oss-20b/.
+#   demo-red-on-green, demo-green-on-red
+#                    The same as gpt-oss-fixes on the live demo's simulation
+#                    and with the live demo's task for that order of the two
+#                    cubes (capx_demo_scene.py, capx_demo_tasks.py): the
+#                    success check answers for the order asked, and for green
+#                    on red the prompt is CaP-X's with the two colour words
+#                    exchanged. With the word reference-program no writer is
+#                    started; CaP-X runs the task's reference program (its
+#                    own, for green on red with the colour words exchanged)
+#                    through the same functions. Results then in
+#                    outputs/oracle/.
 #
 # The logs of this side (Gemma, relay, watcher, container output) and a run
 # record go to runs/<run name>/ in this workshop folder. The container writes
@@ -122,14 +137,27 @@ llama_server=/home/tgmeinde/llama.cpp/build/bin/llama-server
 picture_tokens=560
 relay="$here/picture_request_relay.py"
 fixes_module="$here/capx_franka_api_with_fixes.py"
+scene_module="$here/capx_demo_scene.py"
+tasks_module="$here/capx_demo_tasks.py"
 solver_patch="$here/../issues/capx-goto-pose-repeat-solver.patch"
 solver_patch_script="$here/capx_solver_patch_in_ryzers.sh"
+# The port and container checks, shared with capx_demo_server.sh.
+. "$here/capx_host_checks.sh" || exit 3
 
-usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes, default capx] [solver-patch, only for gpt-oss-fixes and measure-truth-top-grasp]"
+usage="usage: $0 <number of trials, 1 to 10> [time limit in seconds, default 1080] [capx|position-check|position-check-rules|measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|gpt-oss-fixes|demo-red-on-green|demo-green-on-red, default capx] [solver-patch, only for gpt-oss-fixes, measure-truth-top-grasp and the two demo kinds] [reference-program, only for the two demo kinds]"
 trials="${1:-}"
 limit="${2:-1080}"
 kind="${3:-capx}"
-change="${4:-}"
+# The words after the kind, in any order.
+change=""
+program_by=writer
+for word in "${@:4}"; do
+    case "$word" in
+        solver-patch) change=solver-patch ;;
+        reference-program) program_by=reference ;;
+        *) echo "$usage"; exit 2 ;;
+    esac
+done
 case "$trials" in
     ''|*[!0-9]*) echo "$usage"; exit 2 ;;
 esac
@@ -157,12 +185,25 @@ case "$kind" in
         asks_models=no; run_label="capx-position-$kind${change:+-$change}"
         # shellcheck disable=SC2086  # $change is one word or nothing
         results_name="$(python3 "$generator" results-name "$kind" $change)" || exit 3 ;;
-    gpt-oss-fixes)
+    gpt-oss-fixes|demo-red-on-green|demo-green-on-red)
         asks_models=local; run_label="capx-$kind${change:+-$change}"
         # shellcheck disable=SC2086
         results_name="$(python3 "$generator" results-name "$kind" $change)" || exit 3 ;;
     *) echo "$usage"; exit 2 ;;
 esac
+demo=no
+case "$kind" in
+    demo-red-on-green|demo-green-on-red) demo=yes ;;
+esac
+program_word=""
+if [ "$program_by" = reference ]; then
+    if [ "$demo" != yes ]; then echo "$usage"; exit 2; fi
+    program_word=reference-program
+    run_label="$run_label-reference-program"
+    # No program writer: for the watcher and the results folder the run is
+    # one of a fixed program, like the measure kinds.
+    asks_models=reference
+fi
 # The watcher's two limits: until CaP-X's first written file, and from one
 # written file to the next.
 first_limit=120
@@ -203,32 +244,27 @@ if [ "$asks_models" = yes ]; then
     for file in "$gemma_gguf" "$gemma_mmproj" "$llama_server" "$relay"; do
         if [ ! -f "$file" ]; then echo "SETUP FAILURE: $file is missing"; exit 3; fi
     done
-    if ! command -v ss >/dev/null; then echo "SETUP FAILURE: ss is missing"; exit 3; fi
-    for port in 8131 11436; do
-        if ss -ltn | grep -q "127.0.0.1:$port "; then
-            echo "SETUP FAILURE: port $port is already in use; stop what uses it first"
-            exit 3
-        fi
+    ports_must_be_free 8131 11436 || exit 3
+fi
+if [ "$asks_models" = local ] || [ "$asks_models" = reference ]; then
+    if [ ! -f "$fixes_module" ]; then echo "SETUP FAILURE: $fixes_module is missing"; exit 3; fi
+fi
+if [ "$demo" = yes ]; then
+    for file in "$scene_module" "$tasks_module"; do
+        if [ ! -f "$file" ]; then echo "SETUP FAILURE: $file is missing"; exit 3; fi
     done
 fi
 if [ "$asks_models" = local ]; then
-    if [ ! -f "$fixes_module" ]; then echo "SETUP FAILURE: $fixes_module is missing"; exit 3; fi
-    if ! command -v ss >/dev/null; then echo "SETUP FAILURE: ss is missing"; exit 3; fi
     # The container shares this computer's network; its model server listens there.
-    if ss -ltn | grep -q "127.0.0.1:8132 "; then
-        echo "SETUP FAILURE: port 8132 is already in use; stop what uses it first"
-        exit 3
-    fi
+    ports_must_be_free 8132 || exit 3
 fi
 if [ ! -f "$generator" ]; then echo "SETUP FAILURE: $generator is missing"; exit 3; fi
 for file in "$solver_patch_script" "$solver_patch"; do
     if [ ! -f "$file" ]; then echo "SETUP FAILURE: $file is missing"; exit 3; fi
 done
 if [ ! -d "$results_parent" ]; then echo "SETUP FAILURE: $results_parent is missing; the watcher needs it"; exit 3; fi
-if [ -n "$(docker ps -q --filter ancestor=ryzerdocker)" ]; then
-    echo "SETUP FAILURE: a container of the image ryzerdocker is already running; the watcher could not tell the two apart"
-    exit 3
-fi
+# The watcher could not tell two containers of the image apart.
+no_container_of_image ryzerdocker || exit 3
 run="$run_label-$(date +%Y%m%d-%H%M%S)"
 logs="$runs_base/$run"
 mkdir -p "$logs" || exit 3
@@ -318,6 +354,17 @@ picture answers: none (no picture model, no relay, no request to Google)
 watcher limits:   $first_limit s until the first written file, $between_limit s between two written files
 started: $(date +%Y-%m-%d_%H:%M:%S)
 EOF
+elif [ "$asks_models" = reference ]; then
+echo "================ [1/3] and [2/3] no picture model, no relay, no program writer: CaP-X runs the task's reference program ================"
+cat > "$record" <<EOF
+run:              $run
+kind of run:      $kind $program_word
+trials:           $trials
+time limit:      $limit s
+program:          the reference program of the task class in capx_demo_tasks.py (CaP-X's own; for green on red with the colour words exchanged), run with CaP-X's option --use-oracle-code (no program writer, no picture model, no request to Google)
+program's functions: CaP-X's FrankaControlApi with get_object_pose and sample_grasp_pose from capx_franka_api_with_fixes.py
+started: $(date +%Y-%m-%d_%H:%M:%S)
+EOF
 else
 echo "================ [1/3] and [2/3] no picture model and no relay: this kind of run asks no model ================"
 cat > "$record" <<EOF
@@ -329,6 +376,9 @@ program:          fixed, from capx_stack_check_config.py $kind (no program write
 started: $(date +%Y-%m-%d_%H:%M:%S)
 EOF
 fi
+if [ "$demo" = yes ]; then
+    echo "simulation and task: the live demo's (capx_demo_scene.py, capx_demo_tasks.py), order ${kind#demo-}; the success check answers for that order" | tee -a "$record"
+fi
 if [ -n "$change" ]; then
     capx_state="changed inside the container by issues/${solver_patch##*/}, sha256 $(sha256sum "$solver_patch" | cut -d' ' -f1) (goto_pose gives its solver the joints the arm holds when it has no previous answer, and asks again until the answer no longer changes)"
 else
@@ -338,7 +388,7 @@ echo "CaP-X's goto_pose: $capx_state" | tee -a "$record"
 
 echo "================ [3/3] container: CaP-X cube stacking ================"
 cp "$here/capx_cubes_gemini_writer_in_ryzers.sh" "$generator" "$here/capx_sam3_probe_report.py" "$fixes_module" \
-    "$solver_patch_script" "$solver_patch" "$ryzers_folder/llamacpp_cache/" || exit 3
+    "$scene_module" "$tasks_module" "$solver_patch_script" "$solver_patch" "$ryzers_folder/llamacpp_cache/" || exit 3
 date +started-%H:%M:%S
 cd "$ryzers_folder" || exit 3
 snapshot="$logs/stall-snapshot.txt"
@@ -350,7 +400,7 @@ python3 -u "$here/capx_run_watch.py" "$results_parent" "$results_name" "$snapsho
 watch_pid=$!
 start_s=$(date +%s)
 timeout --foreground --kill-after=30 "$limit" ../../.venv-ryzers/bin/ryzers run --name ryzerdocker \
-    "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh $trials $run $results_name $kind $change" 2>&1 | tee "$container_log"
+    "bash /root/.cache/capx_cubes_gemini_writer_in_ryzers.sh $trials $run $results_name $kind $change $program_word" 2>&1 | tee "$container_log"
 code="${PIPESTATUS[0]}"
 elapsed=$(( $(date +%s) - start_s ))
 date +ended-%H:%M:%S
