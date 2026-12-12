@@ -43,15 +43,17 @@ Nothing of CaP-X is edited.
    arm is over the table (pictures in runs/camera-probe-1, 12 December 2026).
    The live picture is taken with OBSERVER_CAMERA instead, a camera
    robosuite's table scene already has (models/assets/arenas/
-   table_arena.xml:49), which shows the whole arm and the table from the
-   side. The demo turns that camera OBSERVER_LEFT_DEG degrees to its own
-   left (the user's wish of 12 December 2026: "45 deg to the left from the
-   cameras pov") and carries it around the table by the same angle, so that
-   it keeps facing the table from the same distance and height. What the
-   camera sees turns to its left; the camera itself travels to its right,
-   to a place beside the robot's left shoulder, from where it looks along
-   the arm onto the table. (A first version carried it to its left instead,
-   which turns the view to the right; the user corrected that.) Where a camera
+   table_arena.xml:43), which looks at the robot from the front, 1.6 m from
+   the table's centre. The demo turns that camera 45 degrees to its own
+   right (OBSERVER_LEFT_DEG, a negative value; the user's wish of
+   12 December 2026: "look at the robot from the front and then rotate 45
+   deg to the right from the virtual cam pov") and carries it around the
+   table by the same angle, so that it keeps facing the table from the same
+   distance and height. What the camera sees turns to its right; the camera
+   itself travels to its left, to a place in front of the robot's right
+   side. (Two earlier versions used robosuite's camera beside the table,
+   first carried to its left, then turned to its left; the user rejected
+   both.) Where a camera
    stands is held by robosuite's model text; robosuite hands that text to
    whoever registered with set_xml_processor before it builds a simulation
    from it (robosuite/environments/base.py:209-216 and :249-250), which it
@@ -122,13 +124,14 @@ import capx_stack_check_config as check
 ROLE_NAMES = (("cubeA", "cubeB"), ("cubeA_body_id", "cubeB_body_id"))
 
 # The camera of the live picture (see 2. in the text at the top): robosuite's
-# name for the camera beside the table. The one place that names it.
-OBSERVER_CAMERA = "sideview"
+# name for the camera in front of the robot. The one place that names it.
+OBSERVER_CAMERA = "frontview"
 # How far that camera is turned from where robosuite has it, in degrees to the
 # camera's own left: the direction in which it looks turns to its left, and it
 # is carried around the table by the same angle so that it keeps facing the
-# table. The one place that says it; a negative value turns it to its right.
-OBSERVER_LEFT_DEG = 45.0
+# table. The one place that says it; a negative value turns it to its right,
+# and the demo's is 45 degrees to the right.
+OBSERVER_LEFT_DEG = -45.0
 
 
 def observer_moved(model_text, around_xy, left_deg=OBSERVER_LEFT_DEG):
