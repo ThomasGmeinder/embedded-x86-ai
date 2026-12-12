@@ -1,0 +1,18 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Franka CaP-X SAM 3: set up the notebooks' environment and register their kernel",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        "${workspaceFolder}/workshops/Franka-CaP-X-SAM3/notebooks/run_notebooks.sh",
+        "--kernel-only"
+      ],
+      "runOptions": {
+        "runOn": "folderOpen"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

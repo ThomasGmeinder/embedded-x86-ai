@@ -12,6 +12,9 @@ third_party/
 .tools/
 src/franka_capx_sam3/voice/silero_vad.onnx
 
+# The checkpoint copies JupyterLab keeps beside a notebook.
+.ipynb_checkpoints/
+
 # Logs of runs.
 *.log
 
