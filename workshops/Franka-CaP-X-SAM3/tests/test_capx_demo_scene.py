@@ -44,6 +44,13 @@ They prove:
   beside the table), asked for in CaP-X's picture size without depth and
   turned upright; CaP-X's own render() and its recorded frames are not used
   for it and not changed by it;
+- the scene registers one change of the model text with the simulator, in
+  the place robosuite has for it (set_xml_processor, robosuite/environments/
+  base.py:209-216); it moves the observer camera around the vertical line
+  through the table's centre, 45 degrees to the camera's own left, at the
+  same distance and height and facing that line as before, and changes no
+  other camera; a negative angle moves it to its right; a model text
+  without that camera, or with two of them, is refused;
 - a trial that resets in its own thread can render there although the
   layout was drawn in another thread (the fault of the run
   demo-20261212-125027, trial 1), and a new layout can be drawn in the
@@ -84,6 +91,7 @@ Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 import contextlib
 import importlib
 import io
+import math
 import os
 import re
 import shutil
@@ -92,6 +100,7 @@ import tempfile
 import threading
 import types
 import unittest
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 from unittest import mock
 
@@ -167,6 +176,15 @@ class World:
         self.placed = None
         self.placed_cubes = None
         self.render_thread = None
+        # The table top's centre, robosuite's value for Stack (printed by the real simulation:
+        # runs/camera-probe-1/job.log, "table top centre at [0. 0. 0.8]").
+        self.table_offset = np.array([0.0, 0.0, 0.8])
+        self.model_text_changes = []
+
+    def set_xml_processor(self, processor):
+        # robosuite keeps them in a list and gives each the model text before a simulation is
+        # built from it (robosuite/environments/base.py:209-216 and :249-250).
+        self.model_text_changes.append(processor)
 
     def reset(self):
         self.resets += 1
@@ -517,6 +535,99 @@ class FrameTest(unittest.TestCase):
         self.assertEqual(got, [None])
         # Closed: no frame is handed out any more, not even one that is there.
         self.assertIsNone(frames.after(0, None))
+
+
+# The four cameras of robosuite's table scene, as its file has them (models/assets/arenas/
+# table_arena.xml:43-49 of robosuite 1.5.1), and a camera on the robot, in a model text.
+MODEL_TEXT = """<mujoco model="base">
+  <worldbody>
+    <camera mode="fixed" name="frontview" pos="1.6 0 1.45" quat="0.56 0.43 0.43 0.56"/>
+    <camera mode="fixed" name="birdview" pos="-0.2 0 3.0" quat="0.7071 0 0 0.7071"/>
+    <camera mode="fixed" name="agentview" pos="0.5 0 1.35" quat="0.653 0.271 0.271 0.653"/>
+    <camera mode="fixed" name="sideview" pos="-0.05651774593317116 1.2761224129427358 1.4879572214102434" quat="0.009905065491771751 0.006877963156909582 0.5912228352893879 0.806418094001364" />
+    <body name="robot0_base" pos="-0.56 0 0.912">
+      <camera mode="fixed" name="robot0_robotview" pos="1.0 0 0.4" quat="0.653 0.271 0.271 0.653"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def cameras(model_text):
+    """{name: (place, quaternion w x y z)} of every camera in a model text."""
+    return {camera.get("name"): (np.array(camera.get("pos").split(), dtype=float),
+                                 np.array(camera.get("quat").split(), dtype=float))
+            for camera in ElementTree.fromstring(model_text).iter("camera")}
+
+
+def turned(quaternion, vector):
+    """The vector turned by the quaternion (w, x, y, z)."""
+    w, axis = quaternion[0], quaternion[1:]
+    return vector + 2.0 * w * np.cross(axis, vector) + 2.0 * np.cross(axis, np.cross(axis, vector))
+
+
+def looks_and_right(quaternion):
+    """Where a MuJoCo camera looks (along minus its own z) and where its right-hand side is (its own x)."""
+    return turned(quaternion, np.array([0.0, 0.0, -1.0])), turned(quaternion, np.array([1.0, 0.0, 0.0]))
+
+
+def angle_seen_from_above(first, second):
+    """The angle in degrees from the first direction to the second, both laid flat; counter-clockwise is positive."""
+    return math.degrees(math.atan2(first[0] * second[1] - first[1] * second[0], first[0] * second[0] + first[1] * second[1]))
+
+
+class ObserverCameraTest(unittest.TestCase):
+    def test_the_scene_registers_one_change_of_the_model_text_and_it_moves_the_observer_camera_only(self):
+        world = new_scene().robosuite_env
+        self.assertEqual(len(world.model_text_changes), 1)
+        before, after = cameras(MODEL_TEXT), cameras(world.model_text_changes[0](MODEL_TEXT))
+        self.assertEqual(list(after), list(before))  # no camera more or fewer, in the same order: the same numbers
+        for name in before:
+            same = all(np.array_equal(was, now) for was, now in zip(before[name], after[name]))
+            self.assertEqual(same, name != SCENE.OBSERVER_CAMERA, name)
+        # What the scene registered is the module's function with robosuite's table centre and the module's angle.
+        ours = cameras(SCENE.observer_moved(MODEL_TEXT, (0.0, 0.0)))[SCENE.OBSERVER_CAMERA]
+        for was, now in zip(ours, after[SCENE.OBSERVER_CAMERA]):
+            np.testing.assert_array_equal(was, now)
+
+    def test_the_camera_goes_45_degrees_to_its_own_left_around_the_tables_centre_and_faces_it_as_before(self):
+        self.assertEqual(SCENE.OBSERVER_LEFT_DEG, 45.0)
+        # Around robosuite's table centre, and around another point, so that the point is used.
+        for centre in ((0.0, 0.0), (0.3, -0.2)):
+            for left in (SCENE.OBSERVER_LEFT_DEG, -30.0):
+                with self.subTest(centre=centre, left=left):
+                    place, quaternion = cameras(MODEL_TEXT)[SCENE.OBSERVER_CAMERA]
+                    new_place, new_quaternion = cameras(SCENE.observer_moved(MODEL_TEXT, centre, left))[SCENE.OBSERVER_CAMERA]
+                    out, new_out = place[:2] - centre, new_place[:2] - centre
+                    # The same distance from the vertical line through the centre, and the same height.
+                    self.assertAlmostEqual(float(np.linalg.norm(new_out)), float(np.linalg.norm(out)), places=12)
+                    self.assertEqual(new_place[2], place[2])
+                    # Moved by that angle; to the camera's left is clockwise seen from above.
+                    self.assertAlmostEqual(angle_seen_from_above(out, new_out), -left, places=9)
+                    looks, right = looks_and_right(quaternion)
+                    self.assertEqual(float(np.dot(new_place - place, right)) < 0, left > 0)
+                    # It faces the line as before: its view turned by the same angle and tilts down as much.
+                    new_looks, new_right = looks_and_right(new_quaternion)
+                    self.assertAlmostEqual(angle_seen_from_above(looks, new_looks), -left, places=9)
+                    self.assertAlmostEqual(float(new_looks[2]), float(looks[2]), places=12)
+                    self.assertAlmostEqual(angle_seen_from_above(looks, -out), angle_seen_from_above(new_looks, -new_out),
+                                           places=9)
+                    # Still upright: its right-hand side stays as level as it was.
+                    self.assertAlmostEqual(float(new_right[2]), float(right[2]), places=12)
+                    self.assertAlmostEqual(float(np.linalg.norm(new_quaternion)), float(np.linalg.norm(quaternion)), places=12)
+
+    def test_robosuites_side_camera_stands_beside_the_table_and_the_moved_one_in_front_of_the_robots_left(self):
+        # In numbers, for the real scene: the robot's base stands at x = -0.56 and faces +x
+        # (runs/camera-probe-1/job.log); robosuite's camera stands at y = +1.28, beside it.
+        place, _ = cameras(SCENE.observer_moved(MODEL_TEXT, (0.0, 0.0)))[SCENE.OBSERVER_CAMERA]
+        np.testing.assert_allclose(place, [0.8624, 0.9423, 1.4880], atol=0.0001)
+
+    def test_a_model_text_without_that_camera_or_with_two_of_them_is_refused(self):
+        line = MODEL_TEXT.splitlines()[5]
+        self.assertIn('name="sideview"', line)
+        for text in (MODEL_TEXT.replace(line, ""), MODEL_TEXT.replace(line, line + "\n" + line)):
+            with self.assertRaisesRegex(RuntimeError, "cameras named 'sideview'"):
+                SCENE.observer_moved(text, (0.0, 0.0))
 
 
 class OrderTest(unittest.TestCase):

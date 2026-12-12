@@ -44,7 +44,18 @@ Nothing of CaP-X is edited.
    The live picture is taken with OBSERVER_CAMERA instead, a camera
    robosuite's table scene already has (models/assets/arenas/
    table_arena.xml:49), which shows the whole arm and the table from the
-   side. It is rendered with the call CaP-X renders its own pictures with
+   side. The demo moves that camera around the table, OBSERVER_LEFT_DEG
+   degrees to the camera's own left, so that it looks at the robot from the
+   front quarter (the user's wish of 12 December 2026). Where a camera
+   stands is held by robosuite's model text; robosuite hands that text to
+   whoever registered with set_xml_processor before it builds a simulation
+   from it (robosuite/environments/base.py:209-216 and :249-250), which it
+   does at every reset (:274-279). observer_moved() is registered there. It
+   changes the place and the direction of that one camera and nothing else:
+   no camera is added, so no camera's number changes. The simulation that
+   exists before the first reset still has the camera where robosuite put
+   it; every live picture is taken after a reset.
+   The picture is rendered with the call CaP-X renders its own pictures with
    (robosuite_base.py:358-364), in the same thread. A render names its
    camera at every call (robosuite/utils/binding_utils.py:141-146), so the
    next picture of CaP-X's camera is what it would have been: CaP-X's
@@ -92,7 +103,9 @@ object per set of settings), and the layout shown would not be the one the
 trial runs on; building a second one is refused.
 """
 
+import math
 import threading
+import xml.etree.ElementTree as ElementTree
 
 from capx.envs.base import register_env
 from capx.envs.simulators.robosuite_cubes import FrankaRobosuiteCubesLowLevel
@@ -106,6 +119,42 @@ ROLE_NAMES = (("cubeA", "cubeB"), ("cubeA_body_id", "cubeB_body_id"))
 # The camera of the live picture (see 2. in the text at the top): robosuite's
 # name for the camera beside the table. The one place that names it.
 OBSERVER_CAMERA = "sideview"
+# How far that camera is moved around the table from where robosuite has it,
+# in degrees to the camera's own left (it keeps facing the table). The one
+# place that says it; a negative value moves it to its right.
+OBSERVER_LEFT_DEG = 45.0
+
+
+def observer_moved(model_text, around_xy, left_deg=OBSERVER_LEFT_DEG):
+    """robosuite's model text with OBSERVER_CAMERA moved around the vertical
+    line through `around_xy` (the table's centre), `left_deg` degrees to the
+    camera's own left, and turned by the same angle, so that it faces that
+    line as before from the same distance and height.
+
+    A camera that faces the line has its left on the side to which a
+    clockwise turn (seen from above) leads, so the turn about the upward
+    axis is minus that angle. The place and the direction are read from the
+    camera's own line (world coordinates; quaternion w, x, y, z, as robosuite
+    writes them, models/arenas/arena.py:104-111). Fails when the text does
+    not hold exactly one camera of that name."""
+    root = ElementTree.fromstring(model_text)
+    cameras = [camera for camera in root.iter("camera") if camera.get("name") == OBSERVER_CAMERA]
+    if len(cameras) != 1:
+        raise RuntimeError(f"the simulation's model holds {len(cameras)} cameras named '{OBSERVER_CAMERA}'; "
+                           "the live picture needs exactly one")
+    camera = cameras[0]
+    x, y, z = (float(value) for value in camera.get("pos").split())
+    w, qx, qy, qz = (float(value) for value in camera.get("quat").split())
+    turn = -math.radians(left_deg)
+    cos, sin = math.cos(turn), math.sin(turn)
+    out_x, out_y = x - around_xy[0], y - around_xy[1]
+    place = (around_xy[0] + cos * out_x - sin * out_y, around_xy[1] + sin * out_x + cos * out_y, z)
+    # The turn about the upward axis, (c, 0, 0, s), times the camera's own quaternion.
+    c, s = math.cos(turn / 2), math.sin(turn / 2)
+    direction = (c * w - s * qz, c * qx - s * qy, c * qy + s * qx, c * qz + s * w)
+    camera.set("pos", " ".join(repr(value) for value in place))
+    camera.set("quat", " ".join(repr(value) for value in direction))
+    return ElementTree.tostring(root, encoding="unicode")
 
 
 class NewestFrame:
@@ -202,6 +251,10 @@ class DemoCubesScene(FrankaRobosuiteCubesLowLevel):
         super().__init__(*args, **kwargs)
         self._sampler = LayoutSampler(self.robosuite_env.placement_initializer)
         self.robosuite_env.placement_initializer = self._sampler
+        # The live picture's camera is moved in every simulation robosuite builds from now on
+        # (see 2. in the text at the top). The table's centre is robosuite's own value.
+        centre = tuple(float(value) for value in self.robosuite_env.table_offset[:2])
+        self.robosuite_env.set_xml_processor(lambda model_text: observer_moved(model_text, centre))
         DemoCubesScene._built = True
 
     def _init_viser_debug(self, viser_debug):
