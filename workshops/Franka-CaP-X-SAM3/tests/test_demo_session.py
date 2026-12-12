@@ -33,8 +33,10 @@ They prove:
   that is up is used, one that is not up is started, and one that is still
   starting (a start whose caller is gone) is waited for and not taken for
   ready; the exit status for "starting" is the script's own; a start that
-  fails after its first parts stops them before the error goes on; and a
-  stop of the server that fails is raised with what was stopped.
+  fails after its first parts stops them before the error goes on; a
+  stop of the server that fails is raised with what was stopped; and Gemma's
+  server is asked for in a session of its own and to end with this process
+  (what that does is proved in tests/test_voice_flm_server.py).
 
 Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 """
@@ -51,6 +53,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from PIL import Image
 
@@ -63,7 +66,7 @@ from franka_capx_sam3.demo import DemoSession  # noqa: E402
 from franka_capx_sam3.demo_console import (  # noqa: E402
     CHECK, COMMAND, COMPLETE, ERROR, PROGRAM, ROBOT, SCENE, STOPPED_RUN, Step, stage_states,
 )
-from franka_capx_sam3.voice import commands  # noqa: E402
+from franka_capx_sam3.voice import commands, flm_server  # noqa: E402
 
 LIMIT_S = 10  # the bound of each wait of these tests
 SESSION_ID = "session-stand-in"
@@ -475,6 +478,29 @@ class TheStacksServer(unittest.TestCase):
         self.assertEqual(str(failure.exception), "Gemma's server stopped; scripts/capx_demo_server.sh stop ended with "
                          f"status 4; its output: {Path(stack.folder) / 'demo-server-stop.log'}")
         self.assertEqual((stack.words, stack.server_up), (["stop"], False))
+
+    def test_gemmas_server_is_asked_for_in_a_session_of_its_own_and_to_end_with_this_process(self):
+        """The real start of the parts, with the server script's prepared answers, up to Gemma's
+        server; a stand-in takes what the server is asked for and starts nothing. (On
+        12 December 2026 a kernel was restarted with the demo up; Gemma's server stayed and the
+        new kernel's start was refused beside it.)"""
+        asked = []
+
+        class StartsNothing:
+            def __init__(self, model, log_path, **how):
+                asked.append(how)
+
+            def start(self):
+                raise demo.SetupFailure("the stand-in starts nothing")
+
+        status = UP + "".join(f"settings file for a {order} trial request (its path in the container): "
+                              f"/c/{order.replace(' ', '-')}.yaml\n" for order in ("red on green", "green on red"))
+        stack = self.stack({"status": [(0, status)], "stop": [(0, "")]}, demo.DemoStack._start_parts)
+        with mock.patch.object(flm_server, "FlmServer", StartsNothing):
+            with self.assertRaisesRegex(demo.SetupFailure, "the stand-in starts nothing"):
+                stack.start(lambda line: None)
+        self.assertEqual(asked, [{"own_session": True, "ends_with_starter": True}])
+        self.assertEqual(stack.words, ["status", "stop"])
 
 
 if __name__ == "__main__":

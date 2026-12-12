@@ -592,7 +592,11 @@ class DemoStack:
         12 December 2026 the camera reader failed after Gemma's server had been started; that
         server stayed, and FastFlowLM refuses a start beside it.)"""
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        atexit.register(self.close)  # a kernel that ends leaves no server behind
+        # A kernel that ends in order closes every part. One that is ended from outside before
+        # this has run through (a restart gives a kernel 5 s: jupyter_client's shutdown_wait_time)
+        # still leaves no Gemma server: Linux ends that one (see _start_parts). The demo's server
+        # then stays, and the next start uses it as it is.
+        atexit.register(self.close)
         try:
             self._start_parts(say)
         except BaseException:
@@ -618,9 +622,12 @@ class DemoStack:
             raise SetupFailure(f"scripts/capx_demo_server.sh status did not name the run and both settings files:\n{status_text}")
         self.run = found.group(1)
         say(f"the demo's server at {self.client.base_url}, run {self.run}, after {time.perf_counter() - began:.1f} s")
-        # 2. Gemma on the NPU, in a session of its own (flm_server.FlmServer says why).
+        # 2. Gemma on the NPU, in a session of its own, and ended by Linux when this process ends
+        # without having closed it: a kernel that is restarted or killed (flm_server.FlmServer
+        # says why for both).
         began = time.perf_counter()
-        self.gemma = FlmServer(self.model, self.log_dir / "flm-server.log", own_session=True).start()
+        self.gemma = FlmServer(self.model, self.log_dir / "flm-server.log", own_session=True,
+                               ends_with_starter=True).start()
         self.config = gemma_robot_voice.Config(base_url=self.gemma.base_url, model=self.model, meter=False)
         say(f"Gemma 4 ({self.model}) on the NPU at {self.gemma.base_url} after {time.perf_counter() - began:.1f} s; "
             f"log {self.gemma.log_path}")

@@ -1,6 +1,6 @@
-# Copied from flm_server.py of the project listening_and_seeing, commit 1777151; nothing is changed
-# but this note.
-# The measurements in its comments are that project's.
+# Copied from flm_server.py of the project listening_and_seeing, commit 1777151. Changed here:
+# this note, and ``ends_with_starter`` (12 December 2026; FlmServer's text says why).
+# The other measurements in its comments are that project's.
 """A FastFlowLM server of one's own, for the tests and the measurement: started, awaited, stopped.
 
 The NPU answers one request at a time and two ``flm serve`` processes slow
@@ -53,12 +53,24 @@ class FlmServer:
     kernel ended after 2.6 s and ran no atexit function; with the child in a
     session of its own after 0.1 s, with them run). An interrupt of a cell does
     not reach such a server either. The caller must then stop the server itself.
+
+    ``ends_with_starter`` makes Linux end the server when its starter ends, however that
+    happens. A caller that is ended from outside stops nothing itself: on 12 December 2026 a
+    notebook kernel was restarted with its demo up, the server of the old kernel stayed, and
+    the new kernel's start was refused beside it. The server is then started through
+    ``setpriv --pdeathsig TERM`` (util-linux), which sets the parent-death signal and becomes
+    ``flm``: Linux sends the server SIGTERM when the thread that started it ends. Measured on
+    that day with a real kernel of the notebook's kind and a stand-in server, each in a session
+    of its own: without it the server was left by a restart of an idle kernel, by a restart of a
+    busy one and by a killed kernel; with it the server had ended in all three, and it stayed
+    from one cell to the next (cells run in the kernel's main thread). So ``start()`` must be
+    called from a thread that lives as long as the server is wanted.
     """
 
     def __init__(self, model: str, log_path, ready_timeout_s: float = 90, beside: tuple['FlmServer', ...] = (),
-                 own_session: bool = False):
+                 own_session: bool = False, ends_with_starter: bool = False):
         self.model, self.log_path, self.ready_timeout_s, self.beside = model, Path(log_path), ready_timeout_s, beside
-        self.own_session = own_session
+        self.own_session, self.ends_with_starter = own_session, ends_with_starter
         self.process = None
         self.base_url = None
 
@@ -66,6 +78,13 @@ class FlmServer:
         flm = shutil.which('flm')
         if flm is None:
             raise SetupFailure(f'no flm on the PATH: install FastFlowLM and run "flm pull {self.model}"')
+        guard = []
+        if self.ends_with_starter:
+            setpriv = shutil.which('setpriv')
+            if setpriv is None:
+                raise SetupFailure('no setpriv on the PATH (package util-linux): without it the server '
+                                   'would be left behind when its starter is ended')
+            guard = [setpriv, '--pdeathsig', 'TERM']
         mine = {f'--port {server.port}' for server in self.beside}
         others = [line for line in other_servers() if not any(port in line for port in mine)]
         if others:
@@ -75,7 +94,7 @@ class FlmServer:
             sock.bind(('127.0.0.1', 0))
             self.port = sock.getsockname()[1]
         self.process = subprocess.Popen(
-            [flm, 'serve', self.model, '--host', '127.0.0.1', '--port', str(self.port), '--pmode', 'turbo'],
+            guard + [flm, 'serve', self.model, '--host', '127.0.0.1', '--port', str(self.port), '--pmode', 'turbo'],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace',
             start_new_session=self.own_session)
         woken, ready_lines = threading.Event(), []
