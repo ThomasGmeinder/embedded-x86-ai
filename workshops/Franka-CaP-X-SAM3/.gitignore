@@ -5,6 +5,13 @@ third_party/
 # The small Python environment that holds the `ryzers` command.
 .venv-ryzers/
 
+# The Python environment of the live demo's voice control and notebook, a copy
+# of uv when the computer has none, and the Silero voice-detector model: all
+# three are put there by scripts/setup.sh.
+.venv/
+.tools/
+src/franka_capx_sam3/voice/silero_vad.onnx
+
 # Logs of runs.
 *.log
 
