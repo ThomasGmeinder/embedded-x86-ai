@@ -112,6 +112,22 @@ def order_name(cube: str, on: str) -> str:
     return f"{cube}-on-{on}"
 
 
+# What a SAM 3 step says first: "... segmentation for '<what was asked for>' ..." (written by
+# _noted_best_mask in scripts/capx_franka_api_with_fixes.py, with CaP-X's own words).
+ASKED_FOR = re.compile(r"for '([^']+)'")
+
+
+def picture_caption(step: Step) -> str:
+    """What the picture of a step is, in one line: the step's number and, for a SAM 3 step whose
+    first line names what was asked for, that name. For any other step with a picture: the
+    function and the first line it logged."""
+    lines = [line.strip() for line in step.text.replace("**", "").splitlines() if line.strip()]
+    asked = ASKED_FOR.search(lines[0]) if lines and step.tool.startswith("SAM3") else None
+    if asked:
+        return f"step {step.index}: SAM 3 looked for '{asked.group(1)}'"
+    return f"step {step.index}, {step.tool}" + (f": {lines[0]}" if lines else "")
+
+
 @dataclass(frozen=True)
 class TrialRequest:
     cube: str  # the cube that is moved
@@ -502,8 +518,7 @@ class DemoSession:
                 self._picture_source = pictures[0]
                 self._pictures += 1
         if pictures:
-            lines = [line.strip() for line in step.text.replace("**", "").splitlines() if line.strip()]
-            fields["picture_text"] = f"step {step.index}, {step.tool}" + (f": {lines[0]}" if lines else "")
+            fields["picture_text"] = picture_caption(step)
         self._update(**fields)
 
 

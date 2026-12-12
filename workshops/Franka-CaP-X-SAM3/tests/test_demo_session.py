@@ -14,6 +14,10 @@ They prove:
   picture's stages follow the events (program, robot, check), a SAM 3 step
   that is sent again replaces its earlier line, its picture is taken once,
   and the result is kept, stacked or not;
+- the caption of a SAM 3 step's picture names the step and what SAM 3 looked
+  for, read from the sentence the workshop's own function logs (taken from
+  that function's text); any other step's picture is captioned with its
+  function and first line;
 - after a trial a stack command is refused until a new scene was drawn;
 - while a trial runs every command but "stop" is refused and nothing is
   queued; "stop" asks the server to stop that trial and the picture says
@@ -48,7 +52,7 @@ from franka_capx_sam3 import demo  # noqa: E402
 from franka_capx_sam3.capx_client import CapxServerError  # noqa: E402
 from franka_capx_sam3.demo import DemoSession  # noqa: E402
 from franka_capx_sam3.demo_console import (  # noqa: E402
-    CHECK, COMMAND, COMPLETE, ERROR, PROGRAM, ROBOT, SCENE, STOPPED_RUN, stage_states,
+    CHECK, COMMAND, COMPLETE, ERROR, PROGRAM, ROBOT, SCENE, STOPPED_RUN, Step, stage_states,
 )
 from franka_capx_sam3.voice import commands  # noqa: E402
 
@@ -218,7 +222,7 @@ class OneTrial(SessionCase):
         self.assertEqual([(item.index, item.tool) for item in snapshot.steps], [(0, "home_pose"), (1, "SAM3 Segmentation")])
         self.assertTrue(snapshot.steps[1].text.endswith("Position: [0.1, 0.2, 0.83]"))
         self.assertEqual(snapshot.picture.size, (64, 64))
-        self.assertTrue(snapshot.picture_text.startswith("step 1, SAM3 Segmentation"))
+        self.assertEqual(snapshot.picture_text, "step 1: SAM 3 looked for 'red cube'")
         self.assertEqual(len(session.results), 1)
         result = session.results[0]
         self.assertEqual((result["order"], result["over"], result["stacked"], result["steps"], result["pictures"]),
@@ -271,6 +275,26 @@ class OneTrial(SessionCase):
         self.assertEqual((session.snapshot.over, session.snapshot.stage), (ERROR, PROGRAM))
         self.assertIn("the program writer did not answer", session.snapshot.status)
         self.assertEqual(session.results[0]["over"], ERROR)
+
+
+class ThePicturesCaption(unittest.TestCase):
+    def test_a_sam3_steps_caption_names_the_step_and_what_sam3_looked_for(self):
+        # The sentence is taken from the function that logs the step, so the two cannot drift apart.
+        source = (WORKSHOP / "scripts" / "capx_franka_api_with_fixes.py").read_text(encoding="utf-8")
+        logged = re.search(r'self\._log_step\(SAM3_STEP, f"([^"]*)"\)', source)
+        self.assertTrue(logged, "the SAM 3 step's first text is not where this test looks for it in the script")
+        first = logged.group(1).replace("{object_name}", "green cube")
+        self.assertNotIn("{", first)
+        grown = Step(10, "SAM3 Segmentation", first + "\n\nBest detection score: 0.953 (the best of 3 masks is kept)")
+        self.assertEqual(demo.picture_caption(grown), "step 10: SAM 3 looked for 'green cube'")
+
+    def test_any_other_steps_picture_is_captioned_with_its_function_and_first_line(self):
+        self.assertEqual(demo.picture_caption(Step(4, "sample_grasp_pose", "Planning **grasp**\nGrasp position: 0.7")),
+                         "step 4, sample_grasp_pose: Planning grasp")
+        # A SAM 3 step whose first line names nothing in quotes, and a step without text.
+        self.assertEqual(demo.picture_caption(Step(2, "SAM3 Segmentation", "Running SAM3")),
+                         "step 2, SAM3 Segmentation: Running SAM3")
+        self.assertEqual(demo.picture_caption(Step(5, "render", "")), "step 5, render")
 
 
 class WhileATrialRuns(SessionCase):

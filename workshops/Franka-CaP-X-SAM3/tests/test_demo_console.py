@@ -11,7 +11,10 @@ They prove:
 - the voice line for each state of the microphone;
 - the composed picture has the fixed size, the camera's frame fills the first
   tile and the picture a step logged fills the second, and it comes out as a
-  JPEG.
+  JPEG;
+- the picture a step logged is shown as it was logged while the run is under
+  way; once the run is over (complete, failed or stopped) it is darkened and
+  its caption says "earlier", and the logged picture itself is not changed.
 
 Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 """
@@ -29,7 +32,8 @@ sys.path.insert(0, str(WORKSHOP / "src"))
 from franka_capx_sam3 import demo_console as console  # noqa: E402
 from franka_capx_sam3.demo_console import (  # noqa: E402
     CHECK, COMMAND, COMPLETE, ERROR, PROGRAM, ROBOT, SCENE, STOPPED_RUN,
-    CameraView, Snapshot, Step, VoiceLevel, compose, jpeg, program_lines, stage_line, stage_states, step_line, voice_state,
+    CameraView, Snapshot, Step, VoiceLevel, compose, jpeg, program_lines, stage_line, stage_states, step_line,
+    step_picture, voice_state,
 )
 
 
@@ -126,6 +130,29 @@ class TheComposedPicture(unittest.TestCase):
         self.assertEqual(picture.size, console.FRAME_SIZE)
         self.assertEqual(self.middle_of_tile(picture, 0), self.RED)
         self.assertEqual(self.middle_of_tile(picture, 1), self.BLUE)
+
+    CAPTION = "step 10: SAM 3 looked for 'red cube'"
+
+    def test_while_the_run_is_under_way_the_steps_picture_is_shown_as_it_was_logged(self):
+        logged = Image.new("RGB", (512, 512), self.BLUE)
+        snapshot = Snapshot(status="running", stage=ROBOT, picture=logged, picture_text=self.CAPTION)
+        self.assertEqual(step_picture(snapshot), (self.CAPTION, logged, console.CYAN))
+        # Before any step logged a picture: no picture, and the caption says what will be shown.
+        caption, shown, _ = step_picture(Snapshot(status="running", stage=PROGRAM))
+        self.assertEqual((caption, shown), ("SAM 3: the mask of the cube the program asks for", None))
+
+    def test_once_the_run_is_over_the_steps_picture_is_darkened_and_called_earlier(self):
+        logged = Image.new("RGB", (512, 512), self.BLUE)
+        darker = tuple(round(value * console.PAST_BRIGHTNESS) for value in self.BLUE)
+        self.assertLess(sum(darker), sum(self.BLUE) / 2)
+        for over, stage in ((COMPLETE, CHECK), (ERROR, ROBOT), (STOPPED_RUN, ROBOT)):
+            snapshot = Snapshot(status="x", stage=stage, over=over, picture=logged, picture_text=self.CAPTION)
+            caption, shown, colour = step_picture(snapshot)
+            self.assertEqual((caption, colour), ("earlier, at " + self.CAPTION, console.DIM), over)
+            self.assertEqual(shown.getpixel((256, 256)), darker, over)
+            # The picture that was logged is not changed: the snapshot's fields are shared.
+            self.assertEqual(logged.getpixel((256, 256)), self.BLUE, over)
+            self.assertEqual(self.middle_of_tile(compose(snapshot, (), VoiceLevel(), 0.0), 1), darker, over)
 
     def test_without_pictures_both_tiles_are_placeholders_and_the_size_is_the_same(self):
         for camera, stopped in ((CameraView(), False), (CameraView(error="the server ended the camera stream"), False),

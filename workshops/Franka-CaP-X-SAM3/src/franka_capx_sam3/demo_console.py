@@ -15,7 +15,10 @@ the clock and the camera's newest frame, and returns one picture.
   5 check (the simulation's own rule says whether the cube is stacked).
 - Left, the simulation's camera, live, and beside it the newest picture a
   step of the program logged: the camera frame the program gave to SAM 3,
-  with the mask SAM 3 found for the cube asked for.
+  with the mask SAM 3 found for the cube asked for. That picture shows the
+  scene at that step. Once the run is over it is darkened and its caption
+  says "earlier", so that it is not taken for the scene as the run left it
+  (a program may ask SAM 3 for the second cube while the arm holds the first).
 - Below them the program's text, as the writer writes it and as it then runs.
 - Right, the voice meter (the frame level, green while Silero counts the
   frame as speech), the status line, the program's steps in the order they
@@ -33,7 +36,7 @@ import io
 import textwrap
 from dataclasses import dataclass
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 # The stages of one run, in their order.
 SCENE, COMMAND, PROGRAM, ROBOT, CHECK = "scene", "command", "program", "robot", "check"
@@ -59,6 +62,8 @@ PROGRAM_Y = STRIP_H + CAPTION_H + TILE
 PANEL_X, PANEL_W = LEFT_W, FRAME_SIZE[0] - LEFT_W
 PROGRAM_LINE_H = 13
 STEP_LINES = 14
+# The brightness of a step's picture once its run is over (1 is the picture as it was logged).
+PAST_BRIGHTNESS = 0.4
 # The voice meter goes red when no frame arrived for this long.
 SILENT_AFTER_S = 2.0
 # Colours (RGB).
@@ -121,7 +126,7 @@ class Snapshot:
     thinking: str = ""  # the end of what the writer thought before the program, when it sends that
     steps: tuple = ()  # Step, in the order the program made them
     picture: Image.Image | None = None  # the newest picture a step logged
-    picture_text: str = ""
+    picture_text: str = ""  # which step that picture is from and what it shows
     stacked: bool | None = None  # the check's answer
     reward: float | None = None
 
@@ -224,6 +229,19 @@ def _tile(image: Image.Image, draw: ImageDraw.ImageDraw, x: int, caption: str, p
     fitted = ImageOps.contain(picture, (TILE, TILE))
     draw.rectangle([x, top, x + TILE - 1, top + TILE - 1], fill=BACK)
     image.paste(fitted, (x + (TILE - fitted.width) // 2, top + (TILE - fitted.height) // 2))
+
+
+def step_picture(snapshot: Snapshot) -> tuple[str, Image.Image | None, tuple]:
+    """(caption, picture, the caption's colour) of the tile beside the camera. While the run is
+    under way: the newest picture a step logged, as it was logged. Once the run is over, in
+    whatever way: the same picture darkened, and the caption says that it is from earlier. The
+    picture shows the scene at its step, not the scene as the run left it."""
+    if snapshot.picture is None:
+        return snapshot.picture_text or "SAM 3: the mask of the cube the program asks for", None, TEXT
+    text = snapshot.picture_text or "a step of the program"
+    if snapshot.over:
+        return f"earlier, at {text}", ImageEnhance.Brightness(snapshot.picture).enhance(PAST_BRIGHTNESS), DIM
+    return text, snapshot.picture, CYAN
 
 
 def step_line(step: Step) -> str:
@@ -356,8 +374,8 @@ def compose(snapshot: Snapshot, transcript: tuple, voice: VoiceLevel, now: float
     else:
         _tile(image, draw, 0, f"LIVE CAMERA of the simulation, frame {camera.number}", camera.picture,
               "no camera frame yet")
-    _tile(image, draw, TILE, snapshot.picture_text or "SAM 3: the mask of the cube the program asks for",
-          snapshot.picture, "no picture yet: the program has not asked SAM 3", CYAN if snapshot.picture else TEXT)
+    caption, logged, colour = step_picture(snapshot)
+    _tile(image, draw, TILE, caption, logged, "no picture yet: the program has not asked SAM 3", colour)
     _program(draw, snapshot)
     _panel(draw, snapshot, transcript, voice, now, stopped)
     return image
