@@ -93,7 +93,7 @@
 #                    of a fixed program.
 #   gpt-oss-fixes    GPT-OSS-20B writes one program per trial. The container
 #                    script starts it on llama.cpp inside the container (port
-#                    11434), so this script starts neither Gemma nor the relay
+#                    8132), so this script starts neither Gemma nor the relay
 #                    and does not read the key file. The program gets the cube
 #                    position and the grasp of measure-truth-top-grasp under
 #                    CaP-X's own function names (capx_franka_api_with_fixes.py).
@@ -215,8 +215,8 @@ if [ "$asks_models" = local ]; then
     if [ ! -f "$fixes_module" ]; then echo "SETUP FAILURE: $fixes_module is missing"; exit 3; fi
     if ! command -v ss >/dev/null; then echo "SETUP FAILURE: ss is missing"; exit 3; fi
     # The container shares this computer's network; its model server listens there.
-    if ss -ltn | grep -q "127.0.0.1:11434 "; then
-        echo "SETUP FAILURE: port 11434 is already in use; stop what uses it first"
+    if ss -ltn | grep -q "127.0.0.1:8132 "; then
+        echo "SETUP FAILURE: port 8132 is already in use; stop what uses it first"
         exit 3
     fi
 fi
@@ -311,7 +311,7 @@ run:              $run
 kind of run:      $kind
 trials:           $trials
 time limit:      $limit s
-program writer:   gpt-oss-20b (ggml-org/gpt-oss-20b-GGUF), llama.cpp inside the container on 127.0.0.1:11434, one program per trial
+program writer:   gpt-oss-20b (ggml-org/gpt-oss-20b-GGUF), llama.cpp inside the container on 127.0.0.1:8132, one program per trial
 program's functions: CaP-X's FrankaControlApi with get_object_pose and sample_grasp_pose from capx_franka_api_with_fixes.py
 prompt:           CaP-X's task prompt with one rule added to its Key rules (move the gripper straight up after releasing the cube; RETRACT_RULE in capx_stack_check_config.py)
 picture answers: none (no picture model, no relay, no request to Google)

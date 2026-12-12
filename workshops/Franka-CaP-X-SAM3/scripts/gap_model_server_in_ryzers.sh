@@ -3,14 +3,16 @@
 # model from this computer's Hugging Face cache. It runs INSIDE the image that
 # `ryzers build capx llamacpp` makes, because that image holds llama.cpp; the
 # GaP image holds none. GaP runs in its own container and reaches this server
-# at http://127.0.0.1:11434/v1, because Ryzers starts every container with
+# at http://127.0.0.1:8132/v1, because Ryzers starts every container with
 # --network=host.
 #
 # The command is the one of the Ryzers CaP-X README
 # (third_party/Ryzers/packages/robotics/capx/README.md, "Local LLM:
 # llama.cpp") with three values taken from this script's arguments: the model,
 # the context size and the number of slots. The README's values are
-# ggml-org/gpt-oss-20b-GGUF, 8192 and 1. The server stays in the foreground
+# ggml-org/gpt-oss-20b-GGUF, 8192 and 1. The port is 8132 where the README has
+# 11434: on this computer the editor Cursor listens on 11434 (found on
+# 12 December 2026). The server stays in the foreground
 # and writes to the job's log; it ends when its container is stopped.
 #
 # Usage, from the Ryzers folder on the computer (the script is copied to
@@ -68,12 +70,12 @@ fi
 echo "model:        $model"
 echo "in the cache: $(du -shL "$folder/snapshots" | cut -f1) in $folder"
 echo "context size: $context tokens for $slots slot(s)"
-echo "address:      http://127.0.0.1:11434/v1"
+echo "address:      http://127.0.0.1:8132/v1"
 
 echo "================ llama-server ================"
 date +started-%H:%M:%S
 exec llama-server -hf "$model" \
-  --host 127.0.0.1 --port 11434 \
+  --host 127.0.0.1 --port 8132 \
   --n-gpu-layers 999 --ctx-size "$context" --parallel "$slots" \
   --jinja --flash-attn on \
   --reasoning-format auto --temp 1.0 --top-p 1.0 --top-k 0

@@ -52,7 +52,7 @@ if [ -z "$sentence" ]; then
     exit 2
 fi
 
-server=http://127.0.0.1:11434/v1
+server=http://127.0.0.1:8132/v1
 out="outputs/$name"
 job="outputs/$name-generate"
 settings="$job/writer.yaml"

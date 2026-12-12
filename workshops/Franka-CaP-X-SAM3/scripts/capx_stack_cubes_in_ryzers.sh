@@ -125,10 +125,13 @@ else
     # The log exists before the server starts, so that reading it below cannot
     # begin before the file is there.
     : > "$llama_log" || exit 3
-    # README, "Local LLM: llama.cpp". Only the log's place differs
-    # (/tmp/llama.log there), so that the log outlives the container.
+    # README, "Local LLM: llama.cpp". Two things differ: the log's place
+    # (/tmp/llama.log there), so that the log outlives the container, and the
+    # port (11434 there, 8132 here): on this computer the editor Cursor
+    # listens on 11434 (found on 12 December 2026), and the container shares
+    # the computer's network.
     llama-server -hf ggml-org/gpt-oss-20b-GGUF \
-      --host 127.0.0.1 --port 11434 \
+      --host 127.0.0.1 --port 8132 \
       --n-gpu-layers 999 --ctx-size 8192 --parallel 1 \
       --jinja --flash-attn on \
       --reasoning-format auto --temp 1.0 --top-p 1.0 --top-k 0 \
@@ -141,7 +144,7 @@ else
     ready=no
     while IFS= read -r line; do
         case "$line" in
-            *"listening on http://127.0.0.1:11434"*) ready=yes; break ;;
+            *"listening on http://127.0.0.1:8132"*) ready=yes; break ;;
         esac
     done < <(tail --pid="$server_pid" -n +1 -f "$llama_log")
     if [ "$ready" != yes ]; then
@@ -201,11 +204,12 @@ if [ "$program" = reference ]; then
         --total-trials 10 --num-workers 1
 else
     # README, "Run with different configurations": "Local LLM + (SAM2 +
-    # OWLv2)" and "Local LLM + SAM3".
+    # OWLv2)" and "Local LLM + SAM3", with the port of the server started
+    # above (8132 where the README has 11434).
     python3 capx/envs/launch.py \
         --config-path "$config" \
         --model gpt-oss-20b \
-        --server-url http://127.0.0.1:11434/v1/chat/completions \
+        --server-url http://127.0.0.1:8132/v1/chat/completions \
         --max-tokens 4096 --temperature 1.0 \
         --total-trials 10 --num-workers 1
 fi

@@ -129,7 +129,7 @@ if [ "$pictures" = local ]; then
             exit 2
         fi
     done
-    server=http://127.0.0.1:11434/v1
+    server=http://127.0.0.1:8132/v1
     if ! models="$(curl -sS --max-time 10 "$server/models")"; then
         echo "SETUP FAILURE: no model server answers at $server (start gap_model_server_in_ryzers.sh first)"
         exit 3

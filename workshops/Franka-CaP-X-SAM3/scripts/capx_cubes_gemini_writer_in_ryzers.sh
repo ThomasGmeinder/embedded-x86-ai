@@ -121,7 +121,7 @@ writer_url=http://127.0.0.1:11436/v1beta/openai/chat/completions
 picture_model=google/gemini-3.1-pro-preview
 picture_url=http://127.0.0.1:8131/v1/chat/completions
 local_writer=gpt-oss-20b
-local_writer_url=http://127.0.0.1:11434/v1/chat/completions
+local_writer_url=http://127.0.0.1:8132/v1/chat/completions
 hub=/root/.cache/huggingface/hub
 logs=/ryzers/cap-x/outputs/run-logs
 # The folder CaP-X names after who wrote the program.
@@ -260,9 +260,11 @@ if [ "$asks_models" = local ]; then
     # begin before the file is there.
     : > "$llama_log" || exit 3
     # The command of the Ryzers CaP-X README ("Local LLM: llama.cpp"), as in
-    # capx_stack_cubes_in_ryzers.sh.
+    # capx_stack_cubes_in_ryzers.sh. The port is 8132 where the README has
+    # 11434: on this computer the editor Cursor listens on 11434 (found on
+    # 12 December 2026), and the container shares the computer's network.
     llama-server -hf ggml-org/gpt-oss-20b-GGUF \
-      --host 127.0.0.1 --port 11434 \
+      --host 127.0.0.1 --port 8132 \
       --n-gpu-layers 999 --ctx-size 8192 --parallel 1 \
       --jinja --flash-attn on \
       --reasoning-format auto --temp 1.0 --top-p 1.0 --top-k 0 \
@@ -276,7 +278,7 @@ if [ "$asks_models" = local ]; then
     ready=no
     while IFS= read -r line; do
         case "$line" in
-            *"listening on http://127.0.0.1:11434"*) ready=yes; break ;;
+            *"listening on http://127.0.0.1:8132"*) ready=yes; break ;;
         esac
     done < <(timeout 73 tail --pid="$server_pid" -n +1 -f "$llama_log")
     if [ "$ready" != yes ]; then
