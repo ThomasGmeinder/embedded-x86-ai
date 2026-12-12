@@ -1,5 +1,5 @@
 """The cube scene of the live demo: CaP-X's simulation of the two cubes with
-four things of its own. It is loaded INSIDE the Ryzers image, by CaP-X.
+five things of its own. It is loaded INSIDE the Ryzers image, by CaP-X.
 
 CaP-X (github.com/capgym/cap-x, commit 53e9966, built into the image by AMD's
 Ryzers package capx) keeps one simulation per process and uses it for every
@@ -75,11 +75,10 @@ Nothing of CaP-X is edited.
    next picture of CaP-X's camera is what it would have been: CaP-X's
    camera, its video frames and what SAM 3 gets are not changed. One such
    picture took 0.8 to 0.9 ms (runs/camera-probe-1/job.log).
-   A live picture is made whenever CaP-X records a frame for its trial video
-   (_record_frame, robosuite_base.py:354-364, every fifth simulator step
-   while a trial records) and at every drawn layout, and put into `frames`,
-   which holds only the newest one. A reader blocks there until a newer
-   picture exists; a picture nobody fetched is replaced, never queued.
+   A live picture is made at every drawn layout, at every reset and after
+   every step of the simulation (5. below), and put into `frames`, which
+   holds only the newest one. A reader blocks there until a newer picture
+   exists; a picture nobody fetched is replaced, never queued.
 
 3. The check and the reward for the order asked. robosuite's Stack has one
    function for both, staged_rewards() (robosuite/environments/manipulation/
@@ -111,6 +110,42 @@ Nothing of CaP-X is edited.
    CaP-X that uses the viewer asks first whether there is one
    (robosuite_base.py:134, :151, :166 and :201).
 
+5. The arm moves at the real robot's speed (the user's word of 12 December
+   2026: "i want to see it move like the real robot. that is why it is
+   called digital twin"). One step asked of robosuite simulates 0.05 s
+   (robosuite/environments/base.py:207, with its control rate of 20 per
+   second, :100) and took 3.3 to 5.9 ms to compute on this machine, so the
+   simulation ran 10.7 and 14.8 times as fast as the clock in two
+   measurements (runs/speed-check-1/check.log, runs/zoom-check-1/check.log),
+   and the arm in the live picture with it.
+   Every step of CaP-X's simulation goes through one function,
+   _do_robosuite_step (robosuite_base.py:131-138; its only callers are
+   CaP-X's three ways to move, :143, :164 and :199). This class adds to it,
+   after CaP-X's own: the step's end is held back until the clock has
+   caught up with the simulated time (StepPace), and then the live picture
+   of that moment is put. That is 20 pictures per second of motion, each
+   shown when the real arm would be there. How much time one step simulates
+   is read from robosuite at every step (control_timestep). A reset is not
+   held back: it does not go through that function
+   (robosuite_cubes.py:125-136).
+   What the simulation computes is not changed (the same steps in the same
+   order), so a trial ends as it would have and takes as long as the real
+   robot would. The wait is one bounded wait per step, for the close of
+   `frames` (the server is stopping) with the time until the step is due as
+   its limit; the user agreed to this one timed wait. CaP-X stops a trial
+   by raising an exception in the trial's thread
+   (capx/web/session_manager.py:52 and :225); it is raised there when the
+   wait of at most one step's time has ended. CaP-X's limit for one
+   program's run is 180 s on the clock
+   (capx/web/async_trial_runner.py:500-505).
+   Measured on 12 December 2026 (runs/pace-check-1): on the real simulation
+   four test moves of 5.00 s of simulated time took 5.001 s on the clock,
+   with one live picture per step. In a real trial through the server the
+   pictures of nine moves showed 17.55 s of simulated time in 17.55 s on
+   the clock, all 371 pictures reached the notebook's reader, the trial
+   took 53.9 s and the longest wait between two of its events was 16.6 s.
+   A trial stopped at the tenth picture of a move put no further picture.
+
 One process holds one scene. A second one would mean that CaP-X asked for the
 scene with other settings than whoever built the first (get_env keeps one
 object per set of settings), and the layout shown would not be the one the
@@ -119,6 +154,7 @@ trial runs on; building a second one is refused.
 
 import math
 import threading
+import time
 import xml.etree.ElementTree as ElementTree
 
 from capx.envs.base import register_env
@@ -231,6 +267,55 @@ class NewestFrame:
                 return None
             return self._number, self._frame
 
+    def closed_within(self, limit_s):
+        """Whether the holder is closed; when it is not, waits up to limit_s
+        seconds for its close first. One bounded wait: the wait that holds a
+        simulation step back to the clock (StepPace), ended early only by
+        the close."""
+        with self._changed:
+            return self._changed.wait_for(lambda: self._closed, timeout=limit_s)
+
+
+class StepPace:
+    """Holds the simulation's steps back to the clock, so that what is shown
+    moves as fast as the real robot (see 5. in the text at the top).
+
+    `clock()` gives the time in seconds; `closed_within(seconds)` waits that
+    long at most and may return earlier (when the server is stopping). Both
+    are handed in: the scene gives time.monotonic and its frame holder's
+    closed_within, a test a clock of its own.
+
+    The one thing kept is `_due`: the clock time at which the simulated time
+    of the steps so far is over. step_ended() moves it on by what the step
+    simulated and waits until then. step_begins() starts a new count from
+    now when the last step's time has been over for longer than one step: the
+    program paused (it wrote, asked SAM 3, planned a path), and that pause
+    is not made up for by moving faster afterwards. A shorter gap is the
+    program's own work between two steps of one motion and a late return
+    from the wait; it is made up for, so that a motion of n steps takes n
+    steps' time and not a little more. When a step takes longer to compute
+    than it simulates, nothing waits and the motion is slower than the real
+    one."""
+
+    def __init__(self, clock, closed_within):
+        self._clock = clock
+        self._closed_within = closed_within
+        self._due = -math.inf
+
+    def step_begins(self, simulated_s):
+        """To be called before a step that simulates `simulated_s` seconds."""
+        now = self._clock()
+        if now - self._due > simulated_s:
+            self._due = now
+
+    def step_ended(self, simulated_s):
+        """To be called when that step is computed; returns when its
+        simulated time is over on the clock too."""
+        self._due += simulated_s
+        ahead = self._due - self._clock()
+        if ahead > 0:
+            self._closed_within(ahead)
+
 
 class LayoutSampler:
     """Stands where robosuite's Stack takes the cubes' places from at every
@@ -279,6 +364,7 @@ class DemoCubesScene(FrankaRobosuiteCubesLowLevel):
             raise RuntimeError("this process already holds the demo's cube scene; a second one was asked for with "
                                "other settings, and a trial on it would not run on the layout that was shown")
         self.frames = NewestFrame()
+        self.pace = StepPace(time.monotonic, self.frames.closed_within)
         self.order = check.DEMO_ORDERS[0]
         self._layout = None
         super().__init__(*args, **kwargs)
@@ -332,14 +418,20 @@ class DemoCubesScene(FrankaRobosuiteCubesLowLevel):
                                               height=self._render_height, depth=False)
         return frame[::-1]
 
-    def _record_frame(self):
-        """CaP-X's own recording, unchanged; when it recorded a frame (of its
-        own camera, for its trial video), a live picture of the same moment
-        goes to `frames`."""
-        recorded = len(self._frame_buffer)
-        super()._record_frame()
-        if len(self._frame_buffer) > recorded:
-            self.frames.put(self.observer_picture())
+    # ---- 5. the arm moves at the real robot's speed ----
+
+    def _do_robosuite_step(self, action):
+        """CaP-X's own step, unchanged; its end is held back until the clock
+        has caught up with the time it simulated, and then the live picture
+        of that moment goes to `frames` (see 5. in the text at the top). The
+        picture is rendered before the wait, so that rendering it does not
+        add to the step's time."""
+        simulated_s = self.robosuite_env.control_timestep
+        self.pace.step_begins(simulated_s)
+        super()._do_robosuite_step(action)
+        picture = self.observer_picture()
+        self.pace.step_ended(simulated_s)
+        self.frames.put(picture)
 
     # ---- 3. the check and the reward for the order asked ----
 

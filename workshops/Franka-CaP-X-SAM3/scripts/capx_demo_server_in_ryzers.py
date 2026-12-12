@@ -45,8 +45,10 @@ The demo's own addresses, all under /demo:
   picture). It is the picture for the person who watches, from a camera
   that shows the whole arm; it is not the camera the program and SAM 3 get
   (capx_demo_scene.py, 2.). The newest frame at once, then every newer
-  frame when the scene puts it (a frame at every drawn layout and whenever
-  CaP-X records a frame for its trial video). The stream's reader blocks
+  frame when the scene puts it (a frame at every drawn layout, at every
+  reset and after every step of the simulation; the steps are held back to
+  the clock, so that the arm moves at the real robot's speed and a motion
+  gives 20 frames per second: capx_demo_scene.py, 5.). The stream's reader blocks
   until a newer frame exists; a frame nobody fetched in time is replaced,
   not queued. Each part carries the frame's number in the header
   X-Frame-Number.

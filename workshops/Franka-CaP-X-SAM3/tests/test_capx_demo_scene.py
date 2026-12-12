@@ -8,7 +8,10 @@ with stand-ins, as tests/test_capx_franka_api_with_fixes.py does:
   capx/envs/simulators/robosuite_cubes.py at CaP-X commit 53e9966): it calls
   the viewer hook as its last step (:117), its reset resets the simulator
   and returns an observation and an info (:119-154), its _record_frame adds
-  a frame only while a trial records (robosuite_base.py:354-364), and its
+  a frame only while a trial records (robosuite_base.py:354-364), every
+  step goes through _do_robosuite_step, which hands the action to
+  robosuite's step (:131-138), _step_once records a frame at every fifth
+  step while a trial records (:140-156), and its
   reward and check ask the simulator (robosuite_cubes.py:191-197). Its
   render() gives a picture only in the thread of the last reset: robosuite
   builds a new render context at every reset and makes it current in that
@@ -24,6 +27,11 @@ with stand-ins, as tests/test_capx_franka_api_with_fixes.py does:
   table, it touches cubeB), the reward of :261-270 and the check of
   :496-497; its reset makes new cube objects, registers them with the
   sampler and places them where the sampler says (:377-379 and :420-427);
+  its step notes what it was given, and it names the time one step
+  simulates (control_timestep, robosuite/environments/base.py:207);
+- Clock for the clock and for the wait that holds a step back: a number
+  that moves on only when a test or a wait moves it, so no test waits for
+  real time;
 - Sampler for the sampler CaP-X gives robosuite's Stack
   (robosuite_cubes.py:103-114; robosuite/utils/placement_samplers.py:56-72
   and :221-309), with another layout at every call;
@@ -65,13 +73,23 @@ They prove:
   the places handed out last by the cubes' names, hands a kept layout out
   once with the cube objects of that reset, and fails on a layout that does
   not name a cube;
-- when CaP-X records a frame for its video, a live picture of that moment
-  goes to that holder and CaP-X's frame stays in CaP-X's own list; nothing
-  goes there when CaP-X records none;
+- every step of CaP-X's simulation is CaP-X's own step as CaP-X asks
+  robosuite for it, then a wait until the clock has caught up with the time
+  robosuite says the step simulated, then one live picture of that moment;
+  a drawn layout and a reset are not held back; CaP-X's recording of its
+  own frames is CaP-X's own function, records what it recorded before and
+  puts no live picture;
+- the pace: a motion of n steps takes n steps' time on the clock, with the
+  program's work between two steps and a late return from a wait made up
+  for; a pause is not made up for by moving faster afterwards; a step that
+  takes longer to compute than it simulates does not wait, a delay shorter
+  than one step is caught up and a longer one is not;
 - the holder gives a reader the newest frame once it is newer than the one
   the reader has, wakes a reader that waits, and answers None at its limit;
   it names the number of its newest frame, and a close wakes a reader that
-  waits without a limit and answers every later reader with None;
+  waits without a limit and answers every later reader with None; asked
+  whether it is closed it says so at once when it is and at its limit when
+  it is not, and a close ends that wait;
 - for red on green the simulator is asked as it stands; for green on red it
   is asked with the two cubes' names and body numbers exchanged, and has its
   own again afterwards, also when the question fails; a green cube standing
@@ -186,6 +204,15 @@ class World:
         # runs/camera-probe-1/job.log, "table top centre at [0. 0. 0.8]").
         self.table_offset = np.array([0.0, 0.0, 0.8])
         self.model_text_changes = []
+        # The time one step simulates: 1 / the control rate of 20 per second (robosuite/environments/base.py:100 and :207).
+        self.control_timestep = 0.05
+        self.steps = []
+        self.on_step = None
+
+    def step(self, action, skip_render_images=False):
+        self.steps.append((action, skip_render_images))
+        if self.on_step is not None:
+            self.on_step()
 
     def set_xml_processor(self, processor):
         # robosuite keeps them in a list and gives each the model text before a simulation is
@@ -230,6 +257,8 @@ class CapxCubes:
         self._render_width, self._render_height = 512, 512  # robosuite_base.py:57-58
         self._frame_buffer = []
         self._record_frames = False
+        self._sim_step_count = 0
+        self._subsample_rate = 5  # robosuite_base.py:38 and :71
         self.draws = 0
         self.robosuite_env = World()
         self.viewer_asked = []
@@ -255,6 +284,21 @@ class CapxCubes:
         if not self._record_frames:
             return
         self._frame_buffer.append(("recorded", len(self._frame_buffer)))
+
+    def _do_robosuite_step(self, action):
+        # robosuite_base.py:131-138, without a viewer: robosuite renders its own camera pictures
+        # only for a step whose frame CaP-X records.
+        if self._record_frames and self._sim_step_count % self._subsample_rate == 0:
+            self.robosuite_env.step(action)
+        else:
+            self.robosuite_env.step(action, skip_render_images=True)
+
+    def _step_once(self):
+        # robosuite_base.py:140-156, without a viewer.
+        self._do_robosuite_step("action")
+        if self._record_frames and self._sim_step_count % self._subsample_rate == 0:
+            self._record_frame()
+        self._sim_step_count += 1
 
     def compute_reward(self):
         return self.robosuite_env.reward(action=None)
@@ -326,6 +370,41 @@ def live(resets):
     """The live picture after so many resets of the stand-in simulator: the
     observer camera's picture, turned upright (top row first)."""
     return [("top row", SCENE.OBSERVER_CAMERA, resets), ("bottom row", SCENE.OBSERVER_CAMERA, resets)]
+
+
+class Clock:
+    """Stand-in for the clock and for the wait that holds a step back (see
+    the text at the top). wait() notes how long it was asked to wait, moves
+    the time on by that and by `late_s` (a wait that returns late), and
+    answers "not closed"."""
+
+    def __init__(self):
+        self.now_s = 1000.0
+        self.waits = []
+        self.late_s = 0.0
+        self.at_wait = None
+
+    def now(self):
+        return self.now_s
+
+    def passes(self, seconds):
+        self.now_s += seconds
+
+    def wait(self, seconds):
+        if self.at_wait is not None:
+            self.at_wait()
+        self.waits.append(round(seconds, 6))
+        self.now_s += seconds + self.late_s
+        return False
+
+
+def paced_scene(step_takes_s=0.004):
+    """A scene whose pace runs on a Clock, and that clock; computing one
+    step of the stand-in simulator takes `step_takes_s` seconds on it."""
+    scene, clock = new_scene(), Clock()
+    scene.pace = SCENE.StepPace(clock.now, clock.wait)
+    scene.robosuite_env.on_step = lambda: clock.passes(step_takes_s)
+    return scene, clock
 
 
 class RegistrationTest(unittest.TestCase):
@@ -464,19 +543,133 @@ class LayoutSamplerTest(unittest.TestCase):
             self.sampler.sample()
 
 
-class FrameTest(unittest.TestCase):
-    def test_when_capx_records_a_frame_a_live_picture_goes_to_the_holder_and_nothing_when_it_records_none(self):
-        scene = new_scene()
-        scene.reset()  # its live picture is frame 1
-        scene._record_frame()
-        self.assertIsNone(scene.frames.after(1, 0))
+class StepTest(unittest.TestCase):
+    def test_every_step_is_capx_own_then_held_back_to_the_clock_and_then_shown(self):
+        scene, clock = paced_scene()
+        world = scene.robosuite_env
+        scene.draw_scene()
+        scene.reset()  # the live pictures 1 and 2
+        # A drawn layout and a reset are not held back.
+        self.assertEqual(clock.waits, [])
+        shown_at_wait = []
+        clock.at_wait = lambda: shown_at_wait.append(scene.frames.number)
+        began = clock.now_s
+        for _ in range(3):
+            scene._step_once()
+        # CaP-X's own step ran each time, asked of robosuite as CaP-X asks when it records no frame.
+        self.assertEqual(world.steps, [("action", True)] * 3)
+        # Computing a step took 0.004 s of the 0.05 s it simulates: each waited for the rest ...
+        self.assertEqual(clock.waits, [0.046, 0.046, 0.046])
+        self.assertAlmostEqual(clock.now_s - began, 3 * 0.05, places=9)
+        # ... and put its live picture after the wait, not before: one picture per step.
+        self.assertEqual(shown_at_wait, [2, 3, 4])
+        self.assertEqual(scene.frames.after(4, 0), (5, live(2)))
+
+    def test_the_time_one_step_simulates_is_the_one_robosuite_names(self):
+        scene, clock = paced_scene()
+        scene.reset()
+        scene.robosuite_env.control_timestep = 0.1
+        scene._step_once()
+        self.assertEqual(clock.waits, [0.096])
+
+    def test_capx_recording_of_its_own_frames_is_capx_own_and_puts_no_live_picture(self):
+        self.assertIs(SCENE.DemoCubesScene._record_frame, CapxCubes._record_frame)
+        scene, clock = paced_scene()
+        scene.reset()  # the live picture 1
         scene._record_frames = True
         scene._record_frame()
-        scene._record_frame()
-        # CaP-X's frames, of its own camera, stay in its own list as CaP-X recorded them ...
-        self.assertEqual(scene._frame_buffer, [("recorded", 0), ("recorded", 1)])
-        # ... and each of them put one live picture.
-        self.assertEqual(scene.frames.after(1, 0), (3, live(1)))
+        self.assertEqual(scene.frames.number, 1)
+        for _ in range(6):
+            scene._step_once()
+        # CaP-X recorded its frames as before: the one asked for, and one at the first and the sixth step ...
+        self.assertEqual(scene._frame_buffer, [("recorded", 0), ("recorded", 1), ("recorded", 2)])
+        # ... with robosuite's own pictures rendered for those two steps alone ...
+        self.assertEqual([skipped for _, skipped in scene.robosuite_env.steps], [False, True, True, True, True, False])
+        # ... and the live pictures are one per step, six.
+        self.assertEqual(scene.frames.number, 7)
+        self.assertEqual(len(clock.waits), 6)
+
+
+class PaceTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.pace = SCENE.StepPace(self.clock.now, self.clock.wait)
+
+    def step(self, takes_s, simulates_s=0.05):
+        self.pace.step_begins(simulates_s)
+        self.clock.passes(takes_s)
+        self.pace.step_ended(simulates_s)
+
+    def test_a_motion_of_n_steps_takes_n_steps_time_on_the_clock(self):
+        began = self.clock.now_s
+        for _ in range(20):
+            self.step(0.004)
+            self.clock.passes(0.001)  # the program's own work before its next step
+        # The first step waits for the rest of its time, each later one also makes up for that work.
+        self.assertEqual(self.clock.waits, [0.046] + [0.045] * 19)
+        self.assertAlmostEqual(self.clock.now_s - began, 20 * 0.05 + 0.001, places=9)
+
+    def test_a_wait_that_returns_late_is_made_up_for_by_the_next_one(self):
+        self.clock.late_s = 0.002
+        began = self.clock.now_s
+        for _ in range(10):
+            self.step(0.004)
+        self.assertEqual(self.clock.waits, [0.046] + [0.044] * 9)
+        self.assertAlmostEqual(self.clock.now_s - began, 10 * 0.05 + 0.002, places=9)
+
+    def test_a_pause_is_not_made_up_for_by_moving_faster_afterwards(self):
+        self.step(0.004)
+        self.clock.passes(2.0)  # the program writes, asks SAM 3 or plans a path
+        began = self.clock.now_s
+        for _ in range(3):
+            self.step(0.004)
+        # The motion after the pause takes its full time again, from its first step on.
+        self.assertEqual(self.clock.waits, [0.046] * 4)
+        self.assertAlmostEqual(self.clock.now_s - began, 3 * 0.05, places=9)
+
+    def test_a_step_slower_than_the_clock_does_not_wait_and_only_a_short_delay_is_caught_up(self):
+        self.step(0.07)  # 0.02 s longer than it simulates
+        self.assertEqual(self.clock.waits, [])
+        self.step(0.004)  # catches the 0.02 s up
+        self.assertEqual(self.clock.waits, [0.026])
+        self.step(0.2)  # 0.15 s longer than it simulates: more than one step
+        self.step(0.004)  # not caught up: this step takes its own full time
+        self.assertEqual(self.clock.waits, [0.026, 0.046])
+
+    def test_the_time_a_step_simulates_is_the_one_given(self):
+        self.step(0.004, simulates_s=0.25)
+        self.assertEqual(self.clock.waits, [0.246])
+
+
+class FrameTest(unittest.TestCase):
+    def test_the_scenes_pace_runs_on_the_clock_and_waits_on_the_close_of_its_frame_holder(self):
+        scene = new_scene()
+        self.assertIsInstance(scene.pace, SCENE.StepPace)
+        self.assertIs(scene.pace._clock, SCENE.time.monotonic)
+        self.assertEqual(scene.pace._closed_within, scene.frames.closed_within)
+
+    def test_the_holder_says_whether_it_is_closed_at_its_limit_and_at_once_when_it_is(self):
+        frames = SCENE.NewestFrame()
+        self.assertFalse(frames.closed_within(0))
+        frames.close()
+        # At once, whatever the limit: a stopping server is not held up by a step's wait.
+        self.assertTrue(frames.closed_within(1000.0))
+
+    def test_a_close_ends_the_wait_of_a_step_that_is_held_back(self):
+        frames = SCENE.NewestFrame()
+        waiting, got = threading.Event(), []
+
+        def held_back():
+            waiting.set()
+            got.append(frames.closed_within(10))
+
+        thread = threading.Thread(target=held_back)
+        thread.start()
+        self.assertTrue(waiting.wait(10))
+        frames.close()
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(got, [True])
 
     def test_the_live_picture_is_the_observer_cameras_in_capx_picture_size_and_upright(self):
         scene = new_scene()
