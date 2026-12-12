@@ -40,13 +40,16 @@ The demo's own addresses, all under /demo:
   that moment does the same reset and no more.
 - GET /demo/scene says whether a drawn layout waits for a trial, whether a
   trial runs, and the number of the newest camera frame.
-- GET /demo/camera is the simulation's camera as a stream of JPEG pictures
+- GET /demo/camera is the scene's live picture as a stream of JPEG pictures
   (multipart/x-mixed-replace, the form a browser's <img> shows as a moving
-  picture): the newest frame at once, then every newer frame when the scene
-  puts it (a frame at every drawn layout and at every frame CaP-X records
-  for its trial video). The stream's reader blocks until a newer frame
-  exists; a frame nobody fetched in time is replaced, not queued. Each part
-  carries the frame's number in the header X-Frame-Number.
+  picture). It is the picture for the person who watches, from a camera
+  that shows the whole arm; it is not the camera the program and SAM 3 get
+  (capx_demo_scene.py, 2.). The newest frame at once, then every newer
+  frame when the scene puts it (a frame at every drawn layout and whenever
+  CaP-X records a frame for its trial video). The stream's reader blocks
+  until a newer frame exists; a frame nobody fetched in time is replaced,
+  not queued. Each part carries the frame's number in the header
+  X-Frame-Number.
 
 CaP-X's 3D viewer is not started (the scene class answers CaP-X's hook for
 it); this file checks that and refuses to start if the scene has one.

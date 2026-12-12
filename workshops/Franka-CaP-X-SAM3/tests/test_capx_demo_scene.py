@@ -14,6 +14,10 @@ with stand-ins, as tests/test_capx_franka_api_with_fixes.py does:
   builds a new render context at every reset and makes it current in that
   thread alone (robosuite/environments/base.py:338-340,
   robosuite/utils/binding_utils.py:83-84);
+- Sim for robosuite's simulator object, of which the scene uses render()
+  (binding_utils.py:1106): the picture of the camera named, bottom row
+  first as MuJoCo gives it, only in the thread of the last reset, and it
+  notes what was asked;
 - World for robosuite's Stack: staged_rewards with the three conditions of
   robosuite/environments/manipulation/stack.py:283-316 (the cube called
   cubeA is not in the gripper, its center is more than 0.04 m above the
@@ -35,7 +39,11 @@ They prove:
   cubes placed where that layout has them and no new random layout asked of
   CaP-X's sampler; the layout is used once; a reset without one places the
   cubes at random as CaP-X's does; every reset and every drawn layout puts
-  one frame into the holder of the newest frame;
+  one live picture into the holder of the newest frame;
+- the live picture is the one of the observer camera (robosuite's camera
+  beside the table), asked for in CaP-X's picture size without depth and
+  turned upright; CaP-X's own render() and its recorded frames are not used
+  for it and not changed by it;
 - a trial that resets in its own thread can render there although the
   layout was drawn in another thread (the fault of the run
   demo-20261212-125027, trial 1), and a new layout can be drawn in the
@@ -44,8 +52,9 @@ They prove:
   the places handed out last by the cubes' names, hands a kept layout out
   once with the cube objects of that reset, and fails on a layout that does
   not name a cube;
-- a frame CaP-X records goes to that holder, and nothing goes there when
-  CaP-X records none;
+- when CaP-X records a frame for its video, a live picture of that moment
+  goes to that holder and CaP-X's frame stays in CaP-X's own list; nothing
+  goes there when CaP-X records none;
 - the holder gives a reader the newest frame once it is newer than the one
   the reader has, wakes a reader that waits, and answers None at its limit;
   it names the number of its newest frame, and a close wakes a reader that
@@ -125,10 +134,26 @@ class Sampler:
                 for index, cube in enumerate(self.mujoco_objects)}
 
 
+class Sim:
+    """Stand-in for robosuite's simulator object (see the text at the top)."""
+
+    def __init__(self, world):
+        self.world = world
+        self.asked = []
+
+    def render(self, width=None, height=None, *, camera_name=None, depth=False):
+        if threading.get_ident() != self.world.render_thread:
+            raise AssertionError("a picture was asked for in another thread than the one of the last reset")
+        self.asked.append((camera_name, width, height, depth))
+        return [("bottom row", camera_name, self.world.resets), ("top row", camera_name, self.world.resets)]
+
+
 class World:
     """Stand-in for robosuite's Stack (see the text at the top)."""
 
     def __init__(self):
+        self.sim = Sim(self)
+        self.resets = 0
         self.cubeA, self.cubeB = "red", "green"
         self.cubeA_body_id, self.cubeB_body_id = RED, GREEN
         # Each cube's center above the table as it lies there (half sides 0.02 and 0.025, stack.py:179-180).
@@ -144,6 +169,7 @@ class World:
         self.render_thread = None
 
     def reset(self):
+        self.resets += 1
         self.cubes = [Cube("cubeA"), Cube("cubeB")]
         self.placement_initializer.reset()
         self.placement_initializer.add_objects(self.cubes)
@@ -177,6 +203,7 @@ class CapxCubes:
     def __init__(self, controller_cfg="panda_joint_ctrl.json", max_steps=1500, seed=None, viser_debug=False,
                  privileged=False, enable_render=False):
         self.built_with = {"viser_debug": viser_debug, "privileged": privileged, "enable_render": enable_render}
+        self._render_width, self._render_height = 512, 512  # robosuite_base.py:57-58
         self._frame_buffer = []
         self._record_frames = False
         self.draws = 0
@@ -271,6 +298,12 @@ def new_scene(**settings):
     return SCENE.DemoCubesScene(**settings)
 
 
+def live(resets):
+    """The live picture after so many resets of the stand-in simulator: the
+    observer camera's picture, turned upright (top row first)."""
+    return [("top row", SCENE.OBSERVER_CAMERA, resets), ("bottom row", SCENE.OBSERVER_CAMERA, resets)]
+
+
 class RegistrationTest(unittest.TestCase):
     def test_the_scene_is_registered_under_the_name_the_settings_use(self):
         self.assertEqual(REGISTERED, {check.DEMO_SCENE: SCENE.DemoCubesScene})
@@ -305,7 +338,7 @@ class LayoutTest(unittest.TestCase):
         self.assertTrue(scene.scene_waits())
         # .samples is CaP-X's sampler's count of the layouts it drew.
         self.assertEqual((scene.draws, world.placement_initializer.samples), (1, 1))
-        self.assertEqual(scene.frames.after(0, 0), (1, ("picture", 1, 0)))
+        self.assertEqual(scene.frames.after(0, 0), (1, live(1)))
         observation, info = scene.reset(seed=5)
         # CaP-X's reset ran again: a new simulation with new cube objects, placed where the layout
         # shown has them, and CaP-X's sampler was not asked for a new layout.
@@ -316,7 +349,7 @@ class LayoutTest(unittest.TestCase):
         self.assertIsNot(world.cubes[0], shown_cubes[0])
         self.assertEqual(info, {"task_prompt": "Place the primary cube on top of the secondary cube."})
         self.assertFalse(scene.scene_waits())
-        self.assertEqual(scene.frames.after(1, 0), (2, ("picture", 2, 0)))
+        self.assertEqual(scene.frames.after(1, 0), (2, live(2)))
         # The layout is used once: the reset after it places the cubes at random again.
         observation, _ = scene.reset()
         self.assertEqual((scene.draws, world.placement_initializer.samples), (3, 2))
@@ -332,25 +365,28 @@ class LayoutTest(unittest.TestCase):
 
         def trial():
             observation, _ = scene.reset()
-            got.append((observation["cubes"], scene.render()))
+            got.append((observation["cubes"], scene.render(), scene.observer_picture()))
 
         thread = threading.Thread(target=trial)
         thread.start()
         thread.join(10)
-        self.assertEqual(got, [(shown, ("picture", 2, 0))])
-        # The stand-in does refuse a picture in this thread now, as robosuite's renderer would give none.
-        with self.assertRaises(AssertionError):
-            scene.render()
+        self.assertEqual(got, [(shown, ("picture", 2, 0), live(2))])
+        # The trial's reset put its live picture, taken in the trial's thread.
+        self.assertEqual(scene.frames.after(1, 0), (2, live(2)))
+        # The stand-ins do refuse a picture in this thread now, as robosuite's renderer would give none.
+        for picture in (scene.render, scene.observer_picture):
+            with self.assertRaises(AssertionError):
+                picture()
         # A new layout after the trial, drawn in this thread again.
         scene.draw_scene()
-        self.assertEqual(scene.frames.after(2, 0), (3, ("picture", 3, 0)))
+        self.assertEqual(scene.frames.after(2, 0), (3, live(3)))
 
     def test_a_reset_without_a_waiting_layout_places_the_cubes_at_random_as_capx_does_and_shows_it(self):
         scene = new_scene()
         observation, _ = scene.reset(seed=3)
         self.assertEqual((observation["layout"], scene.draws, scene.robosuite_env.placement_initializer.samples), (1, 1, 1))
         self.assertEqual(observation["cubes"], scene.robosuite_env.placed)
-        self.assertEqual(scene.frames.after(0, 0), (1, ("picture", 1, 0)))
+        self.assertEqual(scene.frames.after(0, 0), (1, live(1)))
         self.assertFalse(scene.scene_waits())
 
     def test_drawing_twice_keeps_the_last_layout(self):
@@ -405,15 +441,30 @@ class LayoutSamplerTest(unittest.TestCase):
 
 
 class FrameTest(unittest.TestCase):
-    def test_a_frame_capx_records_goes_to_the_holder_and_nothing_when_it_records_none(self):
+    def test_when_capx_records_a_frame_a_live_picture_goes_to_the_holder_and_nothing_when_it_records_none(self):
         scene = new_scene()
+        scene.reset()  # its live picture is frame 1
         scene._record_frame()
-        self.assertIsNone(scene.frames.after(0, 0))
+        self.assertIsNone(scene.frames.after(1, 0))
         scene._record_frames = True
         scene._record_frame()
         scene._record_frame()
+        # CaP-X's frames, of its own camera, stay in its own list as CaP-X recorded them ...
         self.assertEqual(scene._frame_buffer, [("recorded", 0), ("recorded", 1)])
-        self.assertEqual(scene.frames.after(0, 0), (2, ("recorded", 1)))
+        # ... and each of them put one live picture.
+        self.assertEqual(scene.frames.after(1, 0), (3, live(1)))
+
+    def test_the_live_picture_is_the_observer_cameras_in_capx_picture_size_and_upright(self):
+        scene = new_scene()
+        scene.draw_scene()
+        asked = scene.robosuite_env.sim.asked
+        # robosuite's name for the camera beside the table (models/assets/arenas/table_arena.xml:49).
+        self.assertEqual(SCENE.OBSERVER_CAMERA, "sideview")
+        self.assertEqual(asked, [("sideview", 512, 512, False)])
+        self.assertEqual(scene.observer_picture(), [("top row", "sideview", 1), ("bottom row", "sideview", 1)])
+        # CaP-X's own picture, of its own camera, is not what the live picture is made of.
+        self.assertEqual(scene.render(), ("picture", 1, 0))
+        self.assertEqual(len(asked), 2)
 
     def test_the_holder_keeps_the_newest_frame_only(self):
         frames = SCENE.NewestFrame()

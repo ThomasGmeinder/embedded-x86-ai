@@ -12,6 +12,9 @@ They prove:
 - the composed picture has the fixed size, the camera's frame fills the first
   tile and the picture a step logged fills the second, and it comes out as a
   JPEG;
+- the live tile's caption says that its picture is for the person who watches
+  and is not the robot's camera, the tile beside it is announced as the
+  robot's camera, and both captions fit the tile's width uncut;
 - the picture a step logged is shown as it was logged while the run is under
   way; once the run is over (complete, failed or stopped) it is darkened and
   its caption says "earlier", and the logged picture itself is not changed.
@@ -24,7 +27,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 WORKSHOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WORKSHOP / "src"))
@@ -32,8 +35,8 @@ sys.path.insert(0, str(WORKSHOP / "src"))
 from franka_capx_sam3 import demo_console as console  # noqa: E402
 from franka_capx_sam3.demo_console import (  # noqa: E402
     CHECK, COMMAND, COMPLETE, ERROR, PROGRAM, ROBOT, SCENE, STOPPED_RUN,
-    CameraView, Snapshot, Step, VoiceLevel, compose, jpeg, program_lines, stage_line, stage_states, step_line,
-    step_picture, voice_state,
+    CameraView, Snapshot, Step, VoiceLevel, compose, jpeg, live_caption, program_lines, stage_line, stage_states,
+    step_line, step_picture, voice_state,
 )
 
 
@@ -139,7 +142,19 @@ class TheComposedPicture(unittest.TestCase):
         self.assertEqual(step_picture(snapshot), (self.CAPTION, logged, console.CYAN))
         # Before any step logged a picture: no picture, and the caption says what will be shown.
         caption, shown, _ = step_picture(Snapshot(status="running", stage=PROGRAM))
-        self.assertEqual((caption, shown), ("SAM 3: the mask of the cube the program asks for", None))
+        self.assertEqual((caption, shown), ("ROBOT'S CAMERA: what SAM 3 gets, with its mask", None))
+
+    def test_the_live_tile_says_that_its_picture_is_for_the_watcher_and_not_the_robots_camera(self):
+        self.assertEqual(live_caption(CameraView(number=7)),
+                         ("LIVE view for you (not the robot's camera), frame 7", "no live picture yet", console.TEXT))
+        self.assertEqual(live_caption(CameraView(number=7, error="the server ended the camera stream")),
+                         ("LIVE view for you: ended (the server ended the camera stream)", "no live picture",
+                          console.RED))
+        # Both tiles' standing captions fit the tile uncut, the live one up to a five-digit frame number.
+        draw, room = ImageDraw.Draw(Image.new("RGB", (8, 8))), console.TILE - 16
+        for caption in (live_caption(CameraView(number=99999))[0], step_picture(Snapshot(status="x"))[0]):
+            self.assertLessEqual(draw.textlength(caption, font=console.SMALL), room, caption)
+            self.assertEqual(console._fit(draw, caption, console.SMALL, room), caption)
 
     def test_once_the_run_is_over_the_steps_picture_is_darkened_and_called_earlier(self):
         logged = Image.new("RGB", (512, 512), self.BLUE)

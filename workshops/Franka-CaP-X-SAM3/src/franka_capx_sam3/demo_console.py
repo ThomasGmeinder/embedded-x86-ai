@@ -13,9 +13,13 @@ the clock and the camera's newest frame, and returns one picture.
   4 robot (the program runs: it asks SAM 3 where the cubes are and moves the
     arm; no new program is written while it runs),
   5 check (the simulation's own rule says whether the cube is stacked).
-- Left, the simulation's camera, live, and beside it the newest picture a
-  step of the program logged: the camera frame the program gave to SAM 3,
-  with the mask SAM 3 found for the cube asked for. That picture shows the
+- Left, a live view of the simulation for the person who watches: a camera
+  that shows the whole arm. The program never gets that picture, and the
+  caption says so. Beside it, the robot's camera: the newest picture a step
+  of the program logged, which is the camera frame the program gave to
+  SAM 3, with the mask SAM 3 found for the cube asked for. (The robot's
+  camera looks down on the table from across it; the arm at its start pose
+  is above that picture's edge.) That picture shows the
   scene at that step. Once the run is over it is darkened and its caption
   says "earlier", so that it is not taken for the scene as the run left it
   (a program may ask SAM 3 for the second cube while the arm holds the first).
@@ -231,13 +235,24 @@ def _tile(image: Image.Image, draw: ImageDraw.ImageDraw, x: int, caption: str, p
     image.paste(fitted, (x + (TILE - fitted.width) // 2, top + (TILE - fitted.height) // 2))
 
 
+def live_caption(camera: CameraView) -> tuple[str, str, tuple]:
+    """(caption, the line shown while there is no picture, the caption's colour) of the live
+    tile. The caption says whom the picture is for: it comes from a camera that shows the whole
+    arm, and the program and SAM 3 never get it. (Which camera that is, the demo's server
+    decides; this text does not name it.)"""
+    if camera.error:
+        return f"LIVE view for you: ended ({camera.error})", "no live picture", RED
+    return f"LIVE view for you (not the robot's camera), frame {camera.number}", "no live picture yet", TEXT
+
+
 def step_picture(snapshot: Snapshot) -> tuple[str, Image.Image | None, tuple]:
-    """(caption, picture, the caption's colour) of the tile beside the camera. While the run is
+    """(caption, picture, the caption's colour) of the tile beside the live one. While the run is
     under way: the newest picture a step logged, as it was logged. Once the run is over, in
     whatever way: the same picture darkened, and the caption says that it is from earlier. The
-    picture shows the scene at its step, not the scene as the run left it."""
+    picture shows the scene at its step, not the scene as the run left it. Before a step logged
+    one, the caption says what will stand there: the robot's camera, the picture SAM 3 gets."""
     if snapshot.picture is None:
-        return snapshot.picture_text or "SAM 3: the mask of the cube the program asks for", None, TEXT
+        return snapshot.picture_text or "ROBOT'S CAMERA: what SAM 3 gets, with its mask", None, TEXT
     text = snapshot.picture_text or "a step of the program"
     if snapshot.over:
         return f"earlier, at {text}", ImageEnhance.Brightness(snapshot.picture).enhance(PAST_BRIGHTNESS), DIM
@@ -368,12 +383,8 @@ def compose(snapshot: Snapshot, transcript: tuple, voice: VoiceLevel, now: float
     image = Image.new("RGB", FRAME_SIZE, BACK)
     draw = ImageDraw.Draw(image)
     _strip(draw, snapshot, now)
-    if camera.error:
-        _tile(image, draw, 0, f"LIVE CAMERA of the simulation: ended ({camera.error})", camera.picture,
-              "no camera frame", RED)
-    else:
-        _tile(image, draw, 0, f"LIVE CAMERA of the simulation, frame {camera.number}", camera.picture,
-              "no camera frame yet")
+    caption, missing, colour = live_caption(camera)
+    _tile(image, draw, 0, caption, camera.picture, missing, colour)
     caption, logged, colour = step_picture(snapshot)
     _tile(image, draw, TILE, caption, logged, "no picture yet: the program has not asked SAM 3", colour)
     _program(draw, snapshot)

@@ -32,12 +32,29 @@ Nothing of CaP-X is edited.
    sampler there (robosuite_cubes.py:103-114). LayoutSampler stands in front
    of that sampler: CaP-X's sampler stays the one place that draws a layout.
 
-2. The newest camera frame. Every frame CaP-X records for its trial video
-   (_record_frame, capx/envs/simulators/robosuite_base.py:354-364, every
-   fifth simulator step while a trial records) and one frame at every drawn
-   layout is put into `frames`, which holds only the newest one. A reader
-   blocks there until a newer frame exists; a frame nobody fetched is
-   replaced, never queued.
+2. The newest live picture, for the person who watches. It is NOT the
+   program's camera. CaP-X has one camera, robot0_robotview, for what its
+   program gets (and so for what SAM 3 gets) and for its trial video
+   (capx/envs/simulators/robosuite_base.py:53-54). robosuite 1.5.1 puts
+   that camera 1.0 m in front of the robot's base and 0.4 m above it,
+   looking back down on the table (models/assets/robots/panda/robot.xml:135).
+   At the arm's start pose it shows the table and the cubes and not the arm,
+   which stands above the picture's upper edge; it shows the arm once the
+   arm is over the table (pictures in runs/camera-probe-1, 12 December 2026).
+   The live picture is taken with OBSERVER_CAMERA instead, a camera
+   robosuite's table scene already has (models/assets/arenas/
+   table_arena.xml:49), which shows the whole arm and the table from the
+   side. It is rendered with the call CaP-X renders its own pictures with
+   (robosuite_base.py:358-364), in the same thread. A render names its
+   camera at every call (robosuite/utils/binding_utils.py:141-146), so the
+   next picture of CaP-X's camera is what it would have been: CaP-X's
+   camera, its video frames and what SAM 3 gets are not changed. One such
+   picture took 0.8 to 0.9 ms (runs/camera-probe-1/job.log).
+   A live picture is made whenever CaP-X records a frame for its trial video
+   (_record_frame, robosuite_base.py:354-364, every fifth simulator step
+   while a trial records) and at every drawn layout, and put into `frames`,
+   which holds only the newest one. A reader blocks there until a newer
+   picture exists; a picture nobody fetched is replaced, never queued.
 
 3. The check and the reward for the order asked. robosuite's Stack has one
    function for both, staged_rewards() (robosuite/environments/manipulation/
@@ -65,7 +82,7 @@ Nothing of CaP-X is edited.
    class has its own hook for the viewer, _init_viser_debug, "Call at end of
    subclass __init__" (robosuite_base.py:97-110; called at
    robosuite_cubes.py:117). This class answers the hook with "no viewer".
-   The demo shows the simulation's camera instead (2. above). Every place in
+   The demo shows a camera of the simulation instead (2. above). Every place in
    CaP-X that uses the viewer asks first whether there is one
    (robosuite_base.py:134, :151, :166 and :201).
 
@@ -85,6 +102,10 @@ import capx_stack_check_config as check
 # robosuite's names for the cube that is stacked and the cube below, and the
 # numbers of their bodies (stack.py:284-285, :294 and :312).
 ROLE_NAMES = (("cubeA", "cubeB"), ("cubeA_body_id", "cubeB_body_id"))
+
+# The camera of the live picture (see 2. in the text at the top): robosuite's
+# name for the camera beside the table. The one place that names it.
+OBSERVER_CAMERA = "sideview"
 
 
 class NewestFrame:
@@ -192,18 +213,18 @@ class DemoCubesScene(FrankaRobosuiteCubesLowLevel):
 
     def draw_scene(self):
         """A new random layout, drawn by CaP-X's reset() and kept for the
-        next trial; its picture goes to `frames`."""
+        next trial; its live picture goes to `frames`."""
         super().reset()
         self._layout = self._sampler.drawn
-        self.frames.put(self.render())
+        self.frames.put(self.observer_picture())
 
     def scene_waits(self):
         """Whether a drawn layout waits for a trial."""
         return self._layout is not None
 
     def reset(self, *, seed=None, options=None):
-        """CaP-X's reset(), in the caller's thread, and a frame of what it
-        left. With a layout waiting, the cubes are placed where that layout
+        """CaP-X's reset(), in the caller's thread, and a live picture of what
+        it left. With a layout waiting, the cubes are placed where that layout
         has them; without one, at random as CaP-X does. (CaP-X's reset does
         not use the seed for the layout either: the cubes are placed by
         robosuite's own random numbers, robosuite_cubes.py:113 and :125.)"""
@@ -211,16 +232,28 @@ class DemoCubesScene(FrankaRobosuiteCubesLowLevel):
             layout, self._layout = self._layout, None
             self._sampler.repeat(layout)
         result = super().reset(seed=seed, options=options)
-        self.frames.put(self.render())
+        self.frames.put(self.observer_picture())
         return result
 
-    # ---- 2. the newest camera frame ----
+    # ---- 2. the newest live picture ----
+
+    def observer_picture(self):
+        """The scene as OBSERVER_CAMERA sees it now: CaP-X's picture size,
+        and upright as CaP-X turns its own pictures (MuJoCo gives the bottom
+        row first, robosuite_base.py:364). To be called in the thread of the
+        simulation's last reset, like every render (see 1. at the top)."""
+        frame = self.robosuite_env.sim.render(camera_name=OBSERVER_CAMERA, width=self._render_width,
+                                              height=self._render_height, depth=False)
+        return frame[::-1]
 
     def _record_frame(self):
+        """CaP-X's own recording, unchanged; when it recorded a frame (of its
+        own camera, for its trial video), a live picture of the same moment
+        goes to `frames`."""
         recorded = len(self._frame_buffer)
         super()._record_frame()
         if len(self._frame_buffer) > recorded:
-            self.frames.put(self._frame_buffer[-1])
+            self.frames.put(self.observer_picture())
 
     # ---- 3. the check and the reward for the order asked ----
 
