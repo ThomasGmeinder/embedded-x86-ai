@@ -53,8 +53,10 @@ They prove:
   distance and height, facing that line as before; it changes no other
   camera; an angle of the other sign turns it to its left; robosuite's front
   camera looks at the robot from the front, and the turned one stands in
-  front of the robot's right side; a model text without that camera, or
-  with two of them, is refused;
+  front of the robot's right side; the same change gives that camera, and
+  no other, an opening angle of 39.5 degrees, which enlarges the picture
+  1.154 times against the 45 degrees it has; a model text without that
+  camera, or with two of them, is refused;
 - a trial that resets in its own thread can render there although the
   layout was drawn in another thread (the fault of the run
   demo-20261212-125027, trial 1), and a new layout can be drawn in the
@@ -641,6 +643,26 @@ class ObserverCameraTest(unittest.TestCase):
         np.testing.assert_allclose(new_place, [1.1314, -1.1314, 1.45], atol=0.0001)
         self.assertGreater(float(new_looks[1]), 0.5)
         self.assertLess(float(new_looks[0]), -0.5)
+
+    def test_the_picture_is_enlarged_slightly_by_a_narrower_opening_angle_of_the_observer_camera_alone(self):
+        def opening_angles(model_text):
+            return {camera.get("name"): camera.get("fovy") for camera in ElementTree.fromstring(model_text).iter("camera")}
+
+        # robosuite's table cameras name no opening angle: they have MuJoCo's 45 degrees
+        # (runs/camera-probe-1/job.log, "frontview: ... vertical field of view 45.0 degrees").
+        self.assertEqual(set(opening_angles(MODEL_TEXT).values()), {None})
+        self.assertEqual(SCENE.OBSERVER_FOVY_DEG, 39.5)
+        after = opening_angles(SCENE.observer_moved(MODEL_TEXT, (0.0, 0.0)))
+        self.assertEqual(after.pop(SCENE.OBSERVER_CAMERA), "39.5")
+        self.assertEqual(set(after.values()), {None})
+        # What the scene registered gives the same angle.
+        registered = opening_angles(new_scene().robosuite_env.model_text_changes[0](MODEL_TEXT))
+        self.assertEqual(registered[SCENE.OBSERVER_CAMERA], "39.5")
+        # A narrower angle enlarges the picture about its centre by the ratio of the half angles' tangents.
+        enlarged = math.tan(math.radians(45.0 / 2)) / math.tan(math.radians(SCENE.OBSERVER_FOVY_DEG / 2))
+        self.assertAlmostEqual(enlarged, 1.154, places=3)
+        # Another angle asked for is the one written, as a number MuJoCo reads.
+        self.assertEqual(opening_angles(SCENE.observer_moved(MODEL_TEXT, (0.0, 0.0), fovy_deg=30))[SCENE.OBSERVER_CAMERA], "30.0")
 
     def test_a_model_text_without_that_camera_or_with_two_of_them_is_refused(self):
         line = MODEL_TEXT.splitlines()[2]

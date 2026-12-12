@@ -53,12 +53,19 @@ Nothing of CaP-X is edited.
    itself travels to its left, to a place in front of the robot's right
    side. (Two earlier versions used robosuite's camera beside the table,
    first carried to its left, then turned to its left; the user rejected
-   both.) Where a camera
-   stands is held by robosuite's model text; robosuite hands that text to
+   both.) The picture is enlarged a little by a narrower opening angle of
+   that camera, OBSERVER_FOVY_DEG degrees in place of the 45 it has, so
+   that the table top and the whole arm just fit into it (the user's wish
+   of 12 December 2026: "zoom in slightly so that full table and full arm
+   are just visible (at the edge of the image)"; measured in
+   runs/zoom-check-1). Where a camera
+   stands and how wide it opens is held by robosuite's model text;
+   robosuite hands that text to
    whoever registered with set_xml_processor before it builds a simulation
    from it (robosuite/environments/base.py:209-216 and :249-250), which it
    does at every reset (:274-279). observer_moved() is registered there. It
-   changes the place and the direction of that one camera and nothing else:
+   changes the place, the direction and the opening angle of that one
+   camera and nothing else:
    no camera is added, so no camera's number changes. The simulation that
    exists before the first reset still has the camera where robosuite put
    it; every live picture is taken after a reset.
@@ -132,13 +139,28 @@ OBSERVER_CAMERA = "frontview"
 # table. The one place that says it; a negative value turns it to its right,
 # and the demo's is 45 degrees to the right.
 OBSERVER_LEFT_DEG = -45.0
+# That camera's opening angle from the picture's lower to its upper edge, in
+# degrees (MuJoCo's "fovy"). robosuite's front camera has MuJoCo's 45 degrees
+# (runs/camera-probe-1/job.log); a narrower angle enlarges the picture about
+# its centre, 39.5 degrees by tan(22.5)/tan(19.75) = 1.154 times. With 45
+# degrees the arm's top in its start pose stood 214.5 pixels above the centre
+# of the 512 pixel picture. With this value, measured on the real simulation
+# (runs/zoom-check-1, 12 December 2026): the arm's top stands 4 to 9 pixels
+# below the upper edge over three resets (the start pose differs a little
+# from reset to reset), the table top's side corners 22 pixels from the left
+# and right edges, its near corner's lower edge about 9 pixels above the
+# lower edge, and in one whole trial nothing that moved came nearer than 4
+# pixels to an edge. The one place that says it.
+OBSERVER_FOVY_DEG = 39.5
 
 
-def observer_moved(model_text, around_xy, left_deg=OBSERVER_LEFT_DEG):
+def observer_moved(model_text, around_xy, left_deg=OBSERVER_LEFT_DEG, fovy_deg=OBSERVER_FOVY_DEG):
     """robosuite's model text with OBSERVER_CAMERA turned `left_deg` degrees
     to its own left and carried by the same angle around the vertical line
     through `around_xy` (the table's centre), so that it faces that line as
-    before from the same distance and height.
+    before from the same distance and height, and with its opening angle set
+    to `fovy_deg` degrees (the attribute robosuite's own model files use for
+    it, models/assets/robots/panda/robot.xml:224).
 
     A direction turns to its own left by a counter-clockwise turn (seen from
     above), so the turn about the upward axis is plus that angle; on its way
@@ -164,6 +186,7 @@ def observer_moved(model_text, around_xy, left_deg=OBSERVER_LEFT_DEG):
     direction = (c * w - s * qz, c * qx - s * qy, c * qy + s * qx, c * qz + s * w)
     camera.set("pos", " ".join(repr(value) for value in place))
     camera.set("quat", " ".join(repr(value) for value in direction))
+    camera.set("fovy", repr(float(fovy_deg)))
     return ElementTree.tostring(root, encoding="unicode")
 
 
