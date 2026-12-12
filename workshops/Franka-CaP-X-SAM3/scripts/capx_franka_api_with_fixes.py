@@ -117,6 +117,30 @@ that follows: the solver's previous answer is not where the arm stands
 (home_pose and the gripper functions move the arm without asking the
 solver).
 
+For a page that shows a trial live, the two replaced functions also say
+what they see, through the place CaP-X has for that: its hook _log_step and
+_log_step_update (capx/integrations/base_api.py:53-90). CaP-X's own two
+functions use it (control.py:154, :175, :195 and :268, and :290), and
+CaP-X's web runner sends each step to the page as an event; these two
+replace CaP-X's functions, so without this no such event would come. The
+steps have CaP-X's own names and first texts:
+- "get_object_pose" or "sample_grasp_pose": the call has begun, with the
+  words asked for;
+- "SAM3 Segmentation": SAM 3 is asked. When it has answered, the step gets
+  the best score, how many masks came, and the camera picture with the mask
+  that is kept drawn over it (CaP-X's overlay_segmentation_masks). When the
+  function has its result, the same step gets it too: the center and the
+  sides, or the grasp position and quaternion. So this one step holds
+  everything the page shows beside the camera.
+The note is taken where the helper texts ask SAM 3 and pick the mask
+(base_box_best_mask, the only SAM 3 call of both functions), from what that
+function returns, so "which mask is kept" is decided in one place. The hook
+does nothing unless CaP-X's web runner has turned it on
+(capx/web/async_trial_runner.py:152-154), so a batch run logs nothing and
+draws no overlay. The four motion functions add no step of their own;
+CaP-X's functions log theirs, without a picture (control.py:431 and :501,
+:511 and :526, :534-536, :544-546).
+
 What the program writer reads about the functions is unchanged. CaP-X
 prints, for each function, its signature and its description into the prompt
 (capx/integrations/base_api.py:107-119, inspect.signature and
@@ -147,6 +171,7 @@ import numpy as np
 from capx.envs.tasks.franka.franka_pick_place import FrankaPickPlaceCodeEnv  # noqa: F401  (named by the settings file)
 from capx.integrations.base_api import register_api
 from capx.integrations.franka.control import FrankaControlApi
+from capx.utils.visualization_utils import overlay_segmentation_masks
 
 import capx_stack_check_config as check
 
@@ -164,10 +189,19 @@ IK_REPEATS, IK_SETTLED = 15, 1e-3
 # of questions of CaP-X's repeat function
 # (capx/integrations/franka/common.py:71).
 IK_FIRST_SHOWN = 5
+# CaP-X's name for the step in which SAM 3 is asked (control.py:175 and :311).
+SAM3_STEP = "SAM3 Segmentation"
 
 
 def _shown(values):
     return " ".join(f"{float(value):.4f}" for value in values)
+
+
+def _logged(values):
+    """Numbers for a logged step, written as CaP-X writes a position there
+    (control.py:267), except that a value near zero is written as 0 and does
+    not turn all the numbers into powers of ten."""
+    return np.array2string(np.asarray(values, dtype=float), precision=4, suppress_small=True)
 
 
 def _matrix_of(quaternion_wxyz):
@@ -202,16 +236,45 @@ class FrankaControlApiWithFixes(FrankaControlApi):
         text = (check.BASE_BOX_HELPER + check.TOP_GRASP_HELPER + check.TRUTH_HELPER
                 + "def renew_picture():\n    " + check.SAM3_PROBE_RENEW + "\n")
         exec(compile(text, "helper texts of capx_stack_check_config.py", "exec"), names, names)
+        # The helper texts ask SAM 3 and pick the mask in base_box_best_mask,
+        # which their other functions find by its name. The name is pointed
+        # at a function that asks the helper texts' own with what it was
+        # given, returns what that returns, and logs it as a step.
+        self._best_mask = names["base_box_best_mask"]
+        names["base_box_best_mask"] = self._noted_best_mask
         self._fixes = names
+
+    def _noted_best_mask(self, object_name):
+        """The helper texts' base_box_best_mask, asked as they ask it; the
+        question and the answer are logged as the step "SAM3 Segmentation"
+        (see the text at the top). The step's name and first text are
+        CaP-X's (control.py:175), the score line begins as CaP-X's (:195)."""
+        self._log_step(SAM3_STEP, f"Running SAM3 text-prompt segmentation for '{object_name}' …")
+        found = self._best_mask(object_name)
+        if self._webui_enabled:
+            _, picture, mask, scores = found
+            mask = np.asarray(mask).astype(bool)
+            self._log_step_update(
+                text=f"Best detection score: {max(scores):.3f} (the best of {len(scores)} masks is kept, "
+                     f"{int(mask.sum())} pixels)",
+                images=overlay_segmentation_masks(np.asarray(picture), [mask]))
+        return found
 
     @functools.wraps(FrankaControlApi.get_object_pose)
     def get_object_pose(self, object_name, return_bbox_extent=False):
+        self._log_step("get_object_pose", f"Detecting object **'{object_name}'** …")      # CaP-X's (control.py:154)
         self._fixes["renew_picture"]()
-        return self._fixes["base_box_object_pose"](object_name, return_bbox_extent)
+        center, quaternion, sides = self._fixes["base_box_object_pose"](object_name, return_bbox_extent)
+        self._log_step_update(text=f"Position: {_logged(center)} m"
+                                   + ("" if sides is None else f"; sides: {_logged(sides)} m"))
+        return center, quaternion, sides
 
     @functools.wraps(FrankaControlApi.sample_grasp_pose)
     def sample_grasp_pose(self, object_name):
-        return self._fixes["top_grasp_pose"](object_name)
+        self._log_step("sample_grasp_pose", f"Planning grasp for **'{object_name}'** …")   # CaP-X's (control.py:290)
+        position, quaternion = self._fixes["top_grasp_pose"](object_name)
+        self._log_step_update(text=f"Grasp position: {_logged(position)} m; quaternion wxyz: {_logged(quaternion)}")
+        return position, quaternion
 
     def _arm_now(self):
         """The arm's seven joints as the simulator has them, and the fields

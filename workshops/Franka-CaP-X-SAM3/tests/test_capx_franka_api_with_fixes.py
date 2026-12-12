@@ -48,7 +48,19 @@ They prove:
   hand against the point for the first five answers and for the last; no
   comparison question is asked, and CaP-X keeps its own last answer;
 - prompt_differences names a changed signature, a changed description, a
-  function that is not replaced and a changed list of functions.
+  function that is not replaced and a changed list of functions;
+- with CaP-X's hook for logged steps turned on, as CaP-X's web runner turns
+  it on (the stand-in has the hook of capx/integrations/base_api.py:45-90,
+  and stand-ins for CaP-X's execution_logger and its
+  overlay_segmentation_masks note what they are given), each call of
+  get_object_pose or sample_grasp_pose logs the call and then one step
+  "SAM3 Segmentation": first that SAM 3 is asked, logged before it is
+  asked; then the best score, the number of masks and the camera picture
+  with only the kept mask drawn over it; then the position and sides, or
+  the grasp. The answers are the same as with the hook off. With the hook
+  off nothing is logged and no overlay is drawn. The four motion functions
+  add no step of their own. When SAM 3 finds nothing, the error passes
+  through and the step stays without a picture.
 
 Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
 """
@@ -91,6 +103,26 @@ class CapxApi:
         self._TCP_OFFSET = np.array(tcp_offset, dtype=np.float64)
         self.ik_solve_fn = getattr(env, "ik_solve_fn", None)
         self.cfg = None
+        self._webui_enabled = False
+
+    # CaP-X's hook for logged steps, as in capx/integrations/base_api.py:45-90: off until it is turned on,
+    # and then handed to CaP-X's execution_logger.
+    def enable_webui(self, enabled=True):
+        self._webui_enabled = enabled
+
+    def _log_step(self, tool_name, text, images=None, highlight=False):
+        if not self._webui_enabled:
+            return
+        from capx.utils.execution_logger import log_step
+
+        log_step(tool_name=tool_name, text=text, images=images, highlight=highlight)
+
+    def _log_step_update(self, text=None, images=None):
+        if not self._webui_enabled:
+            return
+        from capx.utils.execution_logger import log_step_update
+
+        log_step_update(text=text, images=images)
 
     def functions(self):
         return {name: getattr(self, name) for name in FUNCTION_NAMES}
@@ -320,6 +352,57 @@ class IkWorld(ArmWorld):
         self.gripper, self.observation_refreshed = hand_of(self.arm), True
 
 
+LOGGER_MODULE, DRAWING_MODULE = "capx.utils.execution_logger", "capx.utils.visualization_utils"
+# The colour the stand-in for CaP-X's overlay gives every pixel under a mask.
+OVERLAY_COLOUR = (255, 255, 0)
+
+
+def logger_stand_in():
+    """Stand-in for capx/utils/execution_logger.py: log_step adds a step,
+    log_step_update adds text (after an empty line) and pictures to the last
+    step, as CaP-X's do (:316-325 and :364-376). `steps` holds the steps as
+    they stand, with the pictures as they were handed in; `emitted` holds, for
+    each of the two calls in order, what CaP-X would send to the page then:
+    the step's name, its text and how many pictures it has."""
+    logger = types.ModuleType(LOGGER_MODULE)
+    logger.steps, logger.emitted = [], []
+
+    def as_list(images):
+        return [] if images is None else list(images) if isinstance(images, list) else [images]
+
+    def log_step(tool_name, text, images=None, highlight=False):
+        logger.steps.append({"tool_name": tool_name, "text": text, "images": as_list(images)})
+        logger.emitted.append((tool_name, text, len(logger.steps[-1]["images"])))
+
+    def log_step_update(text=None, images=None):
+        last = logger.steps[-1]
+        if text:
+            last["text"] = f"{last['text']}\n\n{text}"
+        last["images"] += as_list(images)
+        logger.emitted.append((last["tool_name"], last["text"], len(last["images"])))
+
+    logger.log_step, logger.log_step_update = log_step, log_step_update
+    return logger
+
+
+def drawing_stand_in():
+    """Stand-in for capx/utils/visualization_utils.py: the overlay notes the
+    picture and the masks it is given and returns a copy of the picture with
+    every pixel under a mask in OVERLAY_COLOUR."""
+    drawing = types.ModuleType(DRAWING_MODULE)
+    drawing.calls = []
+
+    def overlay_segmentation_masks(image, masks, opacity=0.5):
+        drawing.calls.append((image, masks))
+        drawn = image.copy()
+        for mask in masks:
+            drawn[mask] = OVERLAY_COLOUR
+        return drawn
+
+    drawing.overlay_segmentation_masks = overlay_segmentation_masks
+    return drawing
+
+
 def stand_ins(api=CapxApi):
     """The modules the file under test and the helper texts import, and what
     was registered. api is the class that stands for CaP-X's
@@ -333,6 +416,7 @@ def stand_ins(api=CapxApi):
     modules["capx.envs.tasks.franka.franka_pick_place"].FrankaPickPlaceCodeEnv = CapxEnv
     modules["capx.integrations.base_api"].register_api = registered.__setitem__
     modules["capx.integrations.franka.control"].FrankaControlApi = api
+    modules[LOGGER_MODULE], modules[DRAWING_MODULE] = logger_stand_in(), drawing_stand_in()
     modules["mujoco"] = MUJOCO          # this computer has no mujoco; the image has
     return modules, registered
 
@@ -350,6 +434,7 @@ class WithModule(unittest.TestCase):
 
     def setUp(self):
         modules, self.registered = stand_ins(self.API)
+        self.logged, self.drawn = modules[LOGGER_MODULE], modules[DRAWING_MODULE]
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
         self.addCleanup(patch.stop)
@@ -471,6 +556,134 @@ class AnswersTest(WithModule):
         # Before each of the three SAM 3 calls the picture was renewed.
         self.assertEqual(env.robosuite_env.calls, [(True, 0), (True, 1), (True, 2)])
         self.assertEqual([name for name, _ in env.asked], ["green cube", "red cube", "red cube"])
+
+
+class PerceptionStepsTest(WithModule):
+    """The made-up scene of test_capx_base_box_pose.py: its SAM 3 answers
+    with three masks, the best one (score 0.9) the second of the list."""
+
+    CALL = ("get_object_pose", "Detecting object **'red cube'** …", 0)
+    RUNNING = "Running SAM3 text-prompt segmentation for 'red cube' …"
+
+    def _api(self, on=True):
+        env = scene()
+        api = self.module.FrankaControlApiWithFixes(env)
+        if on:
+            api.enable_webui(True)      # as CaP-X's web runner does (capx/web/async_trial_runner.py:152-154)
+        return env, api
+
+    @staticmethod
+    def _numbers(values):
+        return np.array2string(np.asarray(values, dtype=float), precision=4, suppress_small=True)
+
+    def _scored(self, mask):
+        return self.RUNNING + f"\n\nBest detection score: 0.900 (the best of 3 masks is kept, {int(mask.sum())} pixels)"
+
+    def test_with_the_hook_off_nothing_is_logged_and_no_overlay_is_drawn(self):
+        _, api = self._api(on=False)
+        with self.silent:
+            api.get_object_pose("red cube", return_bbox_extent=True)
+            api.sample_grasp_pose("red cube")
+        self.assertEqual(self.logged.steps, [])
+        self.assertEqual(self.drawn.calls, [])
+
+    def test_get_object_pose_logs_the_call_then_sam3_with_the_kept_mask_and_then_the_position(self):
+        env, api = self._api()
+        capx_sam3, logged_when_asked = api.sam3_seg_fn, []
+
+        def sam3(image, text_prompt):
+            logged_when_asked.append(list(self.logged.emitted))
+            return capx_sam3(image, text_prompt=text_prompt)
+
+        api.sam3_seg_fn = sam3
+        with self.silent:
+            center, quaternion, sides = api.get_object_pose("red cube", return_bbox_extent=True)
+        # The answer is the one without the hook (by hand in test_capx_base_box_pose.py).
+        np.testing.assert_allclose(center, [0.520625, 0.0, 0.05], atol=1e-12)
+        np.testing.assert_allclose(sides, [0.10875, 0.1, 0.1], atol=1e-12)
+        np.testing.assert_array_equal(quaternion, [1.0, 0.0, 0.0, 0.0])
+
+        kept = base_box.probe.RED_MASK
+        scored = self._scored(kept)
+        result = scored + f"\n\nPosition: {self._numbers(center)} m; sides: {self._numbers(sides)} m"
+        self.assertEqual(self.logged.emitted, [self.CALL, ("SAM3 Segmentation", self.RUNNING, 0),
+                                               ("SAM3 Segmentation", scored, 1), ("SAM3 Segmentation", result, 1)])
+        self.assertRegex(result, r"Position: \[0\.5206 +0\. +0\.05 *\] m; sides: \[0\.108[78] +0\.1 +0\.1 *\] m$")
+        # SAM 3 was asked once, after the step that says so was logged and before its answer was.
+        self.assertEqual(logged_when_asked, [self.logged.emitted[:2]])
+        # The picture is the camera's with only the kept mask drawn over it: the mask with the highest score,
+        # which is not the first of SAM 3's list.
+        self.assertEqual(len(self.drawn.calls), 1)
+        picture, masks = self.drawn.calls[0]
+        self.assertIs(picture, env.rgb)
+        self.assertEqual(len(masks), 1)
+        np.testing.assert_array_equal(masks[0], kept)
+        shown = self.logged.steps[1]["images"][0]
+        self.assertTrue((shown[kept] == OVERLAY_COLOUR).all())
+        np.testing.assert_array_equal(shown[~kept], env.rgb[~kept])
+        self.assertEqual([step["images"] for step in self.logged.steps[:1]], [[]])
+
+    def test_without_the_extent_the_step_ends_with_the_position_alone(self):
+        _, api = self._api()
+        with self.silent:
+            center, _, sides = api.get_object_pose("red cube")
+        self.assertIsNone(sides)
+        self.assertEqual(self.logged.steps[1]["text"], self._scored(base_box.probe.RED_MASK)
+                         + f"\n\nPosition: {self._numbers(center)} m")
+
+    def test_sample_grasp_pose_logs_the_call_then_sam3_with_the_kept_mask_and_then_the_grasp(self):
+        env, api = self._api()
+        with self.silent:
+            position, quaternion = api.sample_grasp_pose("red cube")
+        np.testing.assert_allclose(position, [0.520625, 0.0, 0.05], atol=1e-12)
+        np.testing.assert_allclose(top_grasp.matrix_of(quaternion)[:, 2], [0.0, 0.0, -1.0], atol=1e-12)
+        scored = self._scored(base_box.probe.RED_MASK)
+        result = scored + f"\n\nGrasp position: {self._numbers(position)} m; quaternion wxyz: {self._numbers(quaternion)}"
+        self.assertRegex(result, r"Grasp position: \[0\.5206 +0\. +0\.05 *\] m; quaternion wxyz: \[.*\]$")
+        self.assertEqual(self.logged.emitted, [("sample_grasp_pose", "Planning grasp for **'red cube'** …", 0),
+                                               ("SAM3 Segmentation", self.RUNNING, 0),
+                                               ("SAM3 Segmentation", scored, 1), ("SAM3 Segmentation", result, 1)])
+        self.assertEqual(len(self.drawn.calls), 1)
+        self.assertIs(self.drawn.calls[0][0], env.rgb)
+        np.testing.assert_array_equal(self.drawn.calls[0][1][0], base_box.probe.RED_MASK)
+
+    def test_every_perception_call_of_a_program_has_one_picture_with_the_mask_of_the_cube_asked_for(self):
+        env, api = self._api()
+        functions = api.functions()
+        with self.silent:
+            functions["get_object_pose"]("green cube", return_bbox_extent=True)
+            functions["get_object_pose"]("red cube", True)
+            functions["sample_grasp_pose"]("red cube")
+        self.assertEqual([(step["tool_name"], len(step["images"])) for step in self.logged.steps],
+                         [("get_object_pose", 0), ("SAM3 Segmentation", 1), ("get_object_pose", 0),
+                          ("SAM3 Segmentation", 1), ("sample_grasp_pose", 0), ("SAM3 Segmentation", 1)])
+        self.assertEqual(self.logged.steps[1]["text"].split("\n\n")[0],
+                         "Running SAM3 text-prompt segmentation for 'green cube' …")
+        for (_, masks), mask in zip(self.drawn.calls, (env.green_seen, base_box.probe.RED_MASK, base_box.probe.RED_MASK)):
+            self.assertEqual(len(masks), 1)
+            np.testing.assert_array_equal(masks[0], mask)
+
+    def test_when_sam3_finds_nothing_the_error_passes_through_and_the_step_stays_without_a_picture(self):
+        _, api = self._api()
+        api.sam3_seg_fn = lambda image, text_prompt: []
+        with self.silent, self.assertRaisesRegex(ValueError, "No sam3 detections"):
+            api.get_object_pose("red cube", return_bbox_extent=True)
+        self.assertEqual(self.logged.emitted, [self.CALL, ("SAM3 Segmentation", self.RUNNING, 0)])
+        self.assertEqual(self.drawn.calls, [])
+
+    def test_the_four_motion_functions_add_no_step_of_their_own(self):
+        # The stand-in for CaP-X's motion functions logs nothing (CaP-X's own log their steps, without a
+        # picture, capx/integrations/franka/control.py:431 and :501), so a step here would be this class's.
+        api = self.module.FrankaControlApiWithFixes(ArmWorld())
+        api.enable_webui(True)
+        functions = api.functions()
+        with self.silent:
+            functions["goto_pose"](np.array([0.498, 0.101, -0.09]), truth_world.DOWN, z_approach=0.1)
+            functions["close_gripper"]()
+            functions["open_gripper"]()
+            functions["home_pose"]()
+        self.assertEqual(self.logged.steps, [])
+        self.assertEqual(self.drawn.calls, [])
 
 
 class MotionLinesTest(WithModule):
