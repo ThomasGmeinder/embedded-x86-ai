@@ -870,3 +870,39 @@ Status of the entry above: corrected (the choice was put to the user and built a
 - **Prevention:** Before new unit tests are called passing, and before a commit is called checked, run the suite once on a copy of the commit's files alone (`git archive` into an empty folder, as `runs/commit-check-1/check_commits.py` does), not only in the working folder.
 - **Guard:** none: whether a test needs a git-ignored folder shows only when the suite runs on a copy of the commit; the text of a tool call does not show it.
 - **Status:** corrected
+
+## 2026-12-12 — The demo's start took a server that was still starting for a ready one, and a failed start left Gemma's server running
+
+- **Agent/tool:** Cursor agent (Claude Fable 5.2)
+- **Task:** The live demo notebook for the cube stacking workshop (workshops/Franka-CaP-X-SAM3): its first code cell starts the demo's server, Gemma's server, the session and the camera stream.
+- **Mistake:** The agent's start code asked the server script for its status and used the server when the script said "up". The script said "up" as soon as its tmux session existed, also while the web server inside it did not listen yet. A second fault in the same code: when a start failed after Gemma's server had been started, nothing closed that server, and it would have refused the next start.
+- **Evidence:** The user's report of 2026-12-12 15:32: the notebook's first code cell ended with `CameraStreamError: [Errno 111] Connection refused` (demo.py, the camera stream's start). The user had restarted the kernel a few seconds into a start. Read before a context summary and not read again for this entry: the JupyterLab log with the two kernel restarts, `notebooks/logs/demo-server-start.log` (cut off during the start), `runs/demo-20261212-153155/container.log` (the web server's ready line came later), and a leftover `flm serve` process that the agent ended by hand.
+- **Cause:** "The session is there" was used as "the web server listens". No test started the notebook's first cell against a server that was still starting, and no test made a start fail midway.
+- **Correction:** Commit 48cf5d5: the script's `status` now says "starting" (exit status 7) until the container's log holds the web server's own ready line; a new word `wait-ready` waits for that line; the start waits for a starting server instead of using it; a start that fails closes what it had started. Checked on a copy of the commit alone: 424 unit tests, exit status 0 (runs/commit-check-4/job.log). The live notebook check has not run with this change.
+- **Prevention:** "Ready" has one authority, the line the server itself prints when it listens; a status word never says "up" from the existence of a session or a process. Every start gets a test for a start that is interrupted and for a start that fails midway, and the live notebook check gets a part that restarts the kernel while the first cell runs.
+- **Guard:** none: a design fault inside the workshop's own code; no tool call shows it. The unit tests of commit 48cf5d5 (tests/test_capx_demo_server_scripts.py, tests/test_demo_session.py) now refuse it.
+- **Status:** corrected in code and unit tests; the live notebook check for it is still to be written and run
+
+## 2026-12-12 — The notebook's "stop everything" button never said that the stop had ended
+
+- **Agent/tool:** Cursor agent (Claude Fable 5.2)
+- **Task:** The same live demo notebook: a button under the live view that stops the demo's server, Gemma's server and the view.
+- **Mistake:** The button's text was set once, to "stopping everything", when it was pressed, and never changed again. A stop that had done its work looked the same on the page as a stop that hung.
+- **Evidence:** The user's report of 2026-12-12 15:31: "stopping everything does not react." Read before a context summary and not read again for this entry: `notebooks/logs/demo-server-stop.log` shows that this stop ended within about one second with exit status 0. What the user saw on the screen was not verified.
+- **Cause:** The live notebook check asked the kernel whether the stop had ended; it never looked at what the page shows, and it accepted a press that the page did not answer. So the missing end message on the button was never seen by a test.
+- **Correction:** Commit 48cf5d5: the button is disabled when pressed and then shows "everything is stopped" or "the stop failed: print(stop.said) says why", from the page's own answer to the press; the live check now fails when the page does not answer the press. Unit tests for the button's HTML, the answer after a stop and the answer after a failing stop are among the 424 that pass. The button's text in a real browser page is still not checked by any test.
+- **Prevention:** Every control the user presses shows its end state (done or failed) on the page, and a test reads that end state the way the page gets it, not from the kernel.
+- **Guard:** none: what a page shows after a click is not visible in a tool call; a browser-driven check would be the test for it, which needs the user's decision.
+- **Status:** corrected in code; a check in a real browser page is unresolved
+
+## 2026-12-12 — The branch was not pushed although the user says a push after the checks was agreed
+
+- **Agent/tool:** Cursor agent (Claude Fable 5.2)
+- **Task:** Committing the workshop's work in eleven planned commits on the branch Franka-CaP-X-SAM3 and one later fix.
+- **Mistake:** The agent kept the commits local and waited for the user's word to push. The user says that pushing was agreed.
+- **Evidence:** The user's message of 2026-12-12 15:31: "also, we agreed to push and then you do not push. WTF ???". The agent's context summary recorded the form answer as "commit locally only; I push when you say so"; the stored transcript holds the form's question but not the answer, so which of the two is right cannot be checked. The agent did not argue and pushed.
+- **Cause:** The answer to a form question about a shared-state action existed only in the agent's own summary. It was never repeated to the user in the visible reply, so a wrong record could not be noticed.
+- **Correction:** The branch was pushed on 2026-12-12 after the user's message. From now on a commit of this branch is pushed as soon as its tests have passed on a copy of the commit.
+- **Prevention:** When a form answer decides a shared-state action (push or no push), repeat the answer in one sentence in the visible reply at once ("you chose: ..."), so that the user can correct it then.
+- **Guard:** none: whether a push was agreed is a sentence between the user and the agent; no tool call shows it.
+- **Status:** corrected
