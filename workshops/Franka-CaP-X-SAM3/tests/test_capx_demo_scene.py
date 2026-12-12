@@ -46,11 +46,13 @@ They prove:
   for it and not changed by it;
 - the scene registers one change of the model text with the simulator, in
   the place robosuite has for it (set_xml_processor, robosuite/environments/
-  base.py:209-216); it moves the observer camera around the vertical line
-  through the table's centre, 45 degrees to the camera's own left, at the
-  same distance and height and facing that line as before, and changes no
-  other camera; a negative angle moves it to its right; a model text
-  without that camera, or with two of them, is refused;
+  base.py:209-216); it turns the observer camera 45 degrees to the camera's
+  own left (the direction in which it looks turns to its left) and carries
+  it by the same angle around the vertical line through the table's centre,
+  so that the camera itself travels to its right and stands at the same
+  distance and height, facing that line as before; it changes no other
+  camera; a negative angle turns it to its right; a model text without that
+  camera, or with two of them, is refused;
 - a trial that resets in its own thread can render there although the
   layout was drawn in another thread (the fault of the run
   demo-20261212-125027, trial 1), and a new layout can be drawn in the
@@ -590,7 +592,7 @@ class ObserverCameraTest(unittest.TestCase):
         for was, now in zip(ours, after[SCENE.OBSERVER_CAMERA]):
             np.testing.assert_array_equal(was, now)
 
-    def test_the_camera_goes_45_degrees_to_its_own_left_around_the_tables_centre_and_faces_it_as_before(self):
+    def test_the_cameras_view_turns_45_degrees_to_its_own_left_and_it_faces_the_tables_centre_as_before(self):
         self.assertEqual(SCENE.OBSERVER_LEFT_DEG, 45.0)
         # Around robosuite's table centre, and around another point, so that the point is used.
         for centre in ((0.0, 0.0), (0.3, -0.2)):
@@ -602,13 +604,16 @@ class ObserverCameraTest(unittest.TestCase):
                     # The same distance from the vertical line through the centre, and the same height.
                     self.assertAlmostEqual(float(np.linalg.norm(new_out)), float(np.linalg.norm(out)), places=12)
                     self.assertEqual(new_place[2], place[2])
-                    # Moved by that angle; to the camera's left is clockwise seen from above.
-                    self.assertAlmostEqual(angle_seen_from_above(out, new_out), -left, places=9)
                     looks, right = looks_and_right(quaternion)
-                    self.assertEqual(float(np.dot(new_place - place, right)) < 0, left > 0)
-                    # It faces the line as before: its view turned by the same angle and tilts down as much.
                     new_looks, new_right = looks_and_right(new_quaternion)
-                    self.assertAlmostEqual(angle_seen_from_above(looks, new_looks), -left, places=9)
+                    # The direction in which it looks turned by that angle, counter-clockwise seen from
+                    # above, and that is to the camera's own left: away from its right-hand side.
+                    self.assertAlmostEqual(angle_seen_from_above(looks, new_looks), left, places=9)
+                    self.assertEqual(float(np.dot(new_looks, right)) < 0, left > 0)
+                    # It was carried around the line by the same angle, and so travelled to its own right.
+                    self.assertAlmostEqual(angle_seen_from_above(out, new_out), left, places=9)
+                    self.assertEqual(float(np.dot(new_place - place, right)) > 0, left > 0)
+                    # It faces the line as before and tilts down as much.
                     self.assertAlmostEqual(float(new_looks[2]), float(looks[2]), places=12)
                     self.assertAlmostEqual(angle_seen_from_above(looks, -out), angle_seen_from_above(new_looks, -new_out),
                                            places=9)
@@ -616,11 +621,12 @@ class ObserverCameraTest(unittest.TestCase):
                     self.assertAlmostEqual(float(new_right[2]), float(right[2]), places=12)
                     self.assertAlmostEqual(float(np.linalg.norm(new_quaternion)), float(np.linalg.norm(quaternion)), places=12)
 
-    def test_robosuites_side_camera_stands_beside_the_table_and_the_moved_one_in_front_of_the_robots_left(self):
+    def test_robosuites_side_camera_stands_beside_the_table_and_the_turned_one_beside_the_robots_left_shoulder(self):
         # In numbers, for the real scene: the robot's base stands at x = -0.56 and faces +x
-        # (runs/camera-probe-1/job.log); robosuite's camera stands at y = +1.28, beside it.
+        # (runs/camera-probe-1/job.log); robosuite's camera stands at y = +1.28, beside the table.
+        # The turned one stands at x = -0.94, behind the base's front, on the robot's left (+y).
         place, _ = cameras(SCENE.observer_moved(MODEL_TEXT, (0.0, 0.0)))[SCENE.OBSERVER_CAMERA]
-        np.testing.assert_allclose(place, [0.8624, 0.9423, 1.4880], atol=0.0001)
+        np.testing.assert_allclose(place, [-0.9423, 0.8624, 1.4880], atol=0.0001)
 
     def test_a_model_text_without_that_camera_or_with_two_of_them_is_refused(self):
         line = MODEL_TEXT.splitlines()[5]

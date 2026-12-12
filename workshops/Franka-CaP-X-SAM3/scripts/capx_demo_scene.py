@@ -44,9 +44,14 @@ Nothing of CaP-X is edited.
    The live picture is taken with OBSERVER_CAMERA instead, a camera
    robosuite's table scene already has (models/assets/arenas/
    table_arena.xml:49), which shows the whole arm and the table from the
-   side. The demo moves that camera around the table, OBSERVER_LEFT_DEG
-   degrees to the camera's own left, so that it looks at the robot from the
-   front quarter (the user's wish of 12 December 2026). Where a camera
+   side. The demo turns that camera OBSERVER_LEFT_DEG degrees to its own
+   left (the user's wish of 12 December 2026: "45 deg to the left from the
+   cameras pov") and carries it around the table by the same angle, so that
+   it keeps facing the table from the same distance and height. What the
+   camera sees turns to its left; the camera itself travels to its right,
+   to a place beside the robot's left shoulder, from where it looks along
+   the arm onto the table. (A first version carried it to its left instead,
+   which turns the view to the right; the user corrected that.) Where a camera
    stands is held by robosuite's model text; robosuite hands that text to
    whoever registered with set_xml_processor before it builds a simulation
    from it (robosuite/environments/base.py:209-216 and :249-250), which it
@@ -119,24 +124,26 @@ ROLE_NAMES = (("cubeA", "cubeB"), ("cubeA_body_id", "cubeB_body_id"))
 # The camera of the live picture (see 2. in the text at the top): robosuite's
 # name for the camera beside the table. The one place that names it.
 OBSERVER_CAMERA = "sideview"
-# How far that camera is moved around the table from where robosuite has it,
-# in degrees to the camera's own left (it keeps facing the table). The one
-# place that says it; a negative value moves it to its right.
+# How far that camera is turned from where robosuite has it, in degrees to the
+# camera's own left: the direction in which it looks turns to its left, and it
+# is carried around the table by the same angle so that it keeps facing the
+# table. The one place that says it; a negative value turns it to its right.
 OBSERVER_LEFT_DEG = 45.0
 
 
 def observer_moved(model_text, around_xy, left_deg=OBSERVER_LEFT_DEG):
-    """robosuite's model text with OBSERVER_CAMERA moved around the vertical
-    line through `around_xy` (the table's centre), `left_deg` degrees to the
-    camera's own left, and turned by the same angle, so that it faces that
-    line as before from the same distance and height.
+    """robosuite's model text with OBSERVER_CAMERA turned `left_deg` degrees
+    to its own left and carried by the same angle around the vertical line
+    through `around_xy` (the table's centre), so that it faces that line as
+    before from the same distance and height.
 
-    A camera that faces the line has its left on the side to which a
-    clockwise turn (seen from above) leads, so the turn about the upward
-    axis is minus that angle. The place and the direction are read from the
-    camera's own line (world coordinates; quaternion w, x, y, z, as robosuite
-    writes them, models/arenas/arena.py:104-111). Fails when the text does
-    not hold exactly one camera of that name."""
+    A direction turns to its own left by a counter-clockwise turn (seen from
+    above), so the turn about the upward axis is plus that angle; on its way
+    around the line the camera itself travels to its right. The place and
+    the direction are read from the camera's own line (world coordinates;
+    quaternion w, x, y, z, as robosuite writes them,
+    models/arenas/arena.py:104-111). Fails when the text does not hold
+    exactly one camera of that name."""
     root = ElementTree.fromstring(model_text)
     cameras = [camera for camera in root.iter("camera") if camera.get("name") == OBSERVER_CAMERA]
     if len(cameras) != 1:
@@ -145,7 +152,7 @@ def observer_moved(model_text, around_xy, left_deg=OBSERVER_LEFT_DEG):
     camera = cameras[0]
     x, y, z = (float(value) for value in camera.get("pos").split())
     w, qx, qy, qz = (float(value) for value in camera.get("quat").split())
-    turn = -math.radians(left_deg)
+    turn = math.radians(left_deg)
     cos, sin = math.cos(turn), math.sin(turn)
     out_x, out_y = x - around_xy[0], y - around_xy[1]
     place = (around_xy[0] + cos * out_x - sin * out_y, around_xy[1] + sin * out_x + cos * out_y, z)
