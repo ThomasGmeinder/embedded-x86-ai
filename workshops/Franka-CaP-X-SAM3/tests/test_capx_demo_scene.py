@@ -1,0 +1,703 @@
+"""Tests of the live demo's cube scene (scripts/capx_demo_scene.py), its two
+tasks (scripts/capx_demo_tasks.py) and their two kinds of settings
+(demo-red-on-green and demo-green-on-red in scripts/capx_stack_check_config.py).
+
+This computer has no CaP-X and no robosuite, so the two modules are loaded
+with stand-ins, as tests/test_capx_franka_api_with_fixes.py does:
+- CapxCubes for CaP-X's cube simulation (FrankaRobosuiteCubesLowLevel,
+  capx/envs/simulators/robosuite_cubes.py at CaP-X commit 53e9966): it calls
+  the viewer hook as its last step (:117), its reset resets the simulator
+  and returns an observation and an info (:119-154), its _record_frame adds
+  a frame only while a trial records (robosuite_base.py:354-364), and its
+  reward and check ask the simulator (robosuite_cubes.py:191-197). Its
+  render() gives a picture only in the thread of the last reset: robosuite
+  builds a new render context at every reset and makes it current in that
+  thread alone (robosuite/environments/base.py:338-340,
+  robosuite/utils/binding_utils.py:83-84);
+- World for robosuite's Stack: staged_rewards with the three conditions of
+  robosuite/environments/manipulation/stack.py:283-316 (the cube called
+  cubeA is not in the gripper, its center is more than 0.04 m above the
+  table, it touches cubeB), the reward of :261-270 and the check of
+  :496-497; its reset makes new cube objects, registers them with the
+  sampler and places them where the sampler says (:377-379 and :420-427);
+- Sampler for the sampler CaP-X gives robosuite's Stack
+  (robosuite_cubes.py:103-114; robosuite/utils/placement_samplers.py:56-72
+  and :221-309), with another layout at every call;
+- CapxTask for CaP-X's task class, a register_env that notes what is
+  registered, and an empty module in place of the interface with the fixes
+  (it has its own tests).
+
+They prove:
+- the scene is registered under the name the settings files use;
+- CaP-X's viewer hook is answered with "no viewer" also when a viewer is
+  asked for, so no viewer object exists;
+- for a layout drawn ahead the next reset is CaP-X's reset again, with the
+  cubes placed where that layout has them and no new random layout asked of
+  CaP-X's sampler; the layout is used once; a reset without one places the
+  cubes at random as CaP-X's does; every reset and every drawn layout puts
+  one frame into the holder of the newest frame;
+- a trial that resets in its own thread can render there although the
+  layout was drawn in another thread (the fault of the run
+  demo-20261212-125027, trial 1), and a new layout can be drawn in the
+  first thread afterwards;
+- the class in front of CaP-X's sampler passes everything on to it, keeps
+  the places handed out last by the cubes' names, hands a kept layout out
+  once with the cube objects of that reset, and fails on a layout that does
+  not name a cube;
+- a frame CaP-X records goes to that holder, and nothing goes there when
+  CaP-X records none;
+- the holder gives a reader the newest frame once it is newer than the one
+  the reader has, wakes a reader that waits, and answers None at its limit;
+  it names the number of its newest frame, and a close wakes a reader that
+  waits without a limit and answers every later reader with None;
+- for red on green the simulator is asked as it stands; for green on red it
+  is asked with the two cubes' names and body numbers exchanged, and has its
+  own again afterwards, also when the question fails; a green cube standing
+  on the red one is "completed" with reward 1.0 for green on red and not for
+  red on green, and the other way round;
+- a second scene in the same process and an unknown order are refused;
+- each task sets its order on the scene before CaP-X's reset runs and hands
+  back what that returns; another simulation is refused; the green-on-red
+  task's prompt and reference program are CaP-X's with the colours
+  exchanged, the red-on-green task's are CaP-X's own;
+- the colour exchange changes colour words only, turns CaP-X's reference
+  program into one that grasps the green cube and sets it on the red one at
+  the height both cubes' sizes give, and refuses a text with one colour or
+  with a capital colour word;
+- the settings of each demo kind are those of gpt-oss-fixes with the
+  simulation, the task class and the results folder changed, and for green
+  on red the prompt; the command writes them and names their results
+  folders, with and without the solver patch.
+
+Run: python3 -m unittest discover -s workshops/Franka-CaP-X-SAM3/tests -v
+"""
+
+import contextlib
+import importlib
+import io
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import capx_stack_check_config as check  # noqa: E402
+import test_capx_stack_check_config as config_test  # noqa: E402
+
+RED, GREEN = 11, 12  # the made-up world's body numbers of the two cubes
+
+
+class Cube:
+    """Stand-in for one of robosuite's cube objects: its name."""
+
+    def __init__(self, name):
+        self.name = name
+
+
+class Sampler:
+    """Stand-in for the sampler CaP-X gives robosuite's Stack (see the text
+    at the top): reset() forgets the cubes, add_objects() takes the new
+    ones, sample() gives each a place, another one at every call."""
+
+    def __init__(self):
+        self.mujoco_objects = []
+        self.samples = 0
+
+    def reset(self):
+        self.mujoco_objects = []
+
+    def add_objects(self, cubes):
+        self.mujoco_objects.extend(cubes)
+
+    def sample(self):
+        self.samples += 1
+        return {cube.name: ((0.1 * self.samples, 0.01 * index, 0.83), (1.0, 0.0, 0.0, 0.0), cube)
+                for index, cube in enumerate(self.mujoco_objects)}
+
+
+class World:
+    """Stand-in for robosuite's Stack (see the text at the top)."""
+
+    def __init__(self):
+        self.cubeA, self.cubeB = "red", "green"
+        self.cubeA_body_id, self.cubeB_body_id = RED, GREEN
+        # Each cube's center above the table as it lies there (half sides 0.02 and 0.025, stack.py:179-180).
+        self.height = {RED: 0.02, GREEN: 0.025}
+        self.held = None
+        self.touching = False
+        self.fails = False
+        self.asked_as = []
+        self.placement_initializer = Sampler()
+        self.cubes = []
+        self.placed = None
+        self.placed_cubes = None
+        self.render_thread = None
+
+    def reset(self):
+        self.cubes = [Cube("cubeA"), Cube("cubeB")]
+        self.placement_initializer.reset()
+        self.placement_initializer.add_objects(self.cubes)
+        placements = self.placement_initializer.sample()
+        self.placed = {name: (position, quaternion) for name, (position, quaternion, _) in placements.items()}
+        self.placed_cubes = [cube for _, _, cube in placements.values()]
+        self.render_thread = threading.get_ident()
+
+    def staged_rewards(self):
+        self.asked_as.append((self.cubeA, self.cubeB, self.cubeA_body_id, self.cubeB_body_id))
+        if self.fails:
+            raise RuntimeError("the simulator failed")
+        grasping = self.held == self.cubeA
+        r_lift = 1.0 if self.height[self.cubeA_body_id] > 0.04 else 0.0
+        r_stack = 2.0 if not grasping and r_lift > 0 and self.touching else 0
+        return (0.25 if grasping else 0.0), r_lift, r_stack
+
+    def reward(self, action=None):
+        return max(self.staged_rewards()) * 1.0 / 2.0
+
+    def _check_success(self):
+        return self.staged_rewards()[2] > 0
+
+    def names(self):
+        return self.cubeA, self.cubeB, self.cubeA_body_id, self.cubeB_body_id
+
+
+class CapxCubes:
+    """Stand-in for CaP-X's cube simulation (see the text at the top)."""
+
+    def __init__(self, controller_cfg="panda_joint_ctrl.json", max_steps=1500, seed=None, viser_debug=False,
+                 privileged=False, enable_render=False):
+        self.built_with = {"viser_debug": viser_debug, "privileged": privileged, "enable_render": enable_render}
+        self._frame_buffer = []
+        self._record_frames = False
+        self.draws = 0
+        self.robosuite_env = World()
+        self.viewer_asked = []
+        self._init_viser_debug(viser_debug)
+
+    def _init_viser_debug(self, viser_debug):
+        self.viewer_asked.append(viser_debug)
+        if viser_debug:
+            self.viser_server = object()
+
+    def reset(self, *, seed=None, options=None):
+        self.draws += 1
+        self.robosuite_env.reset()
+        return ({"layout": self.draws, "cubes": dict(self.robosuite_env.placed)},
+                {"task_prompt": "Place the primary cube on top of the secondary cube."})
+
+    def render(self):
+        if threading.get_ident() != self.robosuite_env.render_thread:
+            raise AssertionError("a picture was asked for in another thread than the one of the last reset")
+        return ("picture", self.draws, len(self._frame_buffer))
+
+    def _record_frame(self):
+        if not self._record_frames:
+            return
+        self._frame_buffer.append(("recorded", len(self._frame_buffer)))
+
+    def compute_reward(self):
+        return self.robosuite_env.reward(action=None)
+
+    def task_completed(self):
+        return self.robosuite_env._check_success()
+
+
+class CapxTask:
+    """Stand-in for CaP-X's task class FrankaPickPlaceCodeEnv."""
+
+    prompt = config_test.PROMPT
+    oracle_code = config_test.ORACLE
+
+    def __init__(self, low_level_env):
+        self.low_level_env = low_level_env
+        self.capx_resets = []
+
+    def reset(self, *, seed=None, options=None):
+        self.capx_resets.append((getattr(self.low_level_env, "order", None), seed, options))
+        return {"observation": 1}, {"task_prompt": self.prompt}
+
+
+def loaded():
+    """The scene module, the tasks module, what was registered with CaP-X and
+    the stand-in for the interface module, loaded with the stand-ins and
+    taken out of Python's list of loaded modules again."""
+    registered = {}
+
+    def module(name, **names):
+        made = types.ModuleType(name)
+        for key, value in names.items():
+            setattr(made, key, value)
+        return made
+
+    fixes = module(check.FIXES_MODULE)
+    stand_ins = {
+        "capx": module("capx"),
+        "capx.envs": module("capx.envs"),
+        "capx.envs.base": module("capx.envs.base", register_env=registered.__setitem__),
+        "capx.envs.simulators": module("capx.envs.simulators"),
+        "capx.envs.simulators.robosuite_cubes": module("capx.envs.simulators.robosuite_cubes",
+                                                       FrankaRobosuiteCubesLowLevel=CapxCubes),
+        "capx.envs.tasks": module("capx.envs.tasks"),
+        "capx.envs.tasks.franka": module("capx.envs.tasks.franka"),
+        "capx.envs.tasks.franka.franka_pick_place": module(
+            "capx.envs.tasks.franka.franka_pick_place", PROMPT=config_test.PROMPT, ORACLE_CODE=config_test.ORACLE,
+            FrankaPickPlaceCodeEnv=CapxTask),
+        check.FIXES_MODULE: fixes,
+    }
+    with mock.patch.dict(sys.modules, stand_ins):
+        for name in ("capx_demo_scene", check.DEMO_TASKS_MODULE):
+            sys.modules.pop(name, None)
+        scene = importlib.import_module("capx_demo_scene")
+        tasks = importlib.import_module(check.DEMO_TASKS_MODULE)
+    return scene, tasks, registered, fixes
+
+
+SCENE, TASKS, REGISTERED, FIXES = loaded()
+RED_ON_GREEN, GREEN_ON_RED = check.DEMO_ORDERS
+
+
+def new_scene(**settings):
+    SCENE.DemoCubesScene._built = False
+    return SCENE.DemoCubesScene(**settings)
+
+
+class RegistrationTest(unittest.TestCase):
+    def test_the_scene_is_registered_under_the_name_the_settings_use(self):
+        self.assertEqual(REGISTERED, {check.DEMO_SCENE: SCENE.DemoCubesScene})
+        self.assertEqual(check.DEMO_SCENE, "franka_demo_cubes_low_level")
+        self.assertTrue(issubclass(SCENE.DemoCubesScene, CapxCubes))
+
+    def test_a_second_scene_in_the_same_process_is_refused(self):
+        new_scene()
+        with self.assertRaises(RuntimeError):
+            SCENE.DemoCubesScene()
+
+
+class ViewerTest(unittest.TestCase):
+    def test_capx_hook_is_answered_with_no_viewer_whatever_is_asked(self):
+        # CaP-X's web server asks for the viewer with every trial (capx/web/async_trial_runner.py:131-134).
+        for asked in (True, False):
+            scene = new_scene(viser_debug=asked, enable_render=True)
+            self.assertEqual(scene.built_with["viser_debug"], asked)
+            self.assertEqual(scene.viewer_asked, [False])
+            # What CaP-X looks for before every use of the viewer (robosuite_base.py:134, :151, :166, :201).
+            self.assertFalse(hasattr(scene, "viser_server"))
+
+
+class LayoutTest(unittest.TestCase):
+    def test_a_layout_drawn_ahead_is_placed_again_by_capx_reset_when_the_trial_starts(self):
+        scene = new_scene()
+        world = scene.robosuite_env
+        self.assertIsInstance(world.placement_initializer, SCENE.LayoutSampler)
+        self.assertFalse(scene.scene_waits())
+        scene.draw_scene()
+        shown, shown_cubes = dict(world.placed), world.cubes
+        self.assertTrue(scene.scene_waits())
+        # .samples is CaP-X's sampler's count of the layouts it drew.
+        self.assertEqual((scene.draws, world.placement_initializer.samples), (1, 1))
+        self.assertEqual(scene.frames.after(0, 0), (1, ("picture", 1, 0)))
+        observation, info = scene.reset(seed=5)
+        # CaP-X's reset ran again: a new simulation with new cube objects, placed where the layout
+        # shown has them, and CaP-X's sampler was not asked for a new layout.
+        self.assertEqual((scene.draws, world.placement_initializer.samples), (2, 1))
+        self.assertEqual(observation, {"layout": 2, "cubes": shown})
+        self.assertEqual(world.placed, shown)
+        self.assertEqual(world.placed_cubes, world.cubes)
+        self.assertIsNot(world.cubes[0], shown_cubes[0])
+        self.assertEqual(info, {"task_prompt": "Place the primary cube on top of the secondary cube."})
+        self.assertFalse(scene.scene_waits())
+        self.assertEqual(scene.frames.after(1, 0), (2, ("picture", 2, 0)))
+        # The layout is used once: the reset after it places the cubes at random again.
+        observation, _ = scene.reset()
+        self.assertEqual((scene.draws, world.placement_initializer.samples), (3, 2))
+        self.assertNotEqual(observation["cubes"], shown)
+
+    def test_a_trial_that_resets_in_its_own_thread_can_render_there(self):
+        # The fault of the run demo-20261212-125027, trial 1: the layout was drawn in the web
+        # server's thread and handed to the trial without a reset in the trial's thread.
+        scene = new_scene()
+        scene.draw_scene()
+        shown = dict(scene.robosuite_env.placed)
+        got = []
+
+        def trial():
+            observation, _ = scene.reset()
+            got.append((observation["cubes"], scene.render()))
+
+        thread = threading.Thread(target=trial)
+        thread.start()
+        thread.join(10)
+        self.assertEqual(got, [(shown, ("picture", 2, 0))])
+        # The stand-in does refuse a picture in this thread now, as robosuite's renderer would give none.
+        with self.assertRaises(AssertionError):
+            scene.render()
+        # A new layout after the trial, drawn in this thread again.
+        scene.draw_scene()
+        self.assertEqual(scene.frames.after(2, 0), (3, ("picture", 3, 0)))
+
+    def test_a_reset_without_a_waiting_layout_places_the_cubes_at_random_as_capx_does_and_shows_it(self):
+        scene = new_scene()
+        observation, _ = scene.reset(seed=3)
+        self.assertEqual((observation["layout"], scene.draws, scene.robosuite_env.placement_initializer.samples), (1, 1, 1))
+        self.assertEqual(observation["cubes"], scene.robosuite_env.placed)
+        self.assertEqual(scene.frames.after(0, 0), (1, ("picture", 1, 0)))
+        self.assertFalse(scene.scene_waits())
+
+    def test_drawing_twice_keeps_the_last_layout(self):
+        scene = new_scene()
+        scene.draw_scene()
+        first = dict(scene.robosuite_env.placed)
+        scene.draw_scene()
+        second = dict(scene.robosuite_env.placed)
+        self.assertNotEqual(first, second)
+        self.assertEqual(scene.reset()[0]["cubes"], second)
+
+
+class LayoutSamplerTest(unittest.TestCase):
+    def setUp(self):
+        self.capx = Sampler()
+        self.sampler = SCENE.LayoutSampler(self.capx)
+
+    def test_everything_goes_on_to_capx_sampler_and_the_places_handed_out_last_are_kept(self):
+        self.assertIsNone(self.sampler.drawn)
+        cubes = [Cube("cubeA"), Cube("cubeB")]
+        self.sampler.add_objects(cubes)
+        self.assertEqual(self.capx.mujoco_objects, cubes)
+        placements = self.sampler.sample()
+        self.assertEqual(self.capx.samples, 1)
+        self.assertEqual([place[2] for place in placements.values()], cubes)
+        self.assertEqual(self.sampler.drawn, {name: place[:2] for name, place in placements.items()})
+        self.sampler.reset()
+        self.assertEqual(self.capx.mujoco_objects, [])
+        with self.assertRaises(AttributeError):
+            self.sampler.no_such_thing
+
+    def test_a_kept_layout_is_handed_out_once_with_the_cubes_of_that_reset(self):
+        self.sampler.add_objects([Cube("cubeA"), Cube("cubeB")])
+        self.sampler.sample()
+        layout = self.sampler.drawn
+        self.sampler.reset()
+        new = [Cube("cubeA"), Cube("cubeB")]
+        self.sampler.add_objects(new)
+        self.sampler.repeat(layout)
+        self.assertEqual(self.sampler.sample(), {"cubeA": (*layout["cubeA"], new[0]), "cubeB": (*layout["cubeB"], new[1])})
+        self.assertEqual(self.capx.samples, 1)
+        self.assertEqual(self.sampler.drawn, layout)
+        # Once: the next places are CaP-X's sampler's again.
+        self.assertNotEqual({name: place[:2] for name, place in self.sampler.sample().items()}, layout)
+        self.assertEqual(self.capx.samples, 2)
+
+    def test_a_layout_that_does_not_name_a_cube_fails(self):
+        self.sampler.add_objects([Cube("cubeA"), Cube("cubeC")])
+        self.sampler.repeat({"cubeA": ((0.1, 0.0, 0.83), (1.0, 0.0, 0.0, 0.0))})
+        with self.assertRaises(KeyError):
+            self.sampler.sample()
+
+
+class FrameTest(unittest.TestCase):
+    def test_a_frame_capx_records_goes_to_the_holder_and_nothing_when_it_records_none(self):
+        scene = new_scene()
+        scene._record_frame()
+        self.assertIsNone(scene.frames.after(0, 0))
+        scene._record_frames = True
+        scene._record_frame()
+        scene._record_frame()
+        self.assertEqual(scene._frame_buffer, [("recorded", 0), ("recorded", 1)])
+        self.assertEqual(scene.frames.after(0, 0), (2, ("recorded", 1)))
+
+    def test_the_holder_keeps_the_newest_frame_only(self):
+        frames = SCENE.NewestFrame()
+        self.assertIsNone(frames.after(0, 0))
+        for picture in ("first", "second", "third"):
+            frames.put(picture)
+        self.assertEqual(frames.after(0, 0), (3, "third"))
+        self.assertEqual(frames.after(2, 0), (3, "third"))
+        self.assertIsNone(frames.after(3, 0))
+
+    def test_a_reader_that_waits_gets_the_frame_put_afterwards(self):
+        frames = SCENE.NewestFrame()
+        frames.put("shown")
+        waiting, got = threading.Event(), []
+
+        def reader():
+            waiting.set()
+            got.append(frames.after(1, 10))
+
+        thread = threading.Thread(target=reader)
+        thread.start()
+        self.assertTrue(waiting.wait(10))
+        frames.put("next")
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(got, [(2, "next")])
+
+    def test_the_holder_names_the_number_of_its_newest_frame(self):
+        frames = SCENE.NewestFrame()
+        self.assertEqual(frames.number, 0)
+        frames.put("first")
+        frames.put("second")
+        self.assertEqual(frames.number, 2)
+
+    def test_a_close_wakes_a_reader_that_waits_without_a_limit_and_answers_later_readers_at_once(self):
+        frames = SCENE.NewestFrame()
+        frames.put("shown")
+        waiting, got = threading.Event(), []
+
+        def reader():
+            waiting.set()
+            got.append(frames.after(1, None))
+
+        thread = threading.Thread(target=reader)
+        thread.start()
+        self.assertTrue(waiting.wait(10))
+        frames.close()
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(got, [None])
+        # Closed: no frame is handed out any more, not even one that is there.
+        self.assertIsNone(frames.after(0, None))
+
+
+class OrderTest(unittest.TestCase):
+    def setUp(self):
+        self.scene = new_scene()
+        self.world = self.scene.robosuite_env
+
+    def answers(self, order):
+        self.scene.set_order(order)
+        return self.scene.task_completed(), self.scene.compute_reward()
+
+    def test_red_on_green_asks_the_simulator_as_it_stands(self):
+        self.assertEqual(self.scene.order, RED_ON_GREEN)
+        self.world.height[RED], self.world.touching = 0.07, True
+        self.assertEqual(self.answers(RED_ON_GREEN), (True, 1.0))
+        self.assertEqual(self.world.asked_as, [("red", "green", RED, GREEN)] * 2)
+
+    def test_green_on_red_asks_with_the_roles_exchanged_and_puts_them_back(self):
+        self.world.height[GREEN], self.world.touching = 0.065, True
+        self.assertEqual(self.answers(GREEN_ON_RED), (True, 1.0))
+        self.assertEqual(self.world.asked_as, [("green", "red", GREEN, RED)] * 2)
+        self.assertEqual(self.world.names(), ("red", "green", RED, GREEN))
+
+    def test_a_stack_in_the_other_order_is_not_completed(self):
+        # The green cube stands on the red one.
+        self.world.height[GREEN], self.world.touching = 0.065, True
+        self.assertEqual(self.answers(RED_ON_GREEN), (False, 0.0))
+        # The red cube stands on the green one.
+        self.world.height = {RED: 0.07, GREEN: 0.025}
+        self.assertEqual(self.answers(GREEN_ON_RED), (False, 0.0))
+        self.assertEqual(self.answers(RED_ON_GREEN), (True, 1.0))
+
+    def test_green_on_red_has_robosuites_three_conditions(self):
+        self.scene.set_order(GREEN_ON_RED)
+        # Lying on the table and touching the red cube: not lifted.
+        self.world.touching = True
+        self.assertFalse(self.scene.task_completed())
+        # Above the red cube and touching it, but still in the gripper.
+        self.world.height[GREEN], self.world.held = 0.065, "green"
+        self.assertFalse(self.scene.task_completed())
+        # Let go, but not touching the red cube.
+        self.world.held, self.world.touching = None, False
+        self.assertFalse(self.scene.task_completed())
+        self.world.touching = True
+        self.assertTrue(self.scene.task_completed())
+        # The gripper holding the red cube does not count as holding the green one.
+        self.world.held = "red"
+        self.assertTrue(self.scene.task_completed())
+
+    def test_the_roles_are_put_back_when_the_question_fails(self):
+        self.scene.set_order(GREEN_ON_RED)
+        self.world.fails = True
+        for question in (self.scene.task_completed, self.scene.compute_reward):
+            with self.assertRaises(RuntimeError):
+                question()
+            self.assertEqual(self.world.names(), ("red", "green", RED, GREEN))
+
+    def test_an_unknown_order_is_refused_and_the_order_stays(self):
+        self.scene.set_order(GREEN_ON_RED)
+        with self.assertRaises(ValueError):
+            self.scene.set_order("blue-on-red")
+        self.assertEqual(self.scene.order, GREEN_ON_RED)
+
+
+class TasksTest(unittest.TestCase):
+    def test_each_task_sets_its_order_before_capx_reset_and_returns_what_that_returns(self):
+        scene = new_scene()
+        for task_class, order in ((TASKS.StackGreenOnRed, GREEN_ON_RED), (TASKS.StackRedOnGreen, RED_ON_GREEN)):
+            task = task_class(scene)
+            self.assertEqual(task.reset(seed=5, options={"a": 1}),
+                             ({"observation": 1}, {"task_prompt": task_class.prompt}))
+            self.assertEqual(task.capx_resets, [(order, 5, {"a": 1})])
+            self.assertEqual(scene.order, order)
+
+    def test_another_simulation_is_refused_before_capx_reset(self):
+        task = TASKS.StackGreenOnRed(CapxCubes())
+        with self.assertRaises(RuntimeError):
+            task.reset()
+        self.assertEqual(task.capx_resets, [])
+
+    def test_the_classes_are_the_ones_the_settings_name_and_carry_the_texts_of_their_order(self):
+        for kind, (order, class_name) in check.DEMO_KINDS.items():
+            task_class = getattr(TASKS, class_name)
+            self.assertTrue(issubclass(task_class, CapxTask))
+            self.assertEqual(task_class.ORDER, order)
+        self.assertIs(TASKS.StackRedOnGreen.prompt, config_test.PROMPT)
+        self.assertIs(TASKS.StackRedOnGreen.oracle_code, config_test.ORACLE)
+        self.assertEqual(TASKS.StackGreenOnRed.prompt, check.colours_exchanged(config_test.PROMPT))
+        self.assertEqual(TASKS.StackGreenOnRed.oracle_code, check.colours_exchanged(config_test.ORACLE))
+        # Loading the tasks loads the interface with the fixes, which registers itself with CaP-X.
+        self.assertIs(TASKS.capx_franka_api_with_fixes, FIXES)
+        self.assertTrue((Path(check.__file__).parent / (check.DEMO_TASKS_MODULE + ".py")).is_file())
+
+
+def run_program(program):
+    """Runs a program in the form of CaP-X's reference program with made-up
+    functions; returns what it asked for and where it sent the hand."""
+    cubes = {"red cube": (np.array([0.5, 0.1, 0.02]), np.array([0.04, 0.04, 0.04])),
+             "green cube": (np.array([0.6, -0.1, 0.025]), np.array([0.05, 0.05, 0.05]))}
+    calls = []
+
+    def get_object_pose(name, return_bbox_extent=False):
+        calls.append(("get_object_pose", name))
+        position, sides = cubes[name]
+        return position.copy(), np.array([1.0, 0.0, 0.0, 0.0]), (sides.copy() if return_bbox_extent else None)
+
+    def sample_grasp_pose(name):
+        calls.append(("sample_grasp_pose", name))
+        return cubes[name][0].copy(), np.array([0.0, 0.0, 1.0, 0.0])
+
+    names = {"get_object_pose": get_object_pose, "sample_grasp_pose": sample_grasp_pose,
+             "goto_pose": lambda position, quaternion, z_approach=0.0: calls.append(
+                 ("goto_pose", [round(float(value), 4) for value in position], z_approach)),
+             "close_gripper": lambda: calls.append(("close_gripper",)),
+             "open_gripper": lambda: calls.append(("open_gripper",))}
+    exec(compile(program, "program", "exec"), names, names)
+    return calls
+
+
+class ColoursExchangedTest(unittest.TestCase):
+    def test_only_colour_words_change_and_twice_is_the_text_itself(self):
+        for text in (config_test.PROMPT, config_test.ORACLE):
+            exchanged = check.colours_exchanged(text)
+            self.assertNotEqual(exchanged, text)
+            self.assertEqual(check.colours_exchanged(exchanged), text)
+            self.assertEqual(check.COLOUR_WORD.sub("?", exchanged), check.COLOUR_WORD.sub("?", text))
+            self.assertEqual(len(check.COLOUR_WORD.findall(exchanged)), len(check.COLOUR_WORD.findall(text)))
+
+    def test_the_prompt_asks_for_green_on_red_with_the_height_of_that_order(self):
+        prompt = check.colours_exchanged(config_test.PROMPT)
+        self.assertIn("Goal: Pick up the green cube and gently stack it on top of the red cube, then release it.", prompt)
+        self.assertIn("place_z = red_center_z + red_extent[2]/2 + green_extent[2]/2", prompt)
+        # A word that only holds the letters of a colour is left alone.
+        self.assertIn("API described below", prompt)
+
+    def test_the_reference_program_grasps_the_green_cube_and_sets_it_on_the_red_one(self):
+        capx = run_program(config_test.ORACLE)
+        self.assertIn(("sample_grasp_pose", "red cube"), capx)
+        # CaP-X's program places at the green cube's center plus half of each cube: 0.025 + 0.025 + 0.02.
+        self.assertIn(("goto_pose", [0.6, -0.1, 0.07], 0.1), capx)
+        ours = run_program(check.colours_exchanged(config_test.ORACLE))
+        self.assertEqual([call for call in ours if call[0] == "sample_grasp_pose"], [("sample_grasp_pose", "green cube")])
+        self.assertEqual(ours[ours.index(("sample_grasp_pose", "green cube")) + 1], ("goto_pose", [0.6, -0.1, 0.025], 0.1))
+        # On the red cube: its center plus half of each cube: 0.02 + 0.02 + 0.025.
+        self.assertIn(("goto_pose", [0.5, 0.1, 0.065], 0.1), ours)
+        self.assertEqual(len(ours), len(capx))
+
+    def test_a_text_the_exchange_does_not_fit_is_refused(self):
+        for text in ("pick up the red cube", "no colour here", "the Red cube on the green cube and the red one",
+                     "GREEN and red and green"):
+            with self.assertRaises(ValueError):
+                check.colours_exchanged(text)
+
+
+class DemoConfigTest(unittest.TestCase):
+    def test_the_settings_are_those_of_gpt_oss_fixes_with_the_scene_the_task_and_the_folder_changed(self):
+        before = yaml.safe_dump(config_test.SINGLE_BASE)
+        fixes = check.local_writer_fixes_config(config_test.SINGLE_BASE, config_test.PROMPT, config_test.ORACLE)
+        for kind, (order, class_name) in check.DEMO_KINDS.items():
+            config = check.demo_config(config_test.SINGLE_BASE, config_test.PROMPT, config_test.ORACLE, kind)
+            self.assertEqual(config["env"]["_target_"], "capx_demo_tasks." + class_name)
+            self.assertEqual(config["env"]["cfg"]["low_level"], "franka_demo_cubes_low_level")
+            self.assertEqual(config["output_dir"], "./outputs/" + check.RESULTS_NAME[kind])
+            if order == RED_ON_GREEN:
+                self.assertEqual(config["env"]["cfg"]["prompt"], fixes["env"]["cfg"]["prompt"])
+            else:
+                self.assertEqual(config["env"]["cfg"]["prompt"], check.prompt_with_retract_rule(
+                    check.colours_exchanged(config_test.PROMPT), config_test.ORACLE))
+                self.assertEqual(config["env"]["cfg"]["prompt"].count(check.RETRACT_RULE), 1)
+            # With those values set back, the settings are the ones of gpt-oss-fixes.
+            config["env"]["_target_"] = fixes["env"]["_target_"]
+            config["env"]["cfg"]["low_level"] = fixes["env"]["cfg"]["low_level"]
+            config["env"]["cfg"]["prompt"] = fixes["env"]["cfg"]["prompt"]
+            config["output_dir"] = fixes["output_dir"]
+            self.assertEqual(config, fixes)
+        self.assertEqual(yaml.safe_dump(config_test.SINGLE_BASE), before)
+
+    def test_the_names_are_the_ones_capx_and_the_modules_use(self):
+        self.assertEqual(check.CAPX_CUBES_SCENE, config_test.SINGLE_BASE["env"]["cfg"]["low_level"])
+        self.assertEqual(sorted(check.DEMO_KINDS), ["demo-green-on-red", "demo-red-on-green"])
+        self.assertEqual([order for order, _ in check.DEMO_KINDS.values()], list(check.DEMO_ORDERS))
+        for kind in check.DEMO_KINDS:
+            self.assertIn(kind, check.SOLVER_PATCH_KINDS)
+            self.assertNotIn(kind, check.WRITER_KINDS + check.TRUTH_KINDS)
+
+    def test_other_settings_are_refused(self):
+        other_scene = yaml.safe_load(yaml.safe_dump(config_test.SINGLE_BASE))
+        other_scene["env"]["cfg"]["low_level"] = "franka_robosuite_cubes_restack_low_level"
+        for base in (other_scene, config_test.BASE):
+            for kind in check.DEMO_KINDS:
+                with self.assertRaises(ValueError):
+                    check.demo_config(base, config_test.PROMPT, config_test.ORACLE, kind)
+
+
+class DemoCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.base = os.path.join(self.folder, "single.yaml")
+        self.task = os.path.join(self.folder, "task.py")
+        self.out = os.path.join(self.folder, "out.yaml")
+        with open(self.base, "w") as file:
+            yaml.safe_dump(config_test.SINGLE_BASE, file, sort_keys=False)
+        Path(self.task).write_text(config_test.TASK_FILE)
+
+    def _run(self, *words):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = check.main(["capx_stack_check_config.py", *words])
+        return status, output.getvalue()
+
+    def test_the_written_files_load_and_name_their_results_folders(self):
+        for kind in check.DEMO_KINDS:
+            for change, folder in (((), check.RESULTS_NAME[kind]),
+                                   ((check.SOLVER_PATCH,), check.RESULTS_NAME[kind] + "_solver_patch")):
+                self.assertEqual(self._run(kind, self.base, self.task, self.out, *change)[0], 0)
+                text = Path(self.out).read_text()
+                expected = check.demo_config(config_test.SINGLE_BASE, config_test.PROMPT, config_test.ORACLE, kind)
+                expected["output_dir"] = "./outputs/" + folder
+                self.assertEqual(yaml.safe_load(text), expected)
+                # The container script reads the name with: sed -n 's|^output_dir: \./outputs/||p'
+                self.assertEqual(re.findall(r"^output_dir: \./outputs/(.*)$", text, re.MULTILINE), [folder])
+                self.assertNotRegex(text, re.compile(
+                    r"^use_img_differencing: *true|^use_visual_feedback: *true|multi_turn_prompt:", re.MULTILINE))
+                self.assertNotIn("${", text)
+                self.assertEqual(self._run("results-name", kind, *change), (0, folder + "\n"))
+
+    def test_the_results_folders_are_the_demos_own(self):
+        self.assertEqual(self._run("results-name", "demo-red-on-green"), (0, "franka_cube_stack_demo_red_on_green\n"))
+        self.assertEqual(self._run("results-name", "demo-green-on-red"), (0, "franka_cube_stack_demo_green_on_red\n"))
+        self.assertEqual(len(set(check.RESULTS_NAME.values())), len(check.RESULTS_NAME))
+
+
+if __name__ == "__main__":
+    unittest.main()

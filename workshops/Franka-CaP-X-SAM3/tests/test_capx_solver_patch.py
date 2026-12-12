@@ -19,8 +19,8 @@ prove:
   question without a previous answer stays;
 - the generator names a results folder of its own for a run with the word,
   changes nothing else in the settings, and accepts the word only for the
-  two kinds of run whose programs get this workshop's cube position and
-  grasp;
+  kinds of run whose programs get this workshop's cube position and grasp
+  (gpt-oss-fixes, measure-truth-top-grasp and the live demo's two kinds);
 - the files a run with the word needs are where the run scripts take them
   from.
 
@@ -177,13 +177,19 @@ class SolverPatchWordTest(unittest.TestCase):
             status = check.main(["capx_stack_check_config.py", *words])
         return status, output.getvalue()
 
-    def test_the_word_is_for_the_two_kinds_with_this_workshops_position_and_grasp(self):
+    def test_the_word_is_for_the_kinds_with_this_workshops_position_and_grasp(self):
         self.assertEqual(check.SOLVER_PATCH, "solver-patch")
-        self.assertEqual(check.SOLVER_PATCH_KINDS, ("gpt-oss-fixes", "measure-truth-top-grasp"))
+        # The two measured kinds and the live demo's two, which are gpt-oss-fixes for one order each.
+        self.assertEqual(check.SOLVER_PATCH_KINDS, ("gpt-oss-fixes", "measure-truth-top-grasp",
+                                                    "demo-red-on-green", "demo-green-on-red"))
         self.assertEqual(self._run("results-name", "gpt-oss-fixes", "solver-patch"),
                          (0, "franka_cube_stack_gpt_oss_fixes_solver_patch\n"))
         self.assertEqual(self._run("results-name", "measure-truth-top-grasp", "solver-patch"),
                          (0, "franka_cube_stack_position_measure_truth_top_grasp_solver_patch\n"))
+        self.assertEqual(self._run("results-name", "demo-red-on-green", "solver-patch"),
+                         (0, "franka_cube_stack_demo_red_on_green_solver_patch\n"))
+        self.assertEqual(self._run("results-name", "demo-green-on-red", "solver-patch"),
+                         (0, "franka_cube_stack_demo_green_on_red_solver_patch\n"))
         # Without the word the names are as they were.
         self.assertEqual(self._run("results-name", "gpt-oss-fixes"), (0, "franka_cube_stack_gpt_oss_fixes\n"))
         for kind in check.RESULTS_NAME:

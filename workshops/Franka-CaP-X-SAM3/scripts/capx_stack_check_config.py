@@ -104,15 +104,27 @@ The settings files it can write (the first word of the command):
   solver for, where the arm stood at the first question (STAND_MARK below)
   and where the joint values CaP-X got put the hand, beside the point asked
   for (IK_MARK below).
+- demo-red-on-green and demo-green-on-red: the settings of gpt-oss-fixes for
+  the live demo (notebooks/cube_stacking.ipynb), one kind per order of the
+  two cubes. Two values differ from gpt-oss-fixes. The simulation is this
+  workshop's subclass of CaP-X's cube simulation (DEMO_SCENE below,
+  capx_demo_scene.py): it shows a layout before the command, hands out the
+  newest camera frame, answers the success check for the order asked and
+  starts no 3D viewer. The task class is one of the two in
+  capx_demo_tasks.py, which tells that simulation its order. For red on
+  green the prompt is the one of gpt-oss-fixes, character for character. For
+  green on red it is the same prompt with the two colour words exchanged
+  (colours_exchanged below), and the task's reference program is CaP-X's
+  with the same exchange.
 
-The last word solver-patch (only for gpt-oss-fixes and
-measure-truth-top-grasp) changes nothing in the settings but the name of the
+The last word solver-patch (only for gpt-oss-fixes, measure-truth-top-grasp
+and the two demo kinds) changes nothing in the settings but the name of the
 results folder. A run started with it applies this workshop's one change to
 CaP-X itself inside its container, see SOLVER_PATCH below.
 
 Usage:
-  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> <CaP-X settings file> <CaP-X task file> <new settings file> [solver-patch]
-  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes> [solver-patch]
+  capx_stack_check_config.py <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes|demo-red-on-green|demo-green-on-red> <CaP-X settings file> <CaP-X task file> <new settings file> [solver-patch]
+  capx_stack_check_config.py results-name <measure|measure-beside|measure-truth|measure-sam3|measure-truth-base-box|measure-truth-top-grasp|position-check|position-check-rules|gpt-oss-fixes|demo-red-on-green|demo-green-on-red> [solver-patch]
       prints the name of the results folder the settings of that kind name
 """
 
@@ -120,6 +132,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import re
 import sys
 
 import yaml
@@ -596,6 +609,8 @@ RESULTS_NAME = {
     "position-check": "franka_cube_stack_position_check",
     "position-check-rules": "franka_cube_stack_position_check_rules",
     "gpt-oss-fixes": "franka_cube_stack_gpt_oss_fixes",
+    "demo-red-on-green": "franka_cube_stack_demo_red_on_green",
+    "demo-green-on-red": "franka_cube_stack_demo_green_on_red",
 }
 # The kinds whose settings ask a program writer turn by turn, with the
 # position check added to CaP-X's texts.
@@ -643,8 +658,29 @@ TRUTH_KINDS = ("measure-truth", "measure-truth-base-box", "measure-truth-top-gra
 # folder of their own, so that they are never mixed with the runs of CaP-X as
 # built.
 SOLVER_PATCH = "solver-patch"
-SOLVER_PATCH_KINDS = (LOCAL_WRITER_KIND, "measure-truth-top-grasp")
 SOLVER_PATCH_RESULTS_SUFFIX = "_solver_patch"
+
+# The live demo's two kinds, one per order of the two cubes (see the text at
+# the top). The words here are the one place for them: capx_demo_scene.py
+# registers the simulation under DEMO_SCENE and knows the two orders,
+# capx_demo_tasks.py holds the two task classes named here.
+# CAPX_CUBES_SCENE is the name CaP-X registers its own cube simulation under
+# (capx/envs/simulators/__init__.py:21) and its settings name as low_level;
+# it is checked to be CaP-X's before it is replaced.
+CAPX_CUBES_SCENE = "franka_robosuite_cubes_low_level"
+DEMO_SCENE = "franka_demo_cubes_low_level"
+DEMO_TASKS_MODULE = "capx_demo_tasks"
+DEMO_ORDERS = ("red-on-green", "green-on-red")
+# kind: (the order, the task class in capx_demo_tasks.py)
+DEMO_KINDS = {
+    "demo-red-on-green": (DEMO_ORDERS[0], "StackRedOnGreen"),
+    "demo-green-on-red": (DEMO_ORDERS[1], "StackGreenOnRed"),
+}
+SOLVER_PATCH_KINDS = (LOCAL_WRITER_KIND, "measure-truth-top-grasp") + tuple(DEMO_KINDS)
+# A colour word of the task's texts: "red" or "green" with no letter before
+# or after it, so "red cube", "red_ext" and "green_center_z" hold one and
+# "described" holds none.
+COLOUR_WORD = re.compile(r"(?<![A-Za-z])(red|green)(?![A-Za-z])")
 
 
 def results_name(kind: str, change: str | None = None) -> str:
@@ -866,6 +902,44 @@ def local_writer_fixes_config(base: dict, task_prompt: str, oracle_code: str) ->
     return config
 
 
+def colours_exchanged(text: str) -> str:
+    """The text with every colour word "red" replaced by "green" and every
+    "green" by "red"; no other character changes. Used for CaP-X's task
+    prompt and its reference program, which name the cube to pick up "red"
+    and the one below "green" (also in the names of variables, which are
+    exchanged with them, so the program stays a program). Refused when the
+    text names only one of the two colours or holds one with a capital
+    letter, which this would leave as it is."""
+    found = set(COLOUR_WORD.findall(text))
+    if found != {"red", "green"}:
+        raise ValueError("the text names " + (" and ".join(sorted(found)) or "no colour")
+                         + ", not both red and green; there is no order to exchange")
+    capitals = sorted(set(re.findall(r"(?<![A-Za-z])(?:Red|Green|RED|GREEN)(?![A-Za-z])", text)))
+    if capitals:
+        raise ValueError("the text holds " + " and ".join(capitals) + ", which the exchange would leave as it is")
+    return COLOUR_WORD.sub(lambda word: "green" if word.group(1) == "red" else "red", text)
+
+
+def demo_config(base: dict, task_prompt: str, oracle_code: str, kind: str) -> dict:
+    """The settings of gpt-oss-fixes (local_writer_fixes_config, with all its
+    checks) for one order of the live demo: the simulation is DEMO_SCENE in
+    place of CaP-X's, the task class is the one of that order in
+    capx_demo_tasks.py, and for green on red the prompt is CaP-X's task
+    prompt with the colours exchanged, with the same RETRACT_RULE added."""
+    order, task_class = DEMO_KINDS[kind]
+    config = local_writer_fixes_config(base, task_prompt, oracle_code)
+    env = config["env"]
+    cfg = env["cfg"]
+    if cfg.get("low_level") != CAPX_CUBES_SCENE:
+        raise ValueError(f"CaP-X's settings name the simulation {cfg.get('low_level')}, not {CAPX_CUBES_SCENE}")
+    cfg["low_level"] = DEMO_SCENE
+    env["_target_"] = DEMO_TASKS_MODULE + "." + task_class
+    if order == DEMO_ORDERS[1]:
+        cfg["prompt"] = prompt_with_retract_rule(colours_exchanged(task_prompt), oracle_code)
+    config["output_dir"] = "./outputs/" + RESULTS_NAME[kind]
+    return config
+
+
 def write_config(config: dict, path: str) -> None:
     with open(path, "w") as out:
         yaml.safe_dump(config, out, sort_keys=False, default_flow_style=False, width=1000, allow_unicode=True)
@@ -895,6 +969,10 @@ def main(argv: list[str]) -> int:
         with open(task_path) as task_file:
             task_text = task_file.read()
         config = local_writer_fixes_config(base, task_prompt_of(task_text), oracle_code_of(task_text))
+    elif mode in DEMO_KINDS:
+        with open(task_path) as task_file:
+            task_text = task_file.read()
+        config = demo_config(base, task_prompt_of(task_text), oracle_code_of(task_text), mode)
     else:
         with open(task_path) as task_file:
             oracle_code = oracle_code_of(task_file.read())
